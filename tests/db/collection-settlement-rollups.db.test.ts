@@ -468,8 +468,9 @@ describe.skipIf(!env.hasDb)("settlement-only shares in the balance rollups (MySQ
     );
 
     const statement = await getStatement(customer.id, new Date(Date.UTC(2026, 1, 1)), null);
-    expect(statement.openingBalance).toBe("2000.00");
-    expect(statement.closingBalance).toBe("2000.00");
+    expect(statement).not.toBeNull();
+    expect(statement!.openingBalance).toBe("2000.00");
+    expect(statement!.closingBalance).toBe("2000.00");
   });
 
   it("applyCreditSimple cannot apply past the settled-aware balance", async () => {
