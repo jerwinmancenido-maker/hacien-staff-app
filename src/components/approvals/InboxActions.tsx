@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Modal } from "@/components/docs/Dialogs";
 import type { FormState } from "@/lib/validation/forms";
+import { signalSessionExpired } from "@/components/useFormAction";
 
 function useRowAction() {
   const [message, setMessage] = useState<string | null>(null);
@@ -14,6 +15,7 @@ function useRowAction() {
   const run = (fn: () => Promise<FormState>) =>
     startTransition(async () => {
       const res = await fn();
+      signalSessionExpired(res);
       setMessage(res.ok ? null : (res.message ?? res.fieldErrors?.reason ?? "Something went wrong."));
     });
   return { message, pending, run };
