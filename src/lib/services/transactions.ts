@@ -276,7 +276,16 @@ async function billingRows(customerId: string, filters: TransactionFilters, take
           where: billingWhere,
           orderBy: [{ invoiceDate: "desc" }, ...orderBy],
           take,
-          include: { allocations: { where: { collection: { status: "POSTED" } } }, salesOrder: { select: { contact: { select: { name: true } } } } },
+          include: {
+            allocations: { where: { collection: { status: "POSTED" } } },
+            // Settlement-only shares placed on the billing settle it
+            // without cash — the row's balance must exclude them.
+            collectionDeductions: {
+              where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+              select: { amount: true },
+            },
+            salesOrder: { select: { contact: { select: { name: true } } } },
+          },
         })
       : [],
     wantCollection
@@ -295,7 +304,12 @@ async function billingRows(customerId: string, filters: TransactionFilters, take
     ...billings.map((b) => {
       const cash = b.allocations.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n);
       const wh = b.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n);
-      const balance = billingBalance(money(b.amount), { cashApplied: fromScaled(cash, 2), withholdingApplied: fromScaled(wh, 2) });
+      const settled = b.collectionDeductions.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n);
+      const balance = billingBalance(money(b.amount), {
+        cashApplied: fromScaled(cash, 2),
+        withholdingApplied: fromScaled(wh, 2),
+        settledApplied: fromScaled(settled, 2),
+      });
       const od = overdueInfo(b.dueDate, balance, grace, undefined, isGov);
       const status = od.overdue && b.status !== "VOID" && b.status !== "PAID" ? `${b.status}|OVERDUE` : b.status;
       return {

@@ -7,6 +7,8 @@
 //   AR outstanding = Σ non-VOID billing amounts
 //                    − Σ cash + withholding applied by POSTED collections
 //                    − Σ return-credit applied from POSTED customer returns
+//                    − Σ settlement-only shares placed on those billings
+//                      by POSTED collections (settled without cash)
 //   unbilled = Σ over OPEN sales orders of (contractPrice − non-VOID billings)
 //
 // Voided billings and voided sales orders contribute ₱0 (scenario C5).
@@ -46,6 +48,8 @@ export type ExposureParts = {
   withholdingApplied: string;
   /** Σ return-credit applied to those billings from POSTED returns. */
   creditApplied: string;
+  /** Σ settlement-only shares placed on those billings by POSTED collections. */
+  settledApplied?: string;
   /** Σ contractPrice of the customer's OPEN sales orders. */
   openContract: string;
   /** Σ non-VOID billing amounts on those OPEN sales orders. */
@@ -57,7 +61,12 @@ const peso = (v: bigint) => fromScaled(v < 0n ? 0n : v, 2);
 
 /** Pure combination of the aggregate parts — unit-tested without a DB. */
 export function exposureFromParts(parts: ExposureParts): CustomerExposure {
-  const ar = scaled(parts.billedAmount) - scaled(parts.cashApplied) - scaled(parts.withholdingApplied) - scaled(parts.creditApplied);
+  const ar =
+    scaled(parts.billedAmount) -
+    scaled(parts.cashApplied) -
+    scaled(parts.withholdingApplied) -
+    scaled(parts.creditApplied) -
+    scaled(parts.settledApplied);
   const unbilled = scaled(parts.openContract) - scaled(parts.openBilled);
   const arOutstanding = peso(ar);
   const unbilledOpenOrders = peso(unbilled);
@@ -70,7 +79,7 @@ export function exposureFromParts(parts: ExposureParts): CustomerExposure {
 
 export async function customerExposure(client: ExposureClient, customerId: string): Promise<CustomerExposure> {
   const liveBilling = { customerId, status: { not: "VOID" as const } };
-  const [customer, billed, allocations, creditApps, openSos, openBilled] = await Promise.all([
+  const [customer, billed, allocations, creditApps, settledShares, openSos, openBilled] = await Promise.all([
     client.customer.findUnique({ where: { id: customerId }, select: { creditLimit: true } }),
     client.billing.aggregate({ where: liveBilling, _sum: { amount: true } }),
     client.collectionAllocation.aggregate({
@@ -83,6 +92,12 @@ export async function customerExposure(client: ExposureClient, customerId: strin
         customerCredit: { customerReturn: { status: "POSTED" } },
       },
       _sum: { cashApplied: true },
+    }),
+    // Settlement-only shares placed on the customer's billings settle
+    // them without cash — they are no longer outstanding.
+    client.collectionDeduction.aggregate({
+      where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" }, billing: liveBilling },
+      _sum: { amount: true },
     }),
     client.salesOrder.aggregate({
       where: { customerId, status: "OPEN", voidedAt: null },
@@ -100,6 +115,7 @@ export async function customerExposure(client: ExposureClient, customerId: strin
     cashApplied: sum(allocations._sum.cashApplied),
     withholdingApplied: sum(allocations._sum.withholdingApplied),
     creditApplied: sum(creditApps._sum.cashApplied),
+    settledApplied: sum(settledShares._sum.amount),
     openContract: sum(openSos._sum.contractPrice),
     openBilled: sum(openBilled._sum.amount),
   });

@@ -143,7 +143,17 @@ export async function refreshSalesOrderCloseState(tx: Tx, salesOrderId: string, 
   if (!so || so.status === "VOID") return;
   const billings = await tx.billing.findMany({
     where: { salesOrderId, status: { not: "VOID" } },
-    include: { allocations: { where: { collection: { status: "POSTED" } } } },
+    include: {
+      allocations: { where: { collection: { status: "POSTED" } } },
+      // Settlement-only deduction shares placed on the billing settle it
+      // without cash (the recomputeBillingStatus definition) — they count
+      // toward the SO's unpaid figure inside salesOrderMoney, so an order
+      // whose billings are PAID partly by settlement can still complete.
+      collectionDeductions: {
+        where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+        select: { amount: true },
+      },
+    },
   });
   const moneySnap = salesOrderMoney(
     so.status,
@@ -153,6 +163,7 @@ export async function refreshSalesOrderCloseState(tx: Tx, salesOrderId: string, 
       amount: money(b.amount),
       cashApplied: fromScaled(b.allocations.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n), 2),
       withholdingApplied: fromScaled(b.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n), 2),
+      settledApplied: fromScaled(b.collectionDeductions.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n), 2),
     })),
   );
   const items = await tx.salesOrderItem.findMany({
