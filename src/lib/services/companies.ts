@@ -9,7 +9,7 @@ import { requireMatchingUpdatedAt, STALE_EDIT_MESSAGE_CUSTOMER } from "../docume
 import { ForbiddenError } from "../permissions";
 import { getSettingsSnapshot } from "../settings";
 import type { CustomerInput, SupplierInput } from "../validation/companies";
-import { isNameLikeCustomerQuery, rankCustomerNameSuggestions } from "../search/suggest-customers";
+import { isNameLikeQuery, rankNameSuggestions } from "../search/suggest-customers";
 import { duplicateConfirmNote, type NameMatch } from "../duplicates";
 import { listWithholdingRates } from "./withholding";
 
@@ -96,18 +96,36 @@ const SUGGESTION_CANDIDATE_CAP = 5000;
  * L25 Fix B: "Did you mean" suggestions for a misspelled customer name.
  * Fallback only — callers invoke this ONLY when the exact search came back
  * empty, and the hits render as labelled suggestion links, never as results.
- * Customer names only; the ranking itself lives in the pure, unit-tested
+ * The ranking itself lives in the pure, unit-tested
  * src/lib/search/suggest-customers.ts.
  */
 export async function suggestCustomersByName(q: string): Promise<{ id: string; name: string }[]> {
-  if (!isNameLikeCustomerQuery(q)) return [];
+  if (!isNameLikeQuery(q)) return [];
   const rows = await db.customer.findMany({
     where: { active: true },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
     take: SUGGESTION_CANDIDATE_CAP,
   });
-  return rankCustomerNameSuggestions(q, rows);
+  return rankNameSuggestions(q, rows);
+}
+
+/**
+ * Finding 1365 (fix plan F-7): the same "Did you mean" fallback for
+ * supplier names — the shared engine, the same fallback-only rules
+ * (callers invoke ONLY on an empty exact search; labelled links, never
+ * results). Before this, supplier search had no spelling tolerance at
+ * all while customer search did.
+ */
+export async function suggestSuppliersByName(q: string): Promise<{ id: string; name: string }[]> {
+  if (!isNameLikeQuery(q)) return [];
+  const rows = await db.supplier.findMany({
+    where: { active: true },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+    take: SUGGESTION_CANDIDATE_CAP,
+  });
+  return rankNameSuggestions(q, rows);
 }
 
 export function getCustomer(id: string) {
