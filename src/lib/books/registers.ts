@@ -1,5 +1,6 @@
-// Pure register builders: filter voids, sort by date, running page totals,
-// period totals, CSV. Scaled-decimal (BigInt centavos) only — never floats.
+// Pure register builders: sort by date, running page totals, period totals,
+// CSV. Scaled-decimal (BigInt centavos) only — never floats. Voided rows are
+// kept visible at 0.00 and left out of every total (finding 1357).
 
 import { fromScaled, toScaled } from "../quotes/calc";
 import { ymdCmp } from "../cash/balance";
@@ -34,7 +35,7 @@ export type BookSourceRow = {
   ewt: string | null;
   /** Source document URL; null when the target section is gated off (e.g. Cash). */
   href: string | null;
-  /** Voided rows are excluded before totals. */
+  /** Voided rows render at 0.00 and never enter any total. */
   voided?: boolean;
 };
 
@@ -99,8 +100,10 @@ export function sumMoney(amounts: readonly string[]): string {
 }
 
 /**
- * Build a register for a period. Excludes voided rows. Sorts by date then
- * document number. Computes running page totals and period totals.
+ * Build a register for a period. Voided rows stay on the register at 0.00 —
+ * the register footer promises they are shown and left out of the totals —
+ * so a voided document number is never lost from the book. Sorts by date
+ * then document number. Computes running page totals and period totals.
  * Sales register: separate Invoiced / Collected period totals (no combined total).
  */
 export function buildRegister(
@@ -111,12 +114,7 @@ export function buildRegister(
 ): BookRegister {
   const allowed = new Set(config.sources);
   const filtered = sources
-    .filter((r) => {
-      // A deleted void SI stays on the page (amount 0) so the number is visible.
-      // Every other void is left out of the register and its totals.
-      const keptVoid = r.voided === true && r.particulars.startsWith(DELETED_VOID_PARTICULARS_PREFIX);
-      return (!r.voided || keptVoid) && allowed.has(r.kind) && ymdInPeriod(r.date, fromYmd, toYmd);
-    })
+    .filter((r) => allowed.has(r.kind) && ymdInPeriod(r.date, fromYmd, toYmd))
     .slice()
     .sort((a, b) => {
       const c = ymdCmp(a.date, b.date);
@@ -157,8 +155,12 @@ export function buildRegister(
 
   for (const src of filtered) {
     if (rowOnPage >= rowsPerPage) flushPage();
-    const amt = toScaled(src.amount || "0", 2);
-    const ewt = src.ewt != null && src.ewt !== "" ? toScaled(src.ewt, 2) : 0n;
+    // A voided row shows 0.00 and contributes 0 to every running, page and
+    // period total — including the deleted-void SI rows rebuilt from audit
+    // snapshots, whose source amount is already "0.00".
+    const isVoid = src.voided === true;
+    const amt = isVoid ? 0n : toScaled(src.amount || "0", 2);
+    const ewt = !isVoid && src.ewt != null && src.ewt !== "" ? toScaled(src.ewt, 2) : 0n;
     pageAmt += amt;
     pageEwt += ewt;
     periodAmt += amt;
@@ -176,6 +178,8 @@ export function buildRegister(
     rowOnPage += 1;
     rows.push({
       ...src,
+      amount: isVoid ? "0.00" : src.amount,
+      ewt: isVoid && src.ewt != null ? "0.00" : src.ewt,
       pageAmountTotal: fromScaled(pageAmt, 2),
       pageEwtTotal: fromScaled(pageEwt, 2),
       pageIndex,
