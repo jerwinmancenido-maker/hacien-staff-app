@@ -23,6 +23,7 @@ import { GapReasonForm } from "./GapReasonForm";
 import { ConvertDialog, DeleteDialog, EmailDialog, Modal, VoidDialog, type AddressOption, type EmailDraftView, type NewAddressFields } from "./Dialogs";
 import type { EditorAddressOption } from "./DocumentEditor";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { signalSessionExpired } from "@/components/useFormAction";
 import { COST_NOT_SET_LABEL } from "@/lib/quotes/calc";
 import { quoteMarkSentGate, quoteNotApprovedError, type QuoteApprovalStatus } from "@/lib/quotes/approval";
 import {
@@ -134,6 +135,7 @@ export function QuoteActions({
   const runAndGo = (fn: () => Promise<FormState & { newQuoteId?: string }>) =>
     startTransition(async () => {
       const res = await fn();
+      signalSessionExpired(res);
       setMessage(res.ok ? null : (res.message ?? "Something went wrong."));
       setOkMessage(res.ok ? (res.message ?? null) : null);
       if (res.ok && res.newQuoteId) router.push(`/quotes/${res.newQuoteId}/edit`);
@@ -142,6 +144,7 @@ export function QuoteActions({
   const run = (fn: () => Promise<FormState & { draft?: EmailDraftView }>) =>
     startTransition(async () => {
       const res = await fn();
+      signalSessionExpired(res);
       setMessage(res.ok ? null : (res.message ?? res.fieldErrors?.reason ?? "Something went wrong."));
       setOkMessage(res.ok ? (res.message ?? null) : null);
       if (res.draft) setDraft(res.draft);
