@@ -2,12 +2,17 @@ import type { z } from "zod";
 
 export type FieldErrors = Record<string, string>;
 
+/** Shown when a save is refused because the session expired (finding 1355). */
+export const SESSION_EXPIRED_MESSAGE = "Your session expired, so this was not saved.";
+
 /** State returned by form server actions and read by useActionState. */
 export type FormState = {
   ok?: boolean;
   message?: string;
   /** Soft warning: nothing was saved; the form shows it with a confirm-to-proceed path. */
   warning?: string;
+  /** Session-expired refusal (finding 1355): nothing was saved; the app shows the session banner. */
+  sessionExpired?: boolean;
   fieldErrors?: FieldErrors;
   /** Echo of what the user typed, so the form keeps it after an error. */
   values?: Record<string, string>;
