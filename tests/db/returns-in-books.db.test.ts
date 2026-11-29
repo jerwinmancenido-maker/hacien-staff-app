@@ -212,7 +212,9 @@ describe.skipIf(!env.hasDb)("F15 returns in Books / profit / tax worksheets (MyS
     // Voiding the return restores every figure.
     await voidCustomerReturn(ret.id, "Entered by mistake", admin);
     const salesRestored = (await getBookRegister(admin, "sales", from, to)).register;
-    expect(salesRestored.rows.find((r) => r.id === ret.id)).toBeUndefined();
+    // Finding 1357: the voided return stays on the register at 0.00 while
+    // every figure below restores.
+    expect(salesRestored.rows.find((r) => r.id === ret.id)?.amount).toBe("0.00");
     expect(salesRestored.salesPeriodTotals!.invoicedAmount).toBe(salesBefore.salesPeriodTotals!.invoicedAmount);
     const profitRestored = await getMonthlyProfit(month);
     expect(profitRestored.customerReturns).toBe("0.00");

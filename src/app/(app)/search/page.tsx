@@ -6,7 +6,8 @@ import { listBillings, BILLING_STATUS_LABELS } from "@/lib/billing/views";
 import { listPurchaseOrdersView, listReceivingView } from "@/lib/purchasing/views";
 import { PO_STATUS_LABELS } from "@/lib/purchasing/status";
 import { listQuotesView, listSalesOrdersView } from "@/lib/quotes/views";
-import { listCustomers, listSuppliers, suggestCustomersByName } from "@/lib/services/companies";
+import { listCustomers, listSuppliers, suggestCustomersByName, suggestSuppliersByName } from "@/lib/services/companies";
+import { listItems } from "@/lib/services/items";
 import { QUOTE_STATUS_LABELS, SO_STATUS_LABELS } from "@/components/docs/DocParts";
 import { EmptyState, PageHeader } from "@/components/ui";
 import {
@@ -50,12 +51,13 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
   }
 
   const showTin = canSeeTin(user);
-  const [quotes, salesOrders, customers, suppliers, purchaseOrders, receivingOpen, receivingHistory, billings] =
+  const [quotes, salesOrders, customers, suppliers, items, purchaseOrders, receivingOpen, receivingHistory, billings] =
     await Promise.all([
       listQuotesView({ q }, user),
       listSalesOrdersView({ q }),
       listCustomers({ q, matchTin: showTin, take: TOP_SEARCH_GROUP_LIMIT }),
       listSuppliers({ q, matchTin: showTin, take: TOP_SEARCH_GROUP_LIMIT }),
+      listItems({ q, take: TOP_SEARCH_GROUP_LIMIT }),
       listPurchaseOrdersView({ q }, user),
       listReceivingView({ q }, user),
       listReceivingView({ q, history: true }, user),
@@ -138,6 +140,22 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
       })),
     },
     {
+      // Finding 1365 (fix plan F-7): the item catalogue joins global search
+      // (before this, an exact SKU found nothing here). The catalog list's
+      // search box reads `cq`, not `q`, so the see-all link must use `cq`.
+      key: "items",
+      title: "Items",
+      seeAllLabel: "See all in Items →",
+      seeAllHref: `/items?cq=${encodeURIComponent(q)}`,
+      hits: takeTopSearchHits(items, (r) => ({
+        id: r.id,
+        href: `/items/${r.id}`,
+        primary: r.name,
+        secondary: [r.sku, r.brand, r.model].filter(Boolean).join(" · ") || "—",
+        status: r.active ? "Active" : "Inactive",
+      })),
+    },
+    {
       key: "purchase-orders",
       title: "Supplier POs",
       seeAllLabel: "See all in Supplier POs →",
@@ -181,6 +199,8 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
   // results are never joined by guesses, and document numbers never
   // fuzzy-match.
   const customerSuggestions = groups.length === 0 ? await suggestCustomersByName(q) : [];
+  // Finding 1365 (fix plan F-7): supplier names get the same fallback.
+  const supplierSuggestions = groups.length === 0 ? await suggestSuppliersByName(q) : [];
 
   return (
     <>
@@ -191,19 +211,38 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
             title="No matches"
             line="Try a number, a name, or a serial."
             action={
-              customerSuggestions.length > 0 ? (
-                <span>
-                  Did you mean:{" "}
-                  {customerSuggestions.map((s, i) => (
-                    <span key={s.id}>
-                      {i > 0 ? ", " : ""}
-                      <Link href={`/customers/${s.id}`} className="link">
-                        {s.name}
-                      </Link>
+              customerSuggestions.length > 0 || supplierSuggestions.length > 0 ? (
+                <>
+                  {customerSuggestions.length > 0 ? (
+                    <span>
+                      Did you mean:{" "}
+                      {customerSuggestions.map((s, i) => (
+                        <span key={s.id}>
+                          {i > 0 ? ", " : ""}
+                          <Link href={`/customers/${s.id}`} className="link">
+                            {s.name}
+                          </Link>
+                        </span>
+                      ))}
+                      ?
                     </span>
-                  ))}
-                  ?
-                </span>
+                  ) : null}
+                  {customerSuggestions.length > 0 && supplierSuggestions.length > 0 ? <br /> : null}
+                  {supplierSuggestions.length > 0 ? (
+                    <span>
+                      Supplier — did you mean:{" "}
+                      {supplierSuggestions.map((s, i) => (
+                        <span key={s.id}>
+                          {i > 0 ? ", " : ""}
+                          <Link href={`/suppliers/${s.id}`} className="link">
+                            {s.name}
+                          </Link>
+                        </span>
+                      ))}
+                      ?
+                    </span>
+                  ) : null}
+                </>
               ) : undefined
             }
           />

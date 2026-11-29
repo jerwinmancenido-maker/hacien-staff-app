@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { SupplierTaxType } from "@prisma/client";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { can, canSeeTin } from "@/lib/permissions";
-import { listSuppliers } from "@/lib/services/companies";
+import { listSuppliers, suggestSuppliersByName } from "@/lib/services/companies";
 import { expiryWarningDays, ownersWithExpiringDocuments } from "@/lib/services/business-documents";
 import { formatAddress } from "@/lib/addresses/format";
 import { missingBankDetails, SUPPLIER_TAX_TYPES, TAX_TYPE_LABELS } from "@/lib/validation/companies";
@@ -42,6 +42,10 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
   const rawSuppliers = await listSuppliers({ q: s.q, matchTin: showTin, taxType: tax, showInactive, ...(expiringOnly ? { onlyIds: expiringIds } : {}) });
   const suppliers = maskSuppliersForViewer(rawSuppliers, user);
   const filtered = !!(s.q || tax || expiringOnly);
+  // Finding 1365 (fix plan F-7): a name search that found nothing gets the
+  // same "Did you mean" suggestions customers have — the shared engine in
+  // src/lib/search/suggest-customers.ts, labelled links, never results.
+  const nameSuggestions = s.q && rawSuppliers.length === 0 ? await suggestSuppliersByName(s.q) : [];
 
   const filterTabs = [
     { key: "all", label: "All", href: href(s, { tax: undefined }) },
@@ -178,6 +182,22 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
           filtered
             ? "Try another name or TIN, or clear the filter."
             : "No suppliers yet. Add your first supplier."
+        }
+        emptyAction={
+          nameSuggestions.length > 0 ? (
+            <span>
+              Did you mean:{" "}
+              {nameSuggestions.map((sg, i) => (
+                <span key={sg.id}>
+                  {i > 0 ? ", " : ""}
+                  <Link href={`/suppliers/${sg.id}`} className="link">
+                    {sg.name}
+                  </Link>
+                </span>
+              ))}
+              ?
+            </span>
+          ) : undefined
         }
         sortColumns={[
           { key: "name", label: "Name" },

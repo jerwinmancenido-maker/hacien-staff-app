@@ -27,6 +27,15 @@ type Props = {
   emptyOptionLabel?: string;
   disabled?: boolean;
   onPick: (id: string) => void;
+  /**
+   * Grow the panel past the field's own width (finding 1408): set on
+   * pickers anchored to a narrow field — the document line supplier cell
+   * is 88px — so the results stay readable. The panel keeps its anchor;
+   * the .quote-picker-wide rule gives it the min-width the app's other
+   * narrow-trigger menus (account menu, row menus) already use. Every
+   * other picker's panel is unchanged.
+   */
+  widePanel?: boolean;
   /** Pinned create row label without the "+ " prefix (e.g. "Add customer"). */
   addLabel?: string;
   onAdd?: () => void;
@@ -60,7 +69,7 @@ export function pickerActiveIndex(rows: Row[], value: string): number {
   return ix >= 0 ? ix : 0;
 }
 
-export function SearchPicker({ id, ariaLabel, value, options, placeholder, emptyOptionLabel, disabled, onPick, addLabel, onAdd }: Props) {
+export function SearchPicker({ id, ariaLabel, value, options, placeholder, emptyOptionLabel, disabled, onPick, addLabel, onAdd, widePanel }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -156,7 +165,7 @@ export function SearchPicker({ id, ariaLabel, value, options, placeholder, empty
         ▾
       </span>
       {open && !disabled ? (
-        <div className="quote-picker" role="listbox" aria-label={ariaLabel}>
+        <div className={`quote-picker${widePanel ? " quote-picker-wide" : ""}`} role="listbox" aria-label={ariaLabel}>
           {rows.length === 0 ? (
             <div className="small muted">No match for “{query.trim()}”.</div>
           ) : (

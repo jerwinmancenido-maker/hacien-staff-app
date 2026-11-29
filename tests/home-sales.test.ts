@@ -347,6 +347,28 @@ describe("home concept A layout wiring", () => {
     expect(css).toMatch(/home-sales-line/);
   });
 
+  it("keeps the Sales definitional caption visible on phone and KPI values fitting at 1024 (1361/1407)", () => {
+    // 1361: the caption carries its own class so the phone block keeps it
+    // visible while the range label above it stays hidden.
+    expect(sections).toMatch(
+      /home-sales-sub home-sales-def muted">\s*Sales = orders confirmed\. Billed = invoices issued\./,
+    );
+    expect(css).toMatch(
+      /@media \(max-width:\s*640px\)[\s\S]*\.home-sales-def\s*\{[^}]*display:\s*block/,
+    );
+    // 1407: the two-column KPI switch extends over the 901-999 sliver, and
+    // a 1000-1279 band shrinks the value size so 122-157px values fit.
+    expect(css).toMatch(
+      /@media \(max-width:\s*999px\)[\s\S]*?\.home-kps\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/,
+    );
+    expect(css).toMatch(
+      /@media \(min-width:\s*1000px\) and \(max-width:\s*1279px\)[\s\S]*?\.home-kps \.home-kv\s*\{[^}]*font-size:\s*15px/,
+    );
+    expect(css).toMatch(
+      /@media \(min-width:\s*1000px\) and \(max-width:\s*1279px\)[\s\S]*?\.home-kps \.home-kp\s*\{[^}]*padding:\s*14px 10px/,
+    );
+  });
+
   it("keeps a compact Home: short labels, ~114px chart, 12px gaps, empty NA line", () => {
     expect(dash).toMatch(/Waiting for approval/);
     expect(dash).toMatch(/SOs needing a PO/);

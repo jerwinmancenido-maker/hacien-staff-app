@@ -72,7 +72,12 @@
   --divider: var(--grey-200);
   --text: var(--ink);
   --text-2: var(--grey-600);
-  --text-3: var(--grey-400);
+  /* Finding 1358: --text-3 was var(--grey-400) #a3a3a3 = 2.52:1 on white,
+     below the 4.5:1 AA bar. #707070 is the closest neutral grey that clears
+     4.5:1 on every light surface this text sits on (white 4.95, page #fafafa
+     4.74, fill #f5f5f5 4.54, booklet paper #f7f7f4 4.61). Dark mode pins its
+     own --text-3 in the dark block below, unchanged. */
+  --text-3: #707070;
   --fill: var(--grey-100);
   --hover: var(--grey-50);
   --green: var(--success);
@@ -6236,7 +6241,7 @@ button.contact-card-add {
      unreadable. */
   --text: #0a0a0a;
   --text-2: #525252;
-  --text-3: #a3a3a3;
+  --text-3: #707070;
   color: var(--text);
   font-size: calc(13px * var(--ui-scale, 1));
   max-width: calc(420px * var(--ui-scale, 1));
@@ -7656,12 +7661,36 @@ a.home-count {
 }
 
 @media (max-width: 900px) {
-  .home-kps {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
   .home-mid,
   .home-bot {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* KPI strip drops to two columns at <=999px: in the 901-999 sliver the
+   five-across boxes (~90-103px) are narrower than at 1024 and cut every
+   value worse (finding 1407). The two-column layout is the settled
+   <=900px design, extended over the sliver. */
+@media (max-width: 999px) {
+  .home-kps {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* KPI band 1000-1279px (finding 1407): five across is kept, but the 22px
+   values (122-157px wide) overflow the ~106px boxes at 1024. A tighter
+   gap + side padding and a 15px value size give every box >= ~114px
+   against a ~107px longest value. >=1280 and phone are untouched.
+   Scoped to the KPI strip (.home-kps) only. */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .home-kps {
+    gap: calc(8px * var(--ui-scale, 1));
+  }
+  .home-kps .home-kp {
+    padding: calc(14px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  }
+  .home-kps .home-kv {
+    font-size: calc(15px * var(--ui-scale, 1));
   }
 }
 
@@ -7854,6 +7883,13 @@ a.home-count {
   /* Chart ~120px, no Y-axis, every-other month, trim chrome. */
   .home-sales-sub {
     display: none; /* range still in desktop; phone saves a line */
+  }
+  /* The definitional caption is spec-locked text (finding 1361): it stays
+     visible on phone, stacked under the Sales header. Only the range
+     label above stays hidden. Wording is byte-unchanged in the JSX. */
+  .home-sales-def {
+    display: block;
+    white-space: normal;
   }
   .home-sales-chart {
     margin: 0; /* no empty band above/below the plot */
@@ -8474,6 +8510,17 @@ a.home-count {
 .search-picker-list {
   max-height: calc(248px * var(--ui-scale, 1));
   overflow-y: auto;
+}
+/* Wide-panel variant (finding 1408): a SearchPicker anchored to a narrow
+   field — the document line supplier cell is 88px wide — grows its panel
+   to a usable width instead of squeezing the results into the anchor.
+   Same escape as the account menu and row menus: the anchored panel
+   carries a min-width. Opt-in per usage via the widePanel prop; every
+   other picker's panel keeps the anchor's exact width. */
+.quote-picker.quote-picker-wide {
+  right: auto;
+  min-width: calc(260px * var(--ui-scale, 1));
+  max-width: calc(100vw - calc(24px * var(--ui-scale, 1)));
 }
 .search-picker-empty {
   font-weight: 400;
@@ -9634,6 +9681,9 @@ a.home-count {
     --grey-100: #1c2331;
     --grey-200: #232b3b;
     --grey-400: #6b7690;
+    /* Finding 1358: dark faint keeps the exact value it has always resolved
+       to via --grey-400, so the light-theme fix does not move dark mode. */
+    --text-3: #6b7690;
     --grey-600: #99a3b8;
     --grey-700: #c3cbdb;
     --blue-tint: #1d3a7a;
@@ -9876,4 +9926,25 @@ a.home-count {
 }
 .so-picker-controls input {
   border-radius: var(--radius-sm);
+}
+
+/* Finding 1355: app-level banner for the session-expired save refusal.
+   Fixed at the top so it stays visible above dialogs as well. */
+.session-expired-banner {
+  position: fixed;
+  top: calc(10px * var(--ui-scale, 1));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+  max-width: min(92vw, calc(760px * var(--ui-scale, 1)));
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius);
+  padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-scale, 1));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
