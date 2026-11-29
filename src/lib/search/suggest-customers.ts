@@ -1,11 +1,17 @@
 /**
- * L25 Fix B — "Did you mean" customer-name suggestions (pure; no DB here).
+ * L25 Fix B — "Did you mean" name suggestions (pure; no DB here).
  *
- * Fallback only: callers run this ONLY when an exact customer search already
- * came back empty, and the suggestions render as labelled links in the empty
- * state — never merged into results. Customer NAMES only: document numbers,
- * supplier names and contact names never fuzzy-match (a typo'd quote/SO/
- * billing number must never land on a different money document).
+ * Fallback only: callers run this ONLY when an exact search already came
+ * back empty, and the suggestions render as labelled links in the empty
+ * state — never merged into results, never an auto-redirect, so a guess
+ * can never silently land on a different record.
+ *
+ * Scope: customer names since L25; supplier names added by finding 1365
+ * (fix plan F-7) — the same engine, the same fallback-only rules.
+ * Document numbers and contact names never fuzzy-match: document-shaped
+ * queries are rejected by the guard below (a typo'd quote/SO/billing
+ * number must never land on a different money document), and callers only
+ * ever pass customer/supplier names as candidates.
  *
  * Engine (spike: l25-search-spike.md §3 B3/B4): trigram prefilter +
  * Levenshtein confirm, token-wise against the candidate's name tokens.
@@ -15,14 +21,18 @@
  * distance, then name.
  */
 
-export type CustomerNameCandidate = {
+export type NameSuggestionCandidate = {
   id: string;
   name: string;
   /** `false` rows are never suggested (the DB fetch also filters active). */
   active?: boolean;
 };
 
-export type CustomerNameSuggestion = { id: string; name: string };
+export type NameSuggestion = { id: string; name: string };
+
+/** Back-compat aliases — the engine is shared by customers and suppliers. */
+export type CustomerNameCandidate = NameSuggestionCandidate;
+export type CustomerNameSuggestion = NameSuggestion;
 
 const MAX_SUGGESTIONS = 3;
 const MIN_QUERY_CHARS = 3;
@@ -35,10 +45,13 @@ const MIN_QUERY_CHARS = 3;
 const DOCUMENT_LIKE = /^([a-z]{1,4}[\s-]*)?\d[\d\s-]*$/i;
 
 /** Name-like = worth suggesting on: ≥3 chars, has a letter, not document-shaped. */
-export function isNameLikeCustomerQuery(q: string): boolean {
+export function isNameLikeQuery(q: string): boolean {
   const t = q.trim();
   return t.length >= MIN_QUERY_CHARS && /[a-z]/i.test(t) && !DOCUMENT_LIKE.test(t);
 }
+
+/** Back-compat alias for isNameLikeQuery. */
+export const isNameLikeCustomerQuery = isNameLikeQuery;
 
 function tokensOf(s: string): string[] {
   return s
@@ -79,11 +92,11 @@ function tokenThreshold(token: string): number {
   return token.length <= 5 ? 1 : 2;
 }
 
-export function rankCustomerNameSuggestions(
+export function rankNameSuggestions(
   q: string,
-  candidates: readonly CustomerNameCandidate[],
-): CustomerNameSuggestion[] {
-  if (!isNameLikeCustomerQuery(q)) return [];
+  candidates: readonly NameSuggestionCandidate[],
+): NameSuggestion[] {
+  if (!isNameLikeQuery(q)) return [];
   const qTokens = tokensOf(q);
   if (qTokens.length === 0) return [];
   const qGrams = qTokens.map(trigrams);
@@ -115,3 +128,6 @@ export function rankCustomerNameSuggestions(
   scored.sort((a, b) => a.score - b.score || a.name.localeCompare(b.name));
   return scored.slice(0, MAX_SUGGESTIONS).map(({ id, name }) => ({ id, name }));
 }
+
+/** Back-compat alias for rankNameSuggestions. */
+export const rankCustomerNameSuggestions = rankNameSuggestions;
