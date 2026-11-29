@@ -738,7 +738,14 @@ describe.skipIf(!env.hasDb)("home dashboard (MySQL)", () => {
     // Direct uncapped recount: overdueCount must equal the billings behind overdue PHP.
     const allOpen = await db.billing.findMany({
       where: { status: { not: "VOID" } },
-      include: { allocations: { where: { collection: { status: "POSTED" } } } },
+      include: {
+        allocations: { where: { collection: { status: "POSTED" } } },
+        // Placed settlement-only shares (PR #398/#399): the production
+        // balance subtracts them, so the recount must too.
+        collectionDeductions: {
+          where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+        },
+      },
     });
     const snap = await getSettingsSnapshot();
     const grace = snap.settings.collections.overdueGraceDays;
@@ -754,7 +761,15 @@ describe.skipIf(!env.hasDb)("home dashboard (MySQL)", () => {
         b.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n),
         2,
       );
-      const balance = billingBalance(money(b.amount), { cashApplied: cash, withholdingApplied: wh });
+      const settled = fromScaled(
+        b.collectionDeductions.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n),
+        2,
+      );
+      const balance = billingBalance(money(b.amount), {
+        cashApplied: cash,
+        withholdingApplied: wh,
+        settledApplied: settled,
+      });
       const bal = toScaled(balance, 2);
       if (bal <= 0n) continue;
       if (isOverdue(b.dueDate, balance, today, grace)) {
