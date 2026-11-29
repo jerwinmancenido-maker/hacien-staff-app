@@ -132,6 +132,12 @@ describe.skipIf(!env.hasDb)("Adoption item 16 customer auto-emails (MySQL)", () 
     admin = await makeUser("costs");
     await widenBooklet(admin.id, "salesInvoice");
     await widenBooklet(admin.id, "deliveryReceipt");
+    // This suite proves the SENDING behaviour, so it turns both customer
+    // email toggles ON explicitly: the shipped default is OFF since
+    // Errands' 2026-11-30 ruling (pinned in tests/customer-emails.test.ts).
+    // P3/D2 below toggle OFF and back ON themselves.
+    await setFeature(admin, "customerPaymentEmailEnabled", true);
+    await setFeature(admin, "customerDeliveryEmailEnabled", true);
   });
 
   beforeEach(() => {
