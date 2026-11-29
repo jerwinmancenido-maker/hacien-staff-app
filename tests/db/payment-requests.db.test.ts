@@ -141,6 +141,40 @@ describe.skipIf(!env.hasDb)("supplier payment requests (MySQL)", () => {
     await expect(approvePaymentRequest(req.id, admin)).rejects.toBeInstanceOf(DocRuleError);
   });
 
+  it("self-approval is refused for every role; another approver can approve; the requester may still reject their own", async () => {
+    const year = await freshYear();
+    const { bill } = await openBill(year, "6000.00");
+    // A second approver-capable user (Admin + Approver + costs), so the
+    // requester genuinely holds the approve permission — the refusal must
+    // come from the self-approval rule, not the permission gate.
+    const requester = await makeUser("costs");
+    const own = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "2500.00", dueDate: due(year), note: "Own request" },
+      requester,
+    );
+    expect(own.requestedById).toBe(requester.id);
+    const err = await approvePaymentRequest(own.id, requester).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DocRuleError);
+    expect((err as Error).message).toBe("You requested this payment, so someone else must approve it.");
+    // The refused approval changed nothing.
+    const still = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: own.id } });
+    expect(still.status).toBe("PENDING");
+    expect(still.decidedById).toBeNull();
+    // A different approver approves the same request fine.
+    const approved = await approvePaymentRequest(own.id, admin);
+    expect(approved.status).toBe("APPROVED");
+    expect(approved.decidedById).toBe(admin.id);
+    // Reject path (stated call): NOT blocked for the requester — turning a
+    // request down moves no money, so a requester may withdraw their own.
+    const own2 = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "1000.00", dueDate: due(year), note: "Withdraw me" },
+      requester,
+    );
+    const rejected = await rejectPaymentRequest(own2.id, "Raised by mistake", requester);
+    expect(rejected.status).toBe("REJECTED");
+    expect(rejected.decidedById).toBe(requester.id);
+  });
+
   it("reject needs a reason and frees the reserved amount", async () => {
     const year = await freshYear();
     const { bill } = await openBill(year, "2000.00");
