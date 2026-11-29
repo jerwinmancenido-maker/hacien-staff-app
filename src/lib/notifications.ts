@@ -87,17 +87,26 @@ export async function getNotifications(user: PermissionUser): Promise<Notificati
       dueDate: true,
       customer: { select: { name: true } },
       allocations: { where: { collection: { status: "POSTED" } }, select: { cashApplied: true, withholdingApplied: true } },
+      // Settlement-only shares placed on the billing settle it without
+      // cash — a billing they fully settle is not still owed, so it must
+      // not raise a payment reminder.
+      collectionDeductions: {
+        where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+        select: { amount: true },
+      },
     },
     orderBy: { dueDate: "asc" },
   });
   const dueSoonOpen = dueSoon.filter((b) => {
     const cashApplied = b.allocations.reduce((sum, a) => sum + Number(a.cashApplied), 0);
     const withholdingApplied = b.allocations.reduce((sum, a) => sum + Number(a.withholdingApplied), 0);
+    const settledApplied = b.collectionDeductions.reduce((sum, d) => sum + Number(d.amount), 0);
     return (
       Number(
         billingBalance(money(b.amount), {
           cashApplied: String(cashApplied),
           withholdingApplied: String(withholdingApplied),
+          settledApplied: String(settledApplied),
         }),
       ) > 0
     );
