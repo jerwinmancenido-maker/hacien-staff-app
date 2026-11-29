@@ -227,6 +227,28 @@ export async function voidExpense(id: string, reason: string, actor: ExpenseActo
       const before = await tx.expense.findUnique({ where: { id } });
       if (!before) throw new DocRuleError("Expense not found.");
       if (before.status === "VOID") throw new DocRuleError("This expense is already void.");
+      // A collection's fee / deduction expense is reversed by voiding
+      // the collection itself — voidCollection voids this same linked
+      // set inline (the Collection.feeExpenseId link and every
+      // CollectionDeduction expense). Voiding it here alone would leave
+      // the collection still counting the amount while its expense
+      // reads VOID, so refuse and point at the collection.
+      const feeFor = await tx.collection.findFirst({
+        where: { feeExpenseId: id },
+        select: { number: true },
+      });
+      const deductionFor = feeFor
+        ? null
+        : await tx.collectionDeduction.findFirst({
+            where: { expenseId: id },
+            select: { collection: { select: { number: true } } },
+          });
+      const linkedCollectionNumber = feeFor?.number ?? deductionFor?.collection.number;
+      if (linkedCollectionNumber) {
+        throw new DocRuleError(
+          `This expense belongs to collection ${linkedCollectionNumber} — void it from the collection so the fee reverses with it.`,
+        );
+      }
       await assertPeriodOpen(tx, before.date);
 
       const now = new Date();

@@ -13,7 +13,12 @@ import { fromScaled, toScaled } from "../quotes/calc";
 import { assertCashEnabled } from "../cash/features";
 import { assertFundsInTx } from "../cash/funds";
 import { assertPayables2307Enabled } from "../payables/issue2307";
-import { revertPaymentRequestsInTx, settlePaymentRequestInTx } from "./payment-requests";
+import {
+  restoreRequestsCancelledByPaymentInTx,
+  revertPaymentRequestsInTx,
+  settlePaymentRequestInTx,
+  sweepOpenRequestsAfterPaymentInTx,
+} from "./payment-requests";
 import { validatePaymentAllocations, type BillForAlloc, type PaymentAllocationInput } from "../payables/allocations";
 import { deriveSupplierBillStatus } from "../payables/status";
 import type { MarkSupplier2307IssuedInput, SupplierPaymentInput } from "../validation/payables";
@@ -285,6 +290,19 @@ export async function recordSupplierPayment(input: SupplierPaymentInput, actor: 
           });
         }
 
+        // A payment recorded WITHOUT the request link settles nothing,
+        // so open requests on the bills it just paid down can be left
+        // stuck (bill fully paid, or less still owed than the request).
+        // Cancel any that no longer fit what is still owed.
+        for (const billId of touched) {
+          await sweepOpenRequestsAfterPaymentInTx(tx, {
+            billId,
+            paymentId: payment.id,
+            paymentNumber: number,
+            actorId: actor.id,
+          });
+        }
+
         await createAttachments(tx, uploads, { supplierPaymentId: payment.id }, actor.id);
 
         await writeAudit(tx, {
@@ -367,6 +385,9 @@ export async function voidSupplierPayment(id: string, reason: string, actor: Pay
       // ERP adoption item 3: un-settle any payment request this payment
       // had settled — it goes back to APPROVED (unpaid).
       await revertPaymentRequestsInTx(tx, id, before.number, actor.id);
+      // ...and restore any requests this payment's recording cancelled
+      // as stuck, so the void fully unwinds the payment.
+      await restoreRequestsCancelledByPaymentInTx(tx, id, before.number, actor.id);
 
       await tx.documentVoid.create({
         data: {
