@@ -24,6 +24,12 @@ import {
   type OpenBillingRow,
 } from "@/components/billing/CollectionForm";
 import { rederivedCashAfterCodesEdit } from "@/lib/billing/allocations";
+import {
+  distributeSettlementOnly,
+  normaliseDeductions,
+  settlementOnlyTotal,
+  settlementProof,
+} from "@/lib/billing/deductions";
 import type { FormState } from "@/lib/validation/forms";
 
 const read = (p: string) => readFileSync(path.resolve(__dirname, "..", p), "utf8");
@@ -188,5 +194,66 @@ describe("Fix 6 wiring in the form", () => {
     expect(src).toContain("value={atcSelectValue(atcOptions, code)}");
     expect(src).toContain("atcOptionValue(o) === ev.target.value");
     expect(src).not.toContain("value={o.atc}");
+  });
+});
+
+// COMBINED (PR #392 x PR #398 merge): a billing partly settled by a
+// settlement-only deduction row, then its 2307 certificate is corrected.
+// The two fixes meet in this row: #398's computeAlloc reserved the
+// settlement share out of the cash take, and #392's setCodes re-derivation
+// holds the row's cash + withholding constant — so the share must still
+// fit exactly afterwards and the live proof must still balance to the
+// billing's balance. Pinned through the same exported helpers the form
+// calls, in the form's own order.
+describe("settlement-only share survives a certificate edit (combined)", () => {
+  it("cash re-derives against the corrected certificate and the placed share still settles the billing in full", () => {
+    const rows = normaliseDeductions({
+      deductions: [{ kind: "OTHER", label: "Settled by agreement", amount: "1000.00", cashAffecting: false }],
+    });
+    const settleTotal = settlementOnlyTotal(rows);
+    expect(settleTotal).toBe("1000.00");
+
+    // Auto-fill (computeAlloc's arithmetic): balance 10000, certificate
+    // 600 -> share room 9400, share 1000, cash take 8400.
+    const placedBefore = distributeSettlementOnly(settleTotal, [
+      { billingId: "b-1", room: (10000 - 8400 - 600).toFixed(2) },
+    ]);
+    expect(placedBefore).toEqual([{ billingId: "b-1", amount: "1000.00" }]);
+    expect(
+      settlementProof({
+        cashApplied: "8400.00",
+        withholdingApplied: "600.00",
+        rows,
+        settledWithoutCash: "1000.00",
+      }).applied,
+    ).toBe("10000.00");
+
+    // Certificate corrected 600 -> 800: the auto-filled cash re-derives
+    // holding cash + withholding constant (8400 + 600 - 800).
+    const cash = rederivedCashAfterCodesEdit({
+      prevCash: "8400.00",
+      prevWithholding: "600.00",
+      newWithholding: "800.00",
+      balance: "10000.00",
+      amountReceived: "8400.00",
+      otherCash: "0.00",
+    });
+    expect(cash).toBe("8200.00");
+
+    // The share still fits exactly in the room the corrected row leaves,
+    // and the proof still balances to the billing's full balance.
+    const placedAfter = distributeSettlementOnly(settleTotal, [
+      { billingId: "b-1", room: (10000 - Number(cash) - 800).toFixed(2) },
+    ]);
+    expect(placedAfter).toEqual([{ billingId: "b-1", amount: "1000.00" }]);
+    const proof = settlementProof({
+      cashApplied: cash,
+      withholdingApplied: "800.00",
+      rows,
+      settledWithoutCash: placedAfter[0]!.amount,
+    });
+    expect(proof.applied).toBe("10000.00");
+    expect(proof.settled).toBe("1000.00");
+    expect(proof.cash).toBe("8200.00");
   });
 });
