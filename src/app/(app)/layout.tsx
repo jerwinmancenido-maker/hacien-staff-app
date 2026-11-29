@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { requireUser } from "@/lib/auth/current-user";
 import { can, canSeeCosts, roleLabel } from "@/lib/permissions";
 import { isCashEnabled } from "@/lib/cash/features";
@@ -16,7 +17,7 @@ import { idleRemainingMs, signOut } from "../auth-actions";
 import { AccountMenu } from "@/components/AccountMenu";
 import { AppFrame } from "@/components/AppFrame";
 import { BrandLogo } from "@/components/BrandLogo";
-import { Breadcrumb, BreadcrumbLabelProvider, SidebarNav } from "@/components/Sidebar";
+import { Breadcrumb, BreadcrumbLabelProvider, ListQueryRecorder, SidebarNav } from "@/components/Sidebar";
 import { setSidebarHiddenAction } from "./account/actions";
 import { Avatar } from "@/components/ui";
 import { NotificationsBell } from "@/components/NotificationsBell";
@@ -142,6 +143,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       >
         <IdleSignOut idleMs={sessionLimits.idleMs} signOutAction={signOut} remainingMs={idleRemainingMs} />
         <SessionExpiredBanner />
+        <Suspense fallback={null}>
+          <ListQueryRecorder />
+        </Suspense>
         {children}
       </AppFrame>
     </BreadcrumbLabelProvider>

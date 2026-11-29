@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ListQueryLink } from "@/components/Sidebar";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { formatDate } from "@/lib/format";
 import { money } from "@/lib/documents/common";
@@ -41,9 +42,9 @@ export default async function DispatchQueuePage({ searchParams }: { searchParams
         subtitle="Open sales orders with goods still to deliver, oldest first. Own-company orders only."
       />
       <div className="toolbar">
-        <Link className="btn secondary" href="/sales-orders">
+        <ListQueryLink className="btn secondary" href="/sales-orders">
           ← All sales orders
-        </Link>
+        </ListQueryLink>
         <form className="search-pill" action="/sales-orders/dispatch" role="search">
           <SearchIcon />
           <label htmlFor="q" className="sr-only">

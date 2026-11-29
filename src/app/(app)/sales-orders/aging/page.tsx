@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ListQueryLink } from "@/components/Sidebar";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { formatDate, formatPeso } from "@/lib/format";
 import { filterSoAging, listSalesOrderAging, pageSoAging } from "@/lib/sales-orders/aging";
@@ -36,9 +37,9 @@ export default async function SoAgingPage({ searchParams }: { searchParams: Prom
         subtitle="Open sales orders by days since the order date, using Manila dates. Own-company orders only — fully billed orders sit in AR aging."
       />
       <div className="toolbar">
-        <Link className="btn secondary" href="/sales-orders">
+        <ListQueryLink className="btn secondary" href="/sales-orders">
           ← All sales orders
-        </Link>
+        </ListQueryLink>
         <form className="search-pill" action="/sales-orders/aging" role="search">
           <SearchIcon />
           <label htmlFor="q" className="sr-only">
