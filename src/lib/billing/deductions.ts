@@ -11,9 +11,10 @@
 //     reduces what lands in the account) or settlement-only (settles
 //     the billing, no account movement, no expense).
 // Settlement proof: Applied = cash + deductions, where Applied is what
-// the billings settle by (cash applied + withholding applied), cash is
-// what actually lands toward them, and deductions = withholding + every
-// row below. Neither cash nor the account movement may go negative.
+// the billings settle by (cash applied + withholding applied + the
+// settlement-only amounts placed on a billing), cash is what actually
+// lands toward them, and deductions = withholding + every row below.
+// Neither cash nor the account movement may go negative.
 
 import { fromScaled, toScaled } from "../quotes/calc";
 
@@ -72,6 +73,40 @@ export function deductionRowsTotal(rows: readonly NormalisedDeduction[]): string
     rows.reduce((a, r) => a + scaled(r.amount), 0n),
     2,
   );
+}
+
+/** Sum of the settlement-only rows (OTHER, not cash-affecting). */
+export function settlementOnlyTotal(rows: readonly NormalisedDeduction[]): string {
+  return fromScaled(
+    rows.filter((r) => !r.cashAffecting).reduce((a, r) => a + scaled(r.amount), 0n),
+    2,
+  );
+}
+
+/**
+ * Spread a settlement-only total across billings, oldest first (the
+ * caller passes them in due-date order), each billing taking no more
+ * than its room — what is left of its balance after the cash and
+ * withholding this collection applies to it. Returns the per-billing
+ * shares; any part that fits nowhere is left unplaced (the row stays a
+ * memo on the collection, exactly as before settlement-only rows
+ * settled anything).
+ */
+export function distributeSettlementOnly(
+  total: string,
+  billings: readonly { billingId: string; room: string }[],
+): { billingId: string; amount: string }[] {
+  let left = scaled(total);
+  const out: { billingId: string; amount: string }[] = [];
+  for (const b of billings) {
+    if (left <= 0n) break;
+    const room = scaled(b.room);
+    if (room <= 0n) continue;
+    const take = room < left ? room : left;
+    out.push({ billingId: b.billingId, amount: fromScaled(take, 2) });
+    left -= take;
+  }
+  return out;
 }
 
 /** Sum of the FEE rows only — mirrored into Collection.feeAmount. */
@@ -143,13 +178,23 @@ export function settlementProof(args: {
   cashApplied: string;
   withholdingApplied: string;
   rows: readonly NormalisedDeduction[];
-}): { applied: string; cash: string; deductions: string; withholding: string } {
-  const applied = scaled(args.cashApplied) + scaled(args.withholdingApplied);
+  /**
+   * The settlement-only amount that actually lands on a billing (the
+   * placed share of the settlement-only rows, from
+   * distributeSettlementOnly). It settles the billing without cash, so
+   * it counts toward Applied — and, being already inside the deduction
+   * rows total, it cancels out of the cash figure. Default 0.
+   */
+  settledWithoutCash?: string;
+}): { applied: string; cash: string; deductions: string; withholding: string; settled: string } {
+  const settled = scaled(args.settledWithoutCash ?? "0");
+  const applied = scaled(args.cashApplied) + scaled(args.withholdingApplied) + settled;
   const deductions = scaled(args.withholdingApplied) + scaled(deductionRowsTotal(args.rows));
   return {
     applied: fromScaled(applied, 2),
     cash: fromScaled(applied - deductions, 2),
     deductions: fromScaled(deductions, 2),
     withholding: money2(args.withholdingApplied),
+    settled: fromScaled(settled, 2),
   };
 }

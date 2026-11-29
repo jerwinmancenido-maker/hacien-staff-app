@@ -3,17 +3,29 @@
 import type { BillingStatus } from "@prisma/client";
 import { fromScaled, toScaled } from "../quotes/calc";
 
-export type AppliedTotals = { cashApplied: string; withholdingApplied: string };
+export type AppliedTotals = {
+  cashApplied: string;
+  withholdingApplied: string;
+  /** Settlement-only deduction amounts placed on the billing — settled without cash. */
+  settledApplied?: string;
+};
 
-/** Balance remaining on a billing = amount − cash − withholding applied. */
+/** Balance remaining on a billing = amount − everything settled on it. */
 export function billingBalance(amount: string, applied: AppliedTotals): string {
-  return fromScaled(toScaled(amount, 2) - toScaled(applied.cashApplied, 2) - toScaled(applied.withholdingApplied, 2), 2);
+  return fromScaled(
+    toScaled(amount, 2) -
+      toScaled(applied.cashApplied, 2) -
+      toScaled(applied.withholdingApplied, 2) -
+      toScaled(applied.settledApplied ?? "0", 2),
+    2,
+  );
 }
 
 /** OPEN / PARTIALLY_PAID / PAID from applied amounts (VOID is set explicitly). */
 export function deriveBillingStatus(amount: string, applied: AppliedTotals): Exclude<BillingStatus, "VOID"> {
   const amt = toScaled(amount, 2);
-  const paid = toScaled(applied.cashApplied, 2) + toScaled(applied.withholdingApplied, 2);
+  const paid =
+    toScaled(applied.cashApplied, 2) + toScaled(applied.withholdingApplied, 2) + toScaled(applied.settledApplied ?? "0", 2);
   if (paid <= 0n) return "OPEN";
   if (paid >= amt) return "PAID";
   return "PARTIALLY_PAID";
