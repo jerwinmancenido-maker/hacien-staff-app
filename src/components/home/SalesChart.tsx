@@ -169,14 +169,16 @@ export function SalesChart({
           </span>
         </div>
       ) : null}
-      {showAxis ? (
-        <div className="home-sales-yl" aria-hidden="true">
-          {axisLabels.map((t) => (
-            <span key={t}>{formatSalesAxisPeso(t)}</span>
-          ))}
-        </div>
-      ) : null}
+      {/* Y-axis lives inside .home-sales-chw so absolute top lines up with the
+          SVG plot — not the legend above it (Bugbot: axis/legend overlap). */}
       <div className="home-sales-chw">
+        {showAxis ? (
+          <div className="home-sales-yl" aria-hidden="true">
+            {axisLabels.map((t) => (
+              <span key={t}>{formatSalesAxisPeso(t)}</span>
+            ))}
+          </div>
+        ) : null}
         <svg
           ref={svgRef}
           className="home-sales-svg"

@@ -7155,9 +7155,10 @@ a.home-count {
   height: calc(28px * var(--ui-scale, 1));
   max-height: calc(28px * var(--ui-scale, 1));
 }
+/* Anchored to .home-sales-chw (plot), not .home-sales-chart (legend + plot). */
 .home-sales-yl {
   position: absolute;
-  left: calc(12px * var(--ui-scale, 1));
+  left: calc(4px * var(--ui-scale, 1));
   top: calc(6px * var(--ui-scale, 1));
   height: calc(114px * var(--ui-scale, 1));
   display: flex;
