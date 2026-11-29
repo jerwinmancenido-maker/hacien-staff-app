@@ -141,6 +141,40 @@ describe.skipIf(!env.hasDb)("supplier payment requests (MySQL)", () => {
     await expect(approvePaymentRequest(req.id, admin)).rejects.toBeInstanceOf(DocRuleError);
   });
 
+  it("self-approval is refused for every role; another approver can approve; the requester may still reject their own", async () => {
+    const year = await freshYear();
+    const { bill } = await openBill(year, "6000.00");
+    // A second approver-capable user (Admin + Approver + costs), so the
+    // requester genuinely holds the approve permission — the refusal must
+    // come from the self-approval rule, not the permission gate.
+    const requester = await makeUser("costs");
+    const own = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "2500.00", dueDate: due(year), note: "Own request" },
+      requester,
+    );
+    expect(own.requestedById).toBe(requester.id);
+    const err = await approvePaymentRequest(own.id, requester).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DocRuleError);
+    expect((err as Error).message).toBe("You requested this payment, so someone else must approve it.");
+    // The refused approval changed nothing.
+    const still = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: own.id } });
+    expect(still.status).toBe("PENDING");
+    expect(still.decidedById).toBeNull();
+    // A different approver approves the same request fine.
+    const approved = await approvePaymentRequest(own.id, admin);
+    expect(approved.status).toBe("APPROVED");
+    expect(approved.decidedById).toBe(admin.id);
+    // Reject path (stated call): NOT blocked for the requester — turning a
+    // request down moves no money, so a requester may withdraw their own.
+    const own2 = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "1000.00", dueDate: due(year), note: "Withdraw me" },
+      requester,
+    );
+    const rejected = await rejectPaymentRequest(own2.id, "Raised by mistake", requester);
+    expect(rejected.status).toBe("REJECTED");
+    expect(rejected.decidedById).toBe(requester.id);
+  });
+
   it("reject needs a reason and frees the reserved amount", async () => {
     const year = await freshYear();
     const { bill } = await openBill(year, "2000.00");
@@ -295,5 +329,116 @@ describe.skipIf(!env.hasDb)("supplier payment requests (MySQL)", () => {
     await expect(
       createPaymentRequest({ supplierBillId: bill.id, amount: "1.00", dueDate: due(year) }, staff),
     ).rejects.toBeInstanceOf(DocRuleError);
+  });
+
+  it("an unlinked full payment cancels the bill's open request; voiding the payment restores it", async () => {
+    const year = await freshYear();
+    const { supplier, bill } = await openBill(year, "10000.00");
+    const req = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "10000.00", dueDate: due(year) },
+      staff,
+    );
+    await approvePaymentRequest(req.id, admin);
+    // Recorded from the bill page — no request link.
+    const payment = await recordSupplierPayment(
+      {
+        supplierId: supplier.id,
+        date: new Date(Date.UTC(year, 2, 12)),
+        method: "BANK_TRANSFER",
+        reference: "REF-TEST",
+        cashAccountId: null,
+        amountPaid: "10000.00",
+        allocations: [{ supplierBillId: bill.id, cashApplied: "10000.00", withholdingApplied: "0.00", withholdingRate: "0.0000" }],
+      },
+      admin,
+      paymentProof,
+    );
+    const stuck = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: req.id } });
+    expect(stuck.status).toBe("CANCELLED");
+    expect(stuck.decisionNote).toContain(payment.number);
+    expect(stuck.decidedById).toBe(admin.id);
+    expect(stuck.supplierPaymentId).toBe(payment.id);
+    const audits = await db.auditLog.findMany({ where: { entityType: "SupplierPaymentRequest", entityId: req.id } });
+    const cancelAudit = audits.find((a) => {
+      const after = a.after as unknown as { cancelledByPaymentId?: string } | null;
+      return after?.cancelledByPaymentId === payment.id;
+    });
+    expect(cancelAudit).toBeTruthy();
+
+    await voidSupplierPayment(payment.id, "Bank rejected the transfer", admin);
+    const restored = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: req.id } });
+    expect(restored.status).toBe("APPROVED");
+    expect(restored.supplierPaymentId).toBeNull();
+    expect(restored.decisionNote).toBeNull();
+    expect(restored.decidedById).toBeNull();
+    expect(restored.decidedAt).toBeNull();
+  });
+
+  it("a partial unlinked payment cancels only the requests that no longer fit", async () => {
+    const year = await freshYear();
+    const { supplier, bill } = await openBill(year, "10000.00");
+    const big = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "8000.00", dueDate: due(year) },
+      staff,
+    );
+    await approvePaymentRequest(big.id, admin);
+    const small = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "2000.00", dueDate: due(year) },
+      staff,
+    );
+    const payment = await recordSupplierPayment(
+      {
+        supplierId: supplier.id,
+        date: new Date(Date.UTC(year, 2, 12)),
+        method: "BANK_TRANSFER",
+        reference: "REF-TEST",
+        cashAccountId: null,
+        amountPaid: "5000.00",
+        allocations: [{ supplierBillId: bill.id, cashApplied: "5000.00", withholdingApplied: "0.00", withholdingRate: "0.0000" }],
+      },
+      admin,
+      paymentProof,
+    );
+    // 5,000.00 still owed: the 8,000.00 request no longer fits, the 2,000.00 does.
+    const bigAfter = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: big.id } });
+    expect(bigAfter.status).toBe("CANCELLED");
+    expect(bigAfter.decisionNote).toContain(payment.number);
+    const smallAfter = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: small.id } });
+    expect(smallAfter.status).toBe("PENDING");
+    expect(smallAfter.supplierPaymentId).toBeNull();
+    // The cap counts only what is still open: 3,000.00 more can be requested.
+    const more = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "3000.00", dueDate: due(year) },
+      staff,
+    );
+    expect(more.status).toBe("PENDING");
+  });
+
+  it("a PENDING request cancelled by an unlinked payment returns to PENDING when the payment is voided", async () => {
+    const year = await freshYear();
+    const { supplier, bill } = await openBill(year, "6000.00");
+    const req = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "6000.00", dueDate: due(year) },
+      staff,
+    );
+    const payment = await recordSupplierPayment(
+      {
+        supplierId: supplier.id,
+        date: new Date(Date.UTC(year, 2, 12)),
+        method: "BANK_TRANSFER",
+        reference: "REF-TEST",
+        cashAccountId: null,
+        amountPaid: "6000.00",
+        allocations: [{ supplierBillId: bill.id, cashApplied: "6000.00", withholdingApplied: "0.00", withholdingRate: "0.0000" }],
+      },
+      admin,
+      paymentProof,
+    );
+    const stuck = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: req.id } });
+    expect(stuck.status).toBe("CANCELLED");
+    await voidSupplierPayment(payment.id, "Paid the wrong supplier", admin);
+    const restored = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: req.id } });
+    expect(restored.status).toBe("PENDING");
+    expect(restored.supplierPaymentId).toBeNull();
   });
 });

@@ -13,7 +13,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { db } from "@/lib/db";
-import { groupItemDocuments, listItemDetailEntries, listSupplierPriceComparison } from "@/lib/items/history";
+import { getItemLastCost, groupItemDocuments, listItemDetailEntries, listSupplierPriceComparison } from "@/lib/items/history";
 import { approveQuote, convertQuoteToSalesOrder, createQuote, type DocActor } from "@/lib/services/quotes";
 import { createStandalonePurchaseOrder } from "@/lib/services/purchase-orders";
 import { customerDeliveryAddressId, freshYear, makeCustomer, makeSupplier, makeUser, quoteInput, tag } from "./fixtures";
@@ -109,6 +109,59 @@ describe.skipIf(!env.hasDb)("item detail entries", () => {
     // A longer name is a different item, and matching is case-insensitive.
     expect(await listItemDetailEntries(`${desc} Pro`)).toEqual([]);
     expect(await listItemDetailEntries(desc.toLowerCase())).toHaveLength(6);
+  });
+
+  it("breaks same-day PO ties by creation order, so the last cost is stable", async () => {
+    const year = await freshYear();
+    const supplier = await makeSupplier();
+    // Unique description: the test DB is shared with every other suite.
+    const desc = `Tiebreak Widget ${tag()}`;
+    const sameDay = new Date(Date.UTC(year, 4, 20));
+    const poOld = await createStandalonePurchaseOrder(
+      {
+        supplierId: supplier.id,
+        supplierContactId: null,
+        date: sameDay,
+        expectedDate: null,
+        terms: null,
+        deliveryAddressText: null,
+        supplierAddressText: null,
+        notes: null,
+        items: [{ id: null, description: desc, kind: "GOODS", qty: "1", unit: "pc", unitCost: "111" }],
+      },
+      admin,
+    );
+    const poNew = await createStandalonePurchaseOrder(
+      {
+        supplierId: supplier.id,
+        supplierContactId: null,
+        date: sameDay,
+        expectedDate: null,
+        terms: null,
+        deliveryAddressText: null,
+        supplierAddressText: null,
+        notes: null,
+        items: [{ id: null, description: desc, kind: "GOODS", qty: "1", unit: "pc", unitCost: "222" }],
+      },
+      admin,
+    );
+    // Both POs share one date (@db.Date), so date alone ties. Pin the
+    // creation order explicitly: the tiebreak, not the wall clock or the
+    // database's unspecified tie order, must decide the winner.
+    await db.purchaseOrder.update({ where: { id: poOld.id }, data: { createdAt: new Date(Date.UTC(year, 4, 20, 1)) } });
+    await db.purchaseOrder.update({ where: { id: poNew.id }, data: { createdAt: new Date(Date.UTC(year, 4, 20, 2)) } });
+
+    // Repeated calls must return the later-created PO's cost every time,
+    // from both derivations.
+    for (let i = 0; i < 5; i++) {
+      const last = await getItemLastCost(desc);
+      expect(last?.lastCost).toBe("222");
+      expect(last?.poNumber).toBe(poNew.number);
+      const rows = await listSupplierPriceComparison(desc);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.lastCost).toBe("222");
+      expect(rows[0]!.poNumber).toBe(poNew.number);
+    }
   });
 
   it("returns nothing for a description with no lines", async () => {

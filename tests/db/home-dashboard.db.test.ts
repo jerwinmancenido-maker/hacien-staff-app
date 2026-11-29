@@ -740,6 +740,11 @@ describe.skipIf(!env.hasDb)("home dashboard (MySQL)", () => {
       where: { status: { not: "VOID" } },
       include: {
         allocations: { where: { collection: { status: "POSTED" } } },
+        // Return-credit applications (F14 / Audit D): production folds
+        // them into the balance as cash (appliedOf), so the recount must
+        // too. PR #397's test C5 created the first overdue billing partly
+        // settled this way in the shared CI DB and exposed the gap.
+        creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
         // Placed settlement-only shares (PR #398/#399): the production
         // balance subtracts them, so the recount must too.
         collectionDeductions: {
@@ -753,8 +758,14 @@ describe.skipIf(!env.hasDb)("home dashboard (MySQL)", () => {
     let recount = 0;
     let recountCents = 0n;
     for (const b of allOpen) {
+      // Production appliedOf folds allocations + credit applications into
+      // cash; credit applications carry no withholding, so the withholding
+      // sum below stays allocations-only.
       const cash = fromScaled(
-        b.allocations.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n),
+        [...b.allocations, ...b.creditApplications].reduce(
+          (a, x) => a + toScaled(money(x.cashApplied), 2),
+          0n,
+        ),
         2,
       );
       const wh = fromScaled(

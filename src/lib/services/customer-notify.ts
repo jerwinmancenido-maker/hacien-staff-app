@@ -25,9 +25,10 @@
 //     shares placed on the billing — the billing list's math,
 //     never a fork of it.
 //
-// Toggles: Settings -> features, one switch per event, both ON by
-// default — the item-5 precedent (features.receivingEmailEnabled) for
-// automatic post-commit email. (The statement reminder itself is a
+// Toggles: Settings -> features, one switch per event, both OFF by
+// default (Errands' ruling, 2026-11-30: customer-facing email ships
+// OFF until Jerwin turns it on in Settings). (The statement reminder
+// itself is a
 // manual send from the customer screen and has no switch.) A switched-
 // off event sends nothing and writes no audit row, exactly like item 5.
 //

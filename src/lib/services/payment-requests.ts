@@ -124,6 +124,13 @@ export async function approvePaymentRequest(id: string, actor: PoActor) {
         before.status === "APPROVED" ? "This request is already approved." : `This request is ${before.status.toLowerCase()} — it can't be approved.`,
       );
     }
+    // One-person control break guard: the person who asked for the money
+    // out can never be the person who approves it — for every role,
+    // Admin included. (Rejection is deliberately not blocked: turning a
+    // request down moves no money, so a requester may withdraw their own.)
+    if (before.requestedById === actor.id) {
+      throw new DocRuleError("You requested this payment, so someone else must approve it.");
+    }
     const now = new Date();
     const after = await tx.supplierPaymentRequest.update({
       where: { id },
@@ -272,4 +279,121 @@ export async function cancelOpenRequestsForBillInTx(tx: Tx, billId: string, bill
     });
   }
   return open.length;
+}
+
+/**
+ * Sweep one bill's open requests after a payment was recorded on it.
+ * A payment recorded WITHOUT the request link never settles a request,
+ * so an open request can be left pointing at money that is no longer
+ * owed: the bill fully paid, or its remaining balance smaller than the
+ * request. Such a request can never be paid (allocation refuses to put
+ * money against a settled bill) and, while APPROVED, cannot even be
+ * rejected — yet it still counts against the open-request cap. Cancel
+ * every open request that no longer fits what is still owed, in the
+ * payment's own transaction. The cancelling payment is recorded on the
+ * row (supplierPaymentId) and in the audit trail, so voiding that
+ * payment can restore the request (see below).
+ */
+export async function sweepOpenRequestsAfterPaymentInTx(
+  tx: Tx,
+  args: { billId: string; paymentId: string; paymentNumber: string; actorId: string },
+) {
+  const bill = await tx.supplierBill.findUniqueOrThrow({ where: { id: args.billId } });
+  const outstanding = await billOutstandingInTx(tx, bill);
+  const owed = toScaled(outstanding, 2);
+  const open = await tx.supplierPaymentRequest.findMany({
+    where: { supplierBillId: bill.id, status: { in: [...OPEN_STATUSES] } },
+    select: { id: true, status: true, amount: true },
+  });
+  const now = new Date();
+  let cancelled = 0;
+  for (const r of open) {
+    // A request survives only while it still fits what is owed.
+    if (owed > 0n && toScaled(money(r.amount), 2) <= owed) continue;
+    const reason =
+      owed <= 0n
+        ? `Cancelled — payment ${args.paymentNumber} paid bill ${bill.billNumber} in full without this request.`
+        : `Cancelled — payment ${args.paymentNumber} left ${outstanding} still owed on bill ${bill.billNumber}, less than this request for ${money(r.amount)}.`;
+    await tx.supplierPaymentRequest.update({
+      where: { id: r.id },
+      data: {
+        status: "CANCELLED",
+        decidedById: args.actorId,
+        decidedAt: now,
+        decisionNote: reason,
+        supplierPaymentId: args.paymentId,
+      },
+    });
+    await writeAudit(tx, {
+      userId: args.actorId,
+      entityType: "SupplierPaymentRequest",
+      entityId: r.id,
+      action: "update",
+      before: { status: r.status },
+      after: {
+        status: "CANCELLED",
+        billNumber: bill.billNumber,
+        amount: money(r.amount),
+        reason,
+        payment: args.paymentNumber,
+        cancelledByPaymentId: args.paymentId,
+      },
+      diff: false,
+    });
+    cancelled++;
+  }
+  return cancelled;
+}
+
+/**
+ * Restore the requests a payment's recording cancelled as stuck (see
+ * sweepOpenRequestsAfterPaymentInTx) when that payment is voided: each
+ * goes back to the status it held when cancelled (APPROVED in the
+ * normal flow), with the decision fields cleared — the void fully
+ * unwinds the payment. Bill-void cancellations carry no payment link,
+ * so they are never restored here.
+ */
+export async function restoreRequestsCancelledByPaymentInTx(
+  tx: Tx,
+  paymentId: string,
+  paymentNumber: string,
+  actorId: string,
+) {
+  const cancelled = await tx.supplierPaymentRequest.findMany({
+    where: { supplierPaymentId: paymentId, status: "CANCELLED" },
+    include: { supplierBill: { select: { billNumber: true } } },
+  });
+  for (const r of cancelled) {
+    // The cancellation audit row recorded the status the request held.
+    const logs = await tx.auditLog.findMany({
+      where: { entityType: "SupplierPaymentRequest", entityId: r.id, action: "update" },
+      orderBy: { at: "desc" },
+      take: 10,
+    });
+    const cancelLog = logs.find((l) => {
+      const after = l.after as unknown as { cancelledByPaymentId?: unknown } | null;
+      return after?.cancelledByPaymentId === paymentId;
+    });
+    const held = (cancelLog?.before as unknown as { status?: unknown } | null)?.status;
+    const restored = held === "PENDING" ? ("PENDING" as const) : ("APPROVED" as const);
+    await tx.supplierPaymentRequest.update({
+      where: { id: r.id },
+      data: { status: restored, supplierPaymentId: null, decidedById: null, decidedAt: null, decisionNote: null },
+    });
+    await writeAudit(tx, {
+      userId: actorId,
+      entityType: "SupplierPaymentRequest",
+      entityId: r.id,
+      action: "update",
+      before: { status: "CANCELLED", payment: paymentNumber },
+      after: {
+        status: restored,
+        billNumber: r.supplierBill.billNumber,
+        amount: money(r.amount),
+        note: `Payment ${paymentNumber} was voided — this request is open again.`,
+      },
+      diff: false,
+    });
+  }
+  return cancelled.length;
 }
