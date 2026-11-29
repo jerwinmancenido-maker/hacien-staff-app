@@ -15,7 +15,7 @@ import { validateAllocations, planCreditApplication, type AllocationInput, type 
 import { bookletRangeError, formatBookletNumber, parseBookletSerial } from "../billing/booklet";
 import { billingToday } from "../billing/dates";
 import { billingBalance, unappliedCash } from "../billing/status";
-import { assertCashEnabled } from "../cash/features";
+import { assertCashEnabled, isCashEnabled } from "../cash/features";
 import type { ApplyCreditInput, CollectionInput, Mark2307ReceivedInput } from "../validation/billing";
 import { COLLECTION_METHOD_LABELS } from "../validation/billing";
 import { voidReasonSchema } from "../validation/quotes";
@@ -534,6 +534,22 @@ export async function recordCollection(
           if (!acct || !acct.active) {
             throw new DocRuleError("Pick an active cash account, or leave it blank (Not assigned).", "cashAccountId");
           }
+        }
+
+        // A cash-affecting deduction row (fee / kept amount) posts a
+        // linked expense on the collection's account, below. With no
+        // account picked, that expense lands account-less: the cash
+        // position never sees it, while the full amount received still
+        // counts as unassigned inflow — cash would read high by
+        // exactly the deduction. Refuse it while cash is on.
+        // Settlement-only rows move no cash (postsExpenses is false)
+        // and stay allowed; with cash off there is no cash position to
+        // overstate, so the pinned account-less expense design stands.
+        if (!input.cashAccountId && postsExpenses && (await isCashEnabled())) {
+          throw new DocRuleError(
+            "Pick the cash account the fee or deduction came out of — it can't sit on an unassigned collection.",
+            "cashAccountId",
+          );
         }
 
         // Digit-only / DR-prefixed receiptNo is a CR booklet serial (range + used/spoiled).
