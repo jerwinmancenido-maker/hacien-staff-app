@@ -37,9 +37,9 @@ function memoryStore(): SettingsStore & { rows: SettingsVersionRecord[] } {
 }
 
 describe("customer email toggles (features)", () => {
-  it("both default ON — the item-5 automatic-email precedent", () => {
-    expect(DEFAULT_SETTINGS.features.customerPaymentEmailEnabled).toBe(true);
-    expect(DEFAULT_SETTINGS.features.customerDeliveryEmailEnabled).toBe(true);
+  it("both default OFF — Errands' ruling 2026-11-30: customer-facing email ships off", () => {
+    expect(DEFAULT_SETTINGS.features.customerPaymentEmailEnabled).toBe(false);
+    expect(DEFAULT_SETTINGS.features.customerDeliveryEmailEnabled).toBe(false);
   });
 
   it("an old features value without the new keys parses with both ON (no data migration)", () => {
@@ -74,7 +74,7 @@ describe("customer email toggles (features)", () => {
     expect(settingsSections.features.safeParse(value).success).toBe(true);
   });
 
-  it("an old snapshot without the new keys reads back ON, and the section still saves", async () => {
+  it("an old snapshot without the new keys reads back OFF, and the section still saves", async () => {
     const store = memoryStore();
     const v1 = await getSettingsSnapshot(store);
     const oldData = structuredClone(v1.settings) as unknown as Record<string, unknown>;
@@ -92,8 +92,8 @@ describe("customer email toggles (features)", () => {
     });
     const snap = await getSettingsSnapshot(store);
     expect(snap.version).toBe(2);
-    expect(snap.settings.features.customerPaymentEmailEnabled).toBe(true);
-    expect(snap.settings.features.customerDeliveryEmailEnabled).toBe(true);
+    expect(snap.settings.features.customerPaymentEmailEnabled).toBe(false);
+    expect(snap.settings.features.customerDeliveryEmailEnabled).toBe(false);
 
     const res = await saveSettingsSection(store, {
       key: "features",
@@ -104,7 +104,7 @@ describe("customer email toggles (features)", () => {
     expect(res.ok).toBe(true);
     const after = await getSettingsSnapshot(store);
     expect(after.settings.features.customerDeliveryEmailEnabled).toBe(false);
-    expect(after.settings.features.customerPaymentEmailEnabled).toBe(true);
+    expect(after.settings.features.customerPaymentEmailEnabled).toBe(false);
   });
 });
 

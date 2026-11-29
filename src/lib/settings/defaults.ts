@@ -134,9 +134,11 @@ export const DEFAULT_SETTINGS: Settings = {
     receivingEmailEnabled: true,
     // Adoption item 16: email the customer when a payment is applied to
     // their billing, and when a delivery is recorded on their order.
-    // ON by default — the same posture as the item-5 automatic email.
-    customerPaymentEmailEnabled: true,
-    customerDeliveryEmailEnabled: true,
+    // OFF by default (Errands' ruling, 2026-11-30): customer-facing email
+    // ships OFF; Jerwin turns it on in Settings if he wants it. The
+    // item-5 team email above stays ON — team alerts may stay on.
+    customerPaymentEmailEnabled: false,
+    customerDeliveryEmailEnabled: false,
     itemsImportEnabled: false,
     periodCloseEnabled: false,
   },
