@@ -58,12 +58,23 @@ function codesForBilling(b: OpenBillingRow): AllocState["codes"] {
  * (cash taken + withholding = remaining balance). On a partial collection the
  * withholding is staff's call, so the split stays blank instead of posting
  * the full remaining split.
+ *
+ * `staffCodes` carries the 2307 lines staff typed from the certificate for a
+ * billing (finding 1409): those lines are staff's call at any settlement
+ * size, so they stand as entered, and the cash take reserves room for THEIR
+ * total — the split then comes out the same whether the certificate or the
+ * amount was typed first.
  */
-function computeAlloc(openBillings: OpenBillingRow[], received: number): AllocState[] {
+function computeAlloc(
+  openBillings: OpenBillingRow[],
+  received: number,
+  staffCodes: (AllocState["codes"] | undefined)[] = [],
+): AllocState[] {
   const { rows } = openBillings.reduce<{ left: number; rows: AllocState[] }>(
     (acc, b) => {
+      const staff = staffCodes[acc.rows.length];
       const bal = Number(b.balance);
-      const codes = codesForBilling(b);
+      const codes = staff ?? codesForBilling(b);
       const whSum = codes.reduce((a, c) => a + (Number(c.amount) || 0), 0);
       const reserve = whSum > 0 ? Math.max(0, bal - whSum) : bal;
       const take = acc.left > 0 ? Math.min(reserve, acc.left) : 0;
@@ -73,14 +84,23 @@ function computeAlloc(openBillings: OpenBillingRow[], received: number): AllocSt
         left: acc.left - take,
         rows: [
           ...acc.rows,
-          {
-            billingId: b.id,
-            cash: take > 0 ? take.toFixed(2) : "",
-            withholding: fullSettlement && whSum > 0 ? whSum.toFixed(2) : "",
-            rate: b.defaultRate,
-            atc: b.defaultAtc ?? "",
-            codes: fullSettlement ? codes : codes.map((c) => ({ ...c, amount: "" })),
-          },
+          staff
+            ? {
+                billingId: b.id,
+                cash: take > 0 ? take.toFixed(2) : "",
+                withholding: whSum > 0 ? whSum.toFixed(2) : "",
+                rate: codes[0]?.rate ?? b.defaultRate,
+                atc: codes[0]?.atc ?? b.defaultAtc ?? "",
+                codes,
+              }
+            : {
+                billingId: b.id,
+                cash: take > 0 ? take.toFixed(2) : "",
+                withholding: fullSettlement && whSum > 0 ? whSum.toFixed(2) : "",
+                rate: b.defaultRate,
+                atc: b.defaultAtc ?? "",
+                codes: fullSettlement ? codes : codes.map((c) => ({ ...c, amount: "" })),
+              },
         ],
       };
     },
@@ -119,9 +139,14 @@ export function CollectionForm({
   const e = state.fieldErrors ?? {};
   const [method, setMethod] = useState(defaults.method || "CASH");
   const [amount, setAmount] = useState(defaults.amountReceived);
-  // Billings staff already edited by hand — the amount-driven auto-fill must
-  // never overwrite their values.
+  // Billings whose CASH staff typed by hand — the amount-driven auto-fill
+  // must never overwrite a hand-typed cash value.
   const [touched, setTouched] = useState<ReadonlySet<number>>(new Set());
+  // Billings whose 2307 lines staff edited from the certificate. Editing the
+  // certificate must not freeze the row (finding 1409): the lines stand as
+  // entered, but the cash take still follows the typed amount, reserving
+  // room for the entered withholding.
+  const [codesTouched, setCodesTouched] = useState<ReadonlySet<number>>(new Set());
 
   const initialAlloc = useMemo(
     () => computeAlloc(openBillings, Number(defaults.amountReceived) || 0),
@@ -147,14 +172,20 @@ export function CollectionForm({
     setTouched((prev) => (prev.has(i) ? prev : new Set(prev).add(i)));
   }
 
+  function markCodesTouched(i: number) {
+    setCodesTouched((prev) => (prev.has(i) ? prev : new Set(prev).add(i)));
+  }
+
   // The form mounts with an empty amount (staff type it after the page loads),
   // so the mount-time allocation can never know the cash take — the 2307 split
   // has to follow the typed amount instead. When the amount changes, auto-fill
-  // cash and the split for billings the amount fully settles; rows staff
-  // edited by hand keep their values.
+  // cash and the split for billings the amount fully settles; rows whose cash
+  // staff typed by hand keep their values, and rows whose 2307 lines staff
+  // entered from the certificate keep those lines while their cash follows.
   function onAmountChange(value: string) {
     setAmount(value);
-    const fresh = computeAlloc(openBillings, Number(value) || 0);
+    const staffCodes = allocs.map((row, i) => (codesTouched.has(i) ? row.codes : undefined));
+    const fresh = computeAlloc(openBillings, Number(value) || 0, staffCodes);
     setAllocs((prev) => prev.map((row, i) => (touched.has(i) ? row : fresh[i]!)));
   }
 
@@ -183,7 +214,7 @@ export function CollectionForm({
   });
 
   function setCodes(billingIndex: number, codes: AllocState["codes"]) {
-    markTouched(billingIndex);
+    markCodesTouched(billingIndex);
     const next = [...allocs];
     const row = { ...next[billingIndex]! };
     const whTotal = codes.reduce((a, c) => a + (Number(c.amount) || 0), 0);
@@ -526,7 +557,7 @@ export function CollectionForm({
                                 className="input"
                                 value={code.rate}
                                 onChange={(ev) => {
-                                  markTouched(i);
+                                  markCodesTouched(i);
                                   const next = [...allocs];
                                   const codes = [...next[i]!.codes];
                                   codes[ci] = { ...codes[ci]!, rate: ev.target.value };
@@ -540,7 +571,7 @@ export function CollectionForm({
                                 className="input"
                                 value={code.atc}
                                 onChange={(ev) => {
-                                  markTouched(i);
+                                  markCodesTouched(i);
                                   const next = [...allocs];
                                   const codes = [...next[i]!.codes];
                                   codes[ci] = { ...codes[ci]!, atc: ev.target.value };
