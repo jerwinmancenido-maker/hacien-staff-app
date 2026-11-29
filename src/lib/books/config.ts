@@ -41,7 +41,7 @@ export type RegisterConfig = {
   /** Empty-state copy: which records feed this register. */
   emptyFeeds: string;
   columns: readonly RegisterColumn[];
-  /** Source kinds included (voided always excluded). */
+  /** Source kinds included (voided rows show at 0.00, out of the totals). */
   sources: readonly RegisterSourceKind[];
   /** Rows per printed page before a page-total line (loose-leaf style). */
   rowsPerPage: number;
