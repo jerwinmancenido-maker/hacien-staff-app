@@ -57,6 +57,26 @@ export default async function NewCollectionPage({ searchParams }: { searchParams
     orderBy: [{ dueDate: "asc" }, { invoiceDate: "asc" }],
   });
 
+  // Settlement-only deduction amounts already placed on these billings
+  // settled part of them without cash — the balance offered here must
+  // exclude them, or the form would offer money that is already settled.
+  const settledRows = billings.length
+    ? await db.collectionDeduction.findMany({
+        where: {
+          billingId: { in: billings.map((b) => b.id) },
+          kind: "OTHER",
+          cashAffecting: false,
+          collection: { status: "POSTED" },
+        },
+        select: { billingId: true, amount: true },
+      })
+    : [];
+  const settledByBilling = new Map<string, bigint>();
+  for (const r of settledRows) {
+    if (!r.billingId) continue;
+    settledByBilling.set(r.billingId, (settledByBilling.get(r.billingId) ?? 0n) + toScaled(money(r.amount), 2));
+  }
+
   const openBillings: OpenBillingRow[] = (
     await Promise.all(
       billings.map(async (b) => {
@@ -65,6 +85,7 @@ export default async function NewCollectionPage({ searchParams }: { searchParams
         const balance = billingBalance(money(b.amount), {
           cashApplied: fromScaled(cash, 2),
           withholdingApplied: fromScaled(wh, 2),
+          settledApplied: fromScaled(settledByBilling.get(b.id) ?? 0n, 2),
         });
         if (toScaled(balance, 2) <= 0n) return null;
         const defaultCodes = await withholdingCodePrefill(db, b.id);
