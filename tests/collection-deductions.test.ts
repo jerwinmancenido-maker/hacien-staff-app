@@ -6,8 +6,10 @@ import {
   deductionExpenseNotes,
   deductionRowsTotal,
   deductionsError,
+  distributeSettlementOnly,
   feeRowsTotal,
   normaliseDeductions,
+  settlementOnlyTotal,
   settlementProof,
 } from "@/lib/billing/deductions";
 
@@ -133,13 +135,13 @@ describe("settlementProof", () => {
     const rows = normaliseDeductions({ deductions: [{ kind: "FEE", amount: "100.00" }] });
     expect(
       settlementProof({ cashApplied: "10000.00", withholdingApplied: "0.00", rows }),
-    ).toEqual({ applied: "10000.00", cash: "9900.00", deductions: "100.00", withholding: "0.00" });
+    ).toEqual({ applied: "10000.00", cash: "9900.00", deductions: "100.00", withholding: "0.00", settled: "0.00" });
   });
 
   it("government case: applied 100,000 = cash 94,000 + withholding 6,000", () => {
     expect(
       settlementProof({ cashApplied: "94000.00", withholdingApplied: "6000.00", rows: [] }),
-    ).toEqual({ applied: "100000.00", cash: "94000.00", deductions: "6000.00", withholding: "6000.00" });
+    ).toEqual({ applied: "100000.00", cash: "94000.00", deductions: "6000.00", withholding: "6000.00", settled: "0.00" });
   });
 
   it("mixed case: withholding + fee + settlement-only other all count as deductions", () => {
@@ -151,6 +153,67 @@ describe("settlementProof", () => {
     });
     expect(
       settlementProof({ cashApplied: "9400.00", withholdingApplied: "600.00", rows }),
-    ).toEqual({ applied: "10000.00", cash: "8800.00", deductions: "1200.00", withholding: "600.00" });
+    ).toEqual({ applied: "10000.00", cash: "8800.00", deductions: "1200.00", withholding: "600.00", settled: "0.00" });
+  });
+
+  it("settlement-only case: the placed share counts toward applied, never toward cash", () => {
+    const rows = normaliseDeductions({
+      deductions: [{ kind: "OTHER", label: "Short payment", amount: "1000.00", cashAffecting: false }],
+    });
+    expect(
+      settlementProof({
+        cashApplied: "9000.00",
+        withholdingApplied: "0.00",
+        rows,
+        settledWithoutCash: "1000.00",
+      }),
+    ).toEqual({ applied: "10000.00", cash: "9000.00", deductions: "1000.00", withholding: "0.00", settled: "1000.00" });
+  });
+
+  it("an unplaced settlement-only share settles nothing: applied stays cash + withholding", () => {
+    const rows = normaliseDeductions({
+      deductions: [{ kind: "OTHER", label: "Short payment", amount: "30.00", cashAffecting: false }],
+    });
+    expect(
+      settlementProof({ cashApplied: "1000.00", withholdingApplied: "0.00", rows, settledWithoutCash: "0.00" }),
+    ).toEqual({ applied: "1000.00", cash: "970.00", deductions: "30.00", withholding: "0.00", settled: "0.00" });
+  });
+});
+
+describe("settlementOnlyTotal + distributeSettlementOnly", () => {
+  it("totals only the non-cash-affecting rows", () => {
+    const rows = normaliseDeductions({
+      feeAmount: "10.00",
+      deductions: [
+        { kind: "OTHER", label: "Charge", amount: "5.00", cashAffecting: true },
+        { kind: "OTHER", label: "Short payment", amount: "7.50", cashAffecting: false },
+      ],
+    });
+    expect(settlementOnlyTotal(rows)).toBe("7.50");
+  });
+
+  it("fills the oldest billing's room first, then the next", () => {
+    expect(
+      distributeSettlementOnly("1500.00", [
+        { billingId: "b1", room: "1000.00" },
+        { billingId: "b2", room: "2000.00" },
+      ]),
+    ).toEqual([
+      { billingId: "b1", amount: "1000.00" },
+      { billingId: "b2", amount: "500.00" },
+    ]);
+  });
+
+  it("skips billings with no room and leaves the excess unplaced", () => {
+    expect(
+      distributeSettlementOnly("1500.00", [
+        { billingId: "b1", room: "0.00" },
+        { billingId: "b2", room: "400.00" },
+      ]),
+    ).toEqual([{ billingId: "b2", amount: "400.00" }]);
+  });
+
+  it("a zero total places nothing", () => {
+    expect(distributeSettlementOnly("0.00", [{ billingId: "b1", room: "100.00" }])).toEqual([]);
   });
 });

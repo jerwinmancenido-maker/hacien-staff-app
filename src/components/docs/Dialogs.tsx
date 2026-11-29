@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FormState } from "@/lib/validation/forms";
 import { ModalPortal } from "../ModalPortal";
+import { signalSessionExpired } from "../useFormAction";
 import type { EditorAddressOption } from "./DocumentEditor";
 
 export function Modal({
@@ -69,6 +70,7 @@ export function VoidDialog({
           e.preventDefault();
           setPending(true);
           const res = await onVoid(reason);
+          signalSessionExpired(res);
           setPending(false);
           if (res.ok) onClose();
           else setState(res);

@@ -15,7 +15,7 @@ import { validateAllocations, planCreditApplication, type AllocationInput, type 
 import { bookletRangeError, formatBookletNumber, parseBookletSerial } from "../billing/booklet";
 import { billingToday } from "../billing/dates";
 import { billingBalance, unappliedCash } from "../billing/status";
-import { assertCashEnabled } from "../cash/features";
+import { assertCashEnabled, isCashEnabled } from "../cash/features";
 import type { ApplyCreditInput, CollectionInput, Mark2307ReceivedInput } from "../validation/billing";
 import { COLLECTION_METHOD_LABELS } from "../validation/billing";
 import { voidReasonSchema } from "../validation/quotes";
@@ -29,8 +29,10 @@ import { claimBookletSerial } from "./booklet";
 import {
   deductionsError,
   deductionExpenseNotes,
+  distributeSettlementOnly,
   feeRowsTotal,
   normaliseDeductions,
+  settlementOnlyTotal,
 } from "../billing/deductions";
 import { assertPeriodOpen } from "./period-close";
 
@@ -67,6 +69,26 @@ async function billingsForAlloc(tx: Tx, customerId: string, excludeCollectionId?
     },
     orderBy: [{ dueDate: "asc" }, { invoiceDate: "asc" }],
   });
+  // Settlement-only deduction rows placed on these billings by other
+  // posted collections already settled part of them without cash — the
+  // remaining balance for new allocations must exclude those amounts,
+  // or a later collection could settle a billing twice.
+  const settledRows = rows.length
+    ? await tx.collectionDeduction.findMany({
+        where: {
+          billingId: { in: rows.map((b) => b.id) },
+          kind: "OTHER",
+          cashAffecting: false,
+          collection: { status: "POSTED", ...(excludeCollectionId ? { id: { not: excludeCollectionId } } : {}) },
+        },
+        select: { billingId: true, amount: true },
+      })
+    : [];
+  const settledByBilling = new Map<string, bigint>();
+  for (const r of settledRows) {
+    if (!r.billingId) continue;
+    settledByBilling.set(r.billingId, (settledByBilling.get(r.billingId) ?? 0n) + toScaled(money(r.amount), 2));
+  }
   return rows.map((b) => ({
     id: b.id,
     amount: money(b.amount),
@@ -80,6 +102,7 @@ async function billingsForAlloc(tx: Tx, customerId: string, excludeCollectionId?
       b.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n),
       2,
     ),
+    alreadySettled: fromScaled(settledByBilling.get(b.id) ?? 0n, 2),
   }));
 }
 
@@ -536,6 +559,22 @@ export async function recordCollection(
           }
         }
 
+        // A cash-affecting deduction row (fee / kept amount) posts a
+        // linked expense on the collection's account, below. With no
+        // account picked, that expense lands account-less: the cash
+        // position never sees it, while the full amount received still
+        // counts as unassigned inflow — cash would read high by
+        // exactly the deduction. Refuse it while cash is on.
+        // Settlement-only rows move no cash (postsExpenses is false)
+        // and stay allowed; with cash off there is no cash position to
+        // overstate, so the pinned account-less expense design stands.
+        if (!input.cashAccountId && postsExpenses && (await isCashEnabled())) {
+          throw new DocRuleError(
+            "Pick the cash account the fee or deduction came out of — it can't sit on an unassigned collection.",
+            "cashAccountId",
+          );
+        }
+
         // Digit-only / DR-prefixed receiptNo is a CR booklet serial (range + used/spoiled).
         const crSerial = parseBookletSerial(input.receiptNo);
         let receiptNo = input.receiptNo;
@@ -691,19 +730,52 @@ export async function recordCollection(
             }
           }
         }
-        for (const billingId of touched) await recomputeBillingStatus(tx, billingId, actor.id);
+        // Settlement-only rows settle the billings they land on: spread
+        // their total across the touched billings, oldest first (the
+        // `open` list is due-date order), each billing taking no more
+        // than what is left of its balance after its prior settlements
+        // and this collection's cash + withholding. The shares are
+        // stored below as one deduction row per billing (the
+        // WITHHOLDING mirror pattern), and the recompute after this
+        // block counts them toward the billings' statuses.
+        const settlementTotal = settlementOnlyTotal(deductionRows);
+        const allocByBilling = new Map(allocInputs.map((a) => [a.billingId, a]));
+        const settlementShares =
+          toScaled(settlementTotal, 2) > 0n
+            ? distributeSettlementOnly(
+                settlementTotal,
+                open
+                  .filter((b) => touched.has(b.id))
+                  .map((b) => {
+                    const a = allocByBilling.get(b.id);
+                    const room =
+                      toScaled(b.amount, 2) -
+                      toScaled(b.alreadyCash, 2) -
+                      toScaled(b.alreadyWithholding, 2) -
+                      toScaled(b.alreadySettled ?? "0", 2) -
+                      toScaled(money(a?.cashApplied || "0"), 2) -
+                      toScaled(money(a?.withholdingApplied || "0"), 2);
+                    return { billingId: b.id, room: fromScaled(room > 0n ? room : 0n, 2) };
+                  }),
+              )
+            : [];
+        // Mutable copy of the shares: each settlement-only row below
+        // consumes them in order until it is fully placed.
+        const shareLeft = new Map(settlementShares.map((s) => [s.billingId, toScaled(s.amount, 2)]));
+        const shareOrder = settlementShares.map((s) => s.billingId);
 
         // --- Collection deductions (ERP payment-entry model): every
         // cash-affecting row posts a linked expense on the SAME cash
         // account as the collection, so the account lands net of what
         // the channel / payer kept (received − cash-affecting rows);
-        // settlement-only rows post nothing. The billings settle by
-        // their allocations above — this block never writes a Billing
-        // row. Each expense links to the sale of the first allocated
-        // billing (the gateway-fee pattern, Gap 7); an unallocated
-        // collection (credit / deposit) links no sale. The FEE total
-        // and the first FEE expense stay mirrored on the collection's
-        // legacy feeAmount / feeExpenseId fields.
+        // settlement-only rows post no expense — their per-billing
+        // shares are stored on the rows themselves (billingId set) and
+        // settle the billings at the recompute below; this block never
+        // writes a Billing row directly. Each expense links to the sale
+        // of the first allocated billing (the gateway-fee pattern,
+        // Gap 7); an unallocated collection (credit / deposit) links no
+        // sale. The FEE total and the first FEE expense stay mirrored
+        // on the collection's legacy feeAmount / feeExpenseId fields.
         let feeExpenseNumber: string | null = null;
         let firstFeeExpenseId: string | null = null;
         if (hasDeductions) {
@@ -770,16 +842,54 @@ export async function recordCollection(
                 },
               });
             }
-            await tx.collectionDeduction.create({
-              data: {
-                collectionId: collection.id,
-                kind: row.kind,
-                label: row.label,
-                amount: row.amount,
-                cashAffecting: row.cashAffecting,
-                expenseId,
-              },
-            });
+            if (row.cashAffecting) {
+              await tx.collectionDeduction.create({
+                data: {
+                  collectionId: collection.id,
+                  kind: row.kind,
+                  label: row.label,
+                  amount: row.amount,
+                  cashAffecting: row.cashAffecting,
+                  expenseId,
+                },
+              });
+            } else {
+              // Settlement-only: one stored row per billing share, each
+              // naming the billing it settles; any part that fits no
+              // billing stays as one unplaced row, as before.
+              let left = toScaled(row.amount, 2);
+              for (const billingId of shareOrder) {
+                if (left <= 0n) break;
+                const avail = shareLeft.get(billingId) ?? 0n;
+                if (avail <= 0n) continue;
+                const take = avail < left ? avail : left;
+                shareLeft.set(billingId, avail - take);
+                left -= take;
+                await tx.collectionDeduction.create({
+                  data: {
+                    collectionId: collection.id,
+                    kind: row.kind,
+                    label: row.label,
+                    amount: fromScaled(take, 2),
+                    cashAffecting: false,
+                    expenseId: null,
+                    billingId,
+                  },
+                });
+              }
+              if (left > 0n) {
+                await tx.collectionDeduction.create({
+                  data: {
+                    collectionId: collection.id,
+                    kind: row.kind,
+                    label: row.label,
+                    amount: fromScaled(left, 2),
+                    cashAffecting: false,
+                    expenseId: null,
+                  },
+                });
+              }
+            }
           }
           if (firstFeeExpenseId) {
             await tx.collection.update({
@@ -788,6 +898,11 @@ export async function recordCollection(
             });
           }
         }
+
+        // Recompute after the deduction rows exist: the settlement-only
+        // shares stored above count toward the billings' statuses.
+        // Every share lands on a touched billing, so this set is complete.
+        for (const billingId of touched) await recomputeBillingStatus(tx, billingId, actor.id);
 
         await createAttachments(tx, uploads, { collectionId: collection.id }, actor.id);
 
