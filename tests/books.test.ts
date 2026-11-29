@@ -188,7 +188,7 @@ describe("sales register — separate Invoiced / Collected totals (no combined)"
     expect(csv).not.toContain("Period total");
   });
 
-  it("voids drop out of the matching total only", () => {
+  it("voids show at 0.00 and drop out of the matching total only", () => {
     const sources: BookSourceRow[] = [
       row({ id: "1", kind: "BILLING", date: "2026-03-10", amount: "1000.10", ewt: "10.01" }),
       row({ id: "2", kind: "COLLECTION", date: "2026-03-15", amount: "250.25", ewt: "0.00" }),
@@ -197,10 +197,17 @@ describe("sales register — separate Invoiced / Collected totals (no combined)"
       row({ id: "5", kind: "COLLECTION", date: "2026-04-01", amount: "50.00", ewt: "1.00" }),
     ];
     const reg = buildRegister(sales, sources, "2026-03-01", "2026-03-31");
-    expect(reg.rowCount).toBe(2);
+    expect(reg.rowCount).toBe(3);
     expect(reg.salesPeriodTotals!.invoicedAmount).toBe("1000.10");
+    expect(reg.salesPeriodTotals!.invoicedEwt).toBe("10.01");
     expect(reg.salesPeriodTotals!.collectedAmount).toBe("250.25");
     expect(reg.periodAmountTotal).toBeNull();
+    // The void billing is a row at 0.00 (amount and EWT), and the running
+    // page total does not move across it.
+    const voidRow = reg.rows.find((r) => r.id === "3")!;
+    expect(voidRow.amount).toBe("0.00");
+    expect(voidRow.ewt).toBe("0.00");
+    expect(voidRow.pageAmountTotal).toBe("1250.35");
   });
 
   it("page totals still accumulate row amounts on the page; CSV has no combined period line", () => {
@@ -240,14 +247,16 @@ describe("F15 — returns are negative lines in the registers", () => {
     expect(csv).toContain("12000.00");
   });
 
-  it("a voided customer return drops out like a voided billing", () => {
+  it("a voided customer return shows at 0.00 like a voided billing", () => {
     const sources: BookSourceRow[] = [
       row({ id: "inv", kind: "BILLING", date: "2026-03-10", amount: "15000.00" }),
       row({ id: "ret", kind: "CUSTOMER_RETURN", date: "2026-03-20", amount: "-3000.00", voided: true }),
     ];
     const reg = buildRegister(REGISTER_CONFIGS.sales, sources, "2026-03-01", "2026-03-31");
-    expect(reg.rowCount).toBe(1);
+    expect(reg.rowCount).toBe(2);
     expect(reg.salesPeriodTotals!.invoicedAmount).toBe("15000.00");
+    const voidRow = reg.rows.find((r) => r.id === "ret")!;
+    expect(voidRow.amount).toBe("0.00");
   });
 
   it("a supplier return nets the purchases period total; journal carries both return kinds", () => {
@@ -262,6 +271,77 @@ describe("F15 — returns are negative lines in the registers", () => {
     expect(journal.periodAmountTotal).toBe("5500.00");
     // Returns never leak into registers that do not list them as sources.
     expect(buildRegister(REGISTER_CONFIGS.disbursements, sources, "2026-06-01", "2026-06-30").rowCount).toBe(0);
+  });
+});
+
+describe("finding 1357 — voided rows show at 0.00 in every register", () => {
+  const sources: BookSourceRow[] = [
+    row({ id: "sb", kind: "SUPPLIER_BILL", date: "2026-06-03", amount: "8000.00" }),
+    row({ id: "sbv", kind: "SUPPLIER_BILL", date: "2026-06-04", amount: "500.00", voided: true }),
+    row({ id: "pay", kind: "SUPPLIER_PAYMENT", date: "2026-06-05", amount: "1000.00", ewt: "10.00" }),
+    row({ id: "payv", kind: "SUPPLIER_PAYMENT", date: "2026-06-06", amount: "700.00", ewt: "7.00", voided: true }),
+    row({ id: "expv", kind: "EXPENSE", date: "2026-06-07", amount: "300.00", ewt: "3.00", voided: true }),
+  ];
+
+  it("purchases: the void supplier bill is a 0.00 row; the period total is unchanged", () => {
+    const reg = buildRegister(REGISTER_CONFIGS.purchases, sources, "2026-06-01", "2026-06-30");
+    expect(reg.rowCount).toBe(2);
+    expect(reg.periodAmountTotal).toBe("8000.00");
+    expect(reg.rows.find((r) => r.id === "sbv")!.amount).toBe("0.00");
+  });
+
+  it("disbursements: void payment and void expense are 0.00 rows; totals unchanged", () => {
+    const reg = buildRegister(REGISTER_CONFIGS.disbursements, sources, "2026-06-01", "2026-06-30");
+    expect(reg.rowCount).toBe(3);
+    expect(reg.periodAmountTotal).toBe("1000.00");
+    expect(reg.periodEwtTotal).toBe("10.00");
+    expect(reg.rows.find((r) => r.id === "payv")!.amount).toBe("0.00");
+    expect(reg.rows.find((r) => r.id === "expv")!.ewt).toBe("0.00");
+  });
+
+  it("journal: every void kind shows at 0.00; the combined total counts live rows only", () => {
+    const reg = buildRegister(REGISTER_CONFIGS.journal, sources, "2026-06-01", "2026-06-30");
+    expect(reg.rowCount).toBe(5);
+    expect(reg.periodAmountTotal).toBe("9000.00");
+    expect(reg.periodEwtTotal).toBe("10.00");
+  });
+
+  it("CSV carries the void rows at 0.00 with the same totals as the screen", () => {
+    const csv = registerToCsv(REGISTER_CONFIGS.purchases, buildRegister(REGISTER_CONFIGS.purchases, sources, "2026-06-01", "2026-06-30"));
+    expect(csv).toContain("DOC-sbv");
+    expect(csv).toContain("0.00");
+    expect(csv).toContain("8000.00");
+    expect(csv).not.toContain("8500.00");
+  });
+
+  it("a deleted-void SI row (audit snapshot, already 0.00) still shows exactly once", () => {
+    const reg = buildRegister(REGISTER_CONFIGS.sales, [
+      row({ id: "inv", kind: "BILLING", date: "2026-06-10", amount: "2000.00" }),
+      row({
+        id: "deleted-x",
+        kind: "BILLING",
+        date: "2026-06-11",
+        amount: "0.00",
+        ewt: null,
+        particulars: "Deleted (void), SI no. INV-099",
+        voided: true,
+      }),
+    ], "2026-06-01", "2026-06-30");
+    expect(reg.rowCount).toBe(2);
+    expect(reg.salesPeriodTotals!.invoicedAmount).toBe("2000.00");
+    expect(reg.rows.find((r) => r.id === "deleted-x")!.ewt).toBeNull();
+  });
+
+  it("page totals do not move across a void row", () => {
+    const cfg = { ...REGISTER_CONFIGS.purchases, rowsPerPage: 2 };
+    const reg = buildRegister(cfg, [
+      row({ id: "a", kind: "SUPPLIER_BILL", date: "2026-06-01", amount: "100.00" }),
+      row({ id: "b", kind: "SUPPLIER_BILL", date: "2026-06-02", amount: "999.00", voided: true }),
+      row({ id: "c", kind: "SUPPLIER_BILL", date: "2026-06-03", amount: "50.00" }),
+    ], "2026-06-01", "2026-06-30");
+    expect(reg.pageTotals).toHaveLength(2);
+    expect(reg.pageTotals[0]!.amountTotal).toBe("100.00");
+    expect(reg.pageTotals[1]!.amountTotal).toBe("50.00");
   });
 });
 

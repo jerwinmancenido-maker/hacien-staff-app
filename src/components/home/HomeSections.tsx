@@ -373,7 +373,7 @@ export function HomeSalesSection({ sales }: { sales: HomeSales }) {
           <div className="home-sales-sub muted">
             {sales.rangeLabel || "Last 12 months"}
           </div>
-          <div className="home-sales-sub muted">
+          <div className="home-sales-sub home-sales-def muted">
             Sales = orders confirmed. Billed = invoices issued.
           </div>
         </div>

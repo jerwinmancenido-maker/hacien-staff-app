@@ -959,6 +959,7 @@ export function DocumentEditor({ mode, isNew, initial, customers: customersProp,
                     {withCosts && (
                       <td className="col-supplier" data-label="Supplier">
                         <SearchPicker
+                          widePanel
                           ariaLabel={`Line ${idx + 1} supplier`}
                           value={i.supplierId ?? ""}
                           options={suppliers!.map((s) => ({ id: s.id, label: s.name }))}

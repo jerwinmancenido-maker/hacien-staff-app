@@ -1,6 +1,7 @@
 // Read-only loaders for Books registers. Builds book rows from existing
 // billings, collections, supplier bills, supplier payments, and expenses.
-// Never computes VAT / input tax. Voided records are marked so builders drop them.
+// Never computes VAT / input tax. Voided records are marked so the builders
+// show them at 0.00, out of the totals (finding 1357).
 
 import { assertCan, type PermissionUser } from "../permissions";
 import { money } from "../documents/common";
