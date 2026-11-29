@@ -7658,12 +7658,36 @@ a.home-count {
 }
 
 @media (max-width: 900px) {
-  .home-kps {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
   .home-mid,
   .home-bot {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* KPI strip drops to two columns at <=999px: in the 901-999 sliver the
+   five-across boxes (~90-103px) are narrower than at 1024 and cut every
+   value worse (finding 1407). The two-column layout is the settled
+   <=900px design, extended over the sliver. */
+@media (max-width: 999px) {
+  .home-kps {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* KPI band 1000-1279px (finding 1407): five across is kept, but the 22px
+   values (122-157px wide) overflow the ~106px boxes at 1024. A tighter
+   gap + side padding and a 15px value size give every box >= ~114px
+   against a ~107px longest value. >=1280 and phone are untouched.
+   Scoped to the KPI strip (.home-kps) only. */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .home-kps {
+    gap: calc(8px * var(--ui-scale, 1));
+  }
+  .home-kps .home-kp {
+    padding: calc(14px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  }
+  .home-kps .home-kv {
+    font-size: calc(15px * var(--ui-scale, 1));
   }
 }
 
@@ -7856,6 +7880,13 @@ a.home-count {
   /* Chart ~120px, no Y-axis, every-other month, trim chrome. */
   .home-sales-sub {
     display: none; /* range still in desktop; phone saves a line */
+  }
+  /* The definitional caption is spec-locked text (finding 1361): it stays
+     visible on phone, stacked under the Sales header. Only the range
+     label above stays hidden. Wording is byte-unchanged in the JSX. */
+  .home-sales-def {
+    display: block;
+    white-space: normal;
   }
   .home-sales-chart {
     margin: 0; /* no empty band above/below the plot */
