@@ -135,7 +135,7 @@ describe.skipIf(!env.hasDb)("books registers (MySQL)", () => {
     expect(Array.isArray(rows)).toBe(true);
   });
 
-  it("sales register keeps separate Invoiced / Collected totals; voids excluded", async () => {
+  it("sales register keeps separate Invoiced / Collected totals; voids show at 0.00, out of the totals", async () => {
     await ensureWideBooklet();
     const year = await freshYear();
     const { customer, so } = await openSo(year);
@@ -209,8 +209,10 @@ describe.skipIf(!env.hasDb)("books registers (MySQL)", () => {
     const { register } = await getBookRegister(admin, "sales", from, to);
     const ours = register.rows.filter((r) => r.id === billing.id || r.id === collection.id);
     expect(ours).toHaveLength(2);
-    expect(register.rows.some((r) => r.id === billingVoid.id)).toBe(false);
-    expect(register.rows.some((r) => r.id === collectionVoid.id)).toBe(false);
+    // Finding 1357: the voided billing and collection stay on the register
+    // at 0.00 — visible, and out of every total below.
+    expect(register.rows.find((r) => r.id === billingVoid.id)?.amount).toBe("0.00");
+    expect(register.rows.find((r) => r.id === collectionVoid.id)?.amount).toBe("0.00");
 
     // No combined period total (would have been 13000.50).
     expect(register.periodAmountTotal).toBeNull();
@@ -268,7 +270,7 @@ describe.skipIf(!env.hasDb)("books registers (MySQL)", () => {
     expect(aprilIds.has(lastDay.id)).toBe(false);
   });
 
-  it("disbursements + purchases + journal; no VAT fields; expense/payment voids excluded", async () => {
+  it("disbursements + purchases + journal; no VAT fields; expense/payment voids show at 0.00", async () => {
     const year = await freshYear();
     const supplier = await makeSupplier();
     const t = tag();
@@ -406,12 +408,14 @@ describe.skipIf(!env.hasDb)("books registers (MySQL)", () => {
 
     const disb = await getBookRegister(admin, "disbursements", from, to);
     const disbOurs = disb.register.rows.filter((r) => r.id === pay.id || r.id === expense.id);
-    expect(disbOurs.some((r) => r.id === expenseVoidId)).toBe(false);
+    // Finding 1357: the voided expense stays on the register at 0.00.
+    expect(disb.register.rows.find((r) => r.id === expenseVoidId)?.amount).toBe("0.00");
     expect(sumMoney(disbOurs.map((r) => r.amount))).toBe(sumMoney(["4500.00", "750.25"]));
 
     await voidSupplierPayment(pay.id, "void pay", admin);
     const disbAfter = await getBookRegister(admin, "disbursements", from, to);
-    expect(disbAfter.register.rows.some((r) => r.id === pay.id)).toBe(false);
+    // After voiding, the payment row remains at 0.00 (finding 1357).
+    expect(disbAfter.register.rows.find((r) => r.id === pay.id)?.amount).toBe("0.00");
 
     const journal = await getBookRegister(admin, "journal", from, to);
     expect(journal.register.rows.some((r) => r.id === bill.id)).toBe(true);

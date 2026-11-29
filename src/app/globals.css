@@ -72,7 +72,12 @@
   --divider: var(--grey-200);
   --text: var(--ink);
   --text-2: var(--grey-600);
-  --text-3: var(--grey-400);
+  /* Finding 1358: --text-3 was var(--grey-400) #a3a3a3 = 2.52:1 on white,
+     below the 4.5:1 AA bar. #707070 is the closest neutral grey that clears
+     4.5:1 on every light surface this text sits on (white 4.95, page #fafafa
+     4.74, fill #f5f5f5 4.54, booklet paper #f7f7f4 4.61). Dark mode pins its
+     own --text-3 in the dark block below, unchanged. */
+  --text-3: #707070;
   --fill: var(--grey-100);
   --hover: var(--grey-50);
   --green: var(--success);
@@ -6233,7 +6238,7 @@ button.contact-card-add {
      unreadable. */
   --text: #0a0a0a;
   --text-2: #525252;
-  --text-3: #a3a3a3;
+  --text-3: #707070;
   color: var(--text);
   font-size: calc(13px * var(--ui-scale, 1));
   max-width: calc(420px * var(--ui-scale, 1));
@@ -8503,6 +8508,17 @@ a.home-count {
   max-height: calc(248px * var(--ui-scale, 1));
   overflow-y: auto;
 }
+/* Wide-panel variant (finding 1408): a SearchPicker anchored to a narrow
+   field — the document line supplier cell is 88px wide — grows its panel
+   to a usable width instead of squeezing the results into the anchor.
+   Same escape as the account menu and row menus: the anchored panel
+   carries a min-width. Opt-in per usage via the widePanel prop; every
+   other picker's panel keeps the anchor's exact width. */
+.quote-picker.quote-picker-wide {
+  right: auto;
+  min-width: calc(260px * var(--ui-scale, 1));
+  max-width: calc(100vw - calc(24px * var(--ui-scale, 1)));
+}
 .search-picker-empty {
   font-weight: 400;
   color: var(--text-2);
@@ -9662,6 +9678,9 @@ a.home-count {
     --grey-100: #1c2331;
     --grey-200: #232b3b;
     --grey-400: #6b7690;
+    /* Finding 1358: dark faint keeps the exact value it has always resolved
+       to via --grey-400, so the light-theme fix does not move dark mode. */
+    --text-3: #6b7690;
     --grey-600: #99a3b8;
     --grey-700: #c3cbdb;
     --blue-tint: #1d3a7a;
