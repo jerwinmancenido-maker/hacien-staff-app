@@ -9,6 +9,7 @@ import { COLLECTION_METHODS, COLLECTION_METHOD_LABELS } from "@/lib/validation/b
 import { formatPeso } from "@/lib/format";
 import { formatBookletNumber } from "@/lib/billing/booklet";
 import { deductionsError, normaliseDeductions, settlementProof } from "@/lib/billing/deductions";
+import { rederivedCashAfterCodesEdit } from "@/lib/billing/allocations";
 import { ratePctLabel } from "@/lib/quotes/calc";
 import { CashAccountSelect, type CashAccountOption } from "@/components/cash/CashAccountSelect";
 import { FileInput } from "@/components/FileInput";
@@ -107,6 +108,31 @@ function computeAlloc(
     { left: received, rows: [] },
   );
   return rows;
+}
+
+/**
+ * Option identity for the 2307 ATC picker: ATC + rate together, the same
+ * key the new-collection page dedupes the catalogue by. One ATC can carry
+ * several rates, so the ATC alone can never identify a pick — keyed by ATC
+ * only, the picker silently landed on the first rate for that ATC and
+ * overwrote the line's rate with it.
+ */
+export function atcOptionValue(o: { atc: string; rate: string }): string {
+  return `${o.atc}|${o.rate}`;
+}
+
+/**
+ * The picker's value for a 2307 line: the composite key of the catalogue
+ * option the line names (ATC and rate both), or "" when the line names no
+ * catalogue option (blank line, or a rate the catalogue no longer carries).
+ */
+export function atcSelectValue(
+  options: readonly { atc: string; rate: string }[],
+  code: { atc: string; rate: string },
+): string {
+  if (!code.atc || code.rate === "") return "";
+  const match = options.find((o) => o.atc === code.atc && Number(o.rate) === Number(code.rate));
+  return match ? atcOptionValue(match) : "";
 }
 
 export function CollectionForm({
@@ -213,15 +239,57 @@ export function CollectionForm({
     withholding: proof.withholding,
   });
 
+  // A row whose cash + 2307 total passes its billing's balance can never
+  // post — the service refuses it. Flag it here, on the same submit-
+  // blocking surface as the deductions error, instead of only after a
+  // submit round-trip. Auto-filled rows can't land in this state (setCodes
+  // re-derives their cash when the certificate changes); a hand-typed cash
+  // row can, when the certificate is corrected afterwards.
+  const overAlloc = isDeposit
+    ? null
+    : (openBillings
+        .map((b, i) => {
+          const row = allocs[i];
+          const appliedCents =
+            Math.round((Number(row?.cash) || 0) * 100) + Math.round((Number(row?.withholding) || 0) * 100);
+          return appliedCents > Math.round(Number(b.balance) * 100)
+            ? { number: b.number, applied: appliedCents / 100, balance: Number(b.balance) }
+            : null;
+        })
+        .find((x) => x !== null) ?? null);
+  const overAllocError = overAlloc
+    ? `Applied ${formatPeso(overAlloc.applied)} is more than the balance on ${overAlloc.number} (${formatPeso(overAlloc.balance)}) — lower the cash or the 2307 total.`
+    : null;
+
   function setCodes(billingIndex: number, codes: AllocState["codes"]) {
     markCodesTouched(billingIndex);
     const next = [...allocs];
     const row = { ...next[billingIndex]! };
     const whTotal = codes.reduce((a, c) => a + (Number(c.amount) || 0), 0);
+    const withholding = whTotal > 0 ? whTotal.toFixed(2) : "";
+    // A corrected certificate must not strand the row over its balance:
+    // when the cash take was auto-filled (not hand-typed), hold the row's
+    // applied total constant and let the cash move against the new 2307
+    // total. Hand-typed cash never moves here — that asymmetry is
+    // deliberate (finding 1409); the over-applied flag below catches a
+    // hand-typed row left over its balance, before submit.
+    const cash = touched.has(billingIndex)
+      ? row.cash
+      : rederivedCashAfterCodesEdit({
+          prevCash: row.cash,
+          prevWithholding: row.withholding,
+          newWithholding: withholding,
+          balance: openBillings[billingIndex]!.balance,
+          amountReceived: amount,
+          otherCash: allocs
+            .reduce((a, x, j) => (j === billingIndex ? a : a + (Number(x.cash) || 0)), 0)
+            .toFixed(2),
+        });
     next[billingIndex] = {
       ...row,
       codes,
-      withholding: whTotal > 0 ? whTotal.toFixed(2) : "",
+      cash,
+      withholding,
       rate: codes[0]?.rate ?? row.rate,
       atc: codes[0]?.atc ?? row.atc,
     };
@@ -536,16 +604,16 @@ export function CollectionForm({
                             <select
                               className="input"
                               aria-label={`2307 line ${ci + 1} ATC`}
-                              value={atcOptions.some((o) => o.atc === code.atc) ? code.atc : ""}
+                              value={atcSelectValue(atcOptions, code)}
                               onChange={(ev) => {
-                                const opt = atcOptions.find((o) => o.atc === ev.target.value);
+                                const opt = atcOptions.find((o) => atcOptionValue(o) === ev.target.value);
                                 if (opt) setCodeRateAtc(i, ci, opt.rate, opt.atc);
                               }}
                               style={{ width: 230 }}
                             >
                               <option value="">Pick ATC from the certificate…</option>
                               {atcOptions.map((o) => (
-                                <option key={`${o.atc}-${o.rate}`} value={o.atc}>
+                                <option key={atcOptionValue(o)} value={atcOptionValue(o)}>
                                   {o.label}
                                 </option>
                               ))}
@@ -633,8 +701,13 @@ export function CollectionForm({
           {dedError}
         </div>
       )}
+      {overAllocError && (
+        <div className="alert error" role="alert">
+          {overAllocError}
+        </div>
+      )}
       <div className="form-actions">
-        <button className="btn" type="submit" disabled={pending || !!dedError}>
+        <button className="btn" type="submit" disabled={pending || !!dedError || !!overAllocError}>
           {pending ? "Saving…" : "Record collection"}
         </button>
         <Link className="btn btn-secondary" href="/billing/collections">
