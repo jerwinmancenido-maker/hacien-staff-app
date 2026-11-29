@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ListQueryLink } from "@/components/Sidebar";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { isItemsImportEnabled } from "@/lib/items/import-enabled";
 import { PageHeader } from "@/components/ui";
@@ -20,7 +20,7 @@ export default async function ImportItemsPage() {
         <div className="card">
           <p>CSV import is turned off. Ask your admin to turn it on in Settings → Features.</p>
           <p className="faint small" style={{ marginTop: 12 }}>
-            <Link href="/items">Back to items</Link>
+            <ListQueryLink href="/items">Back to items</ListQueryLink>
           </p>
         </div>
       </>
