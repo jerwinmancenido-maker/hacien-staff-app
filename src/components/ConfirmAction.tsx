@@ -6,6 +6,7 @@
 import { useActionState, useRef, useState } from "react";
 import type { FormState } from "@/lib/validation/forms";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useSessionExpiredSignal } from "./useFormAction";
 
 export function ConfirmAction({
   action,
@@ -25,6 +26,7 @@ export function ConfirmAction({
   small?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
+  useSessionExpiredSignal(state);
   const [open, setOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   return (

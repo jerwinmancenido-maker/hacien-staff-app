@@ -9874,3 +9874,24 @@ a.home-count {
 .so-picker-controls input {
   border-radius: var(--radius-sm);
 }
+
+/* Finding 1355: app-level banner for the session-expired save refusal.
+   Fixed at the top so it stays visible above dialogs as well. */
+.session-expired-banner {
+  position: fixed;
+  top: calc(10px * var(--ui-scale, 1));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+  max-width: min(92vw, calc(760px * var(--ui-scale, 1)));
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius);
+  padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-scale, 1));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
