@@ -146,7 +146,14 @@ export async function listSupplierPriceComparison(description: string): Promise<
         select: { number: true, date: true, supplier: { select: { id: true, name: true } } },
       },
     },
-    orderBy: [{ purchaseOrder: { date: "desc" } }],
+    // Date alone ties for same-day POs (@db.Date) and the tie order is
+    // unspecified — break ties by creation, then number, so the "last"
+    // cost is the same on every call.
+    orderBy: [
+      { purchaseOrder: { date: "desc" } },
+      { purchaseOrder: { createdAt: "desc" } },
+      { purchaseOrder: { number: "desc" } },
+    ],
     take: 1000,
   });
   return groupSupplierPrices(
@@ -201,7 +208,11 @@ export async function listItemDetailEntries(description: string): Promise<ItemHi
         unitCost: true,
         purchaseOrder: { select: { id: true, number: true, date: true } },
       },
-      orderBy: [{ purchaseOrder: { date: "desc" } }],
+      orderBy: [
+        { purchaseOrder: { date: "desc" } },
+        { purchaseOrder: { createdAt: "desc" } },
+        { purchaseOrder: { number: "desc" } },
+      ],
       take: 1000,
     }),
   ]);
@@ -344,7 +355,13 @@ export async function getItemLastCost(description: string): Promise<ItemLastCost
         select: { number: true, date: true, supplier: { select: { name: true } } },
       },
     },
-    orderBy: [{ purchaseOrder: { date: "desc" } }],
+    // Same tiebreak as listSupplierPriceComparison: same-day POs tie on
+    // date, so creation, then number, decides which cost is "last".
+    orderBy: [
+      { purchaseOrder: { date: "desc" } },
+      { purchaseOrder: { createdAt: "desc" } },
+      { purchaseOrder: { number: "desc" } },
+    ],
     take: 1000,
   });
   const first = lines.find((l) => normalizeDescription(l.description) === want);
