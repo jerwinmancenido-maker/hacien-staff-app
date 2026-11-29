@@ -372,8 +372,75 @@ export function unbilledConfirmedTotal(
   return fromScaled(total, 2);
 }
 
-export function isSalesEmpty(months: readonly { amount: string }[]): boolean {
-  return months.every((m) => toScaled(m.amount, 2) <= 0n);
+/** "N orders" / "1 order" sub-line for the Sales KPI. */
+export function salesOrderCountLabel(count: number): string {
+  const n = Math.max(0, Math.trunc(Number(count) || 0));
+  return n === 1 ? "1 order" : `${n.toLocaleString("en-US")} orders`;
+}
+
+/** Sales card YTD sub-line from confirmed SO gross (tax year). */
+export function salesYtdCaption(amount: string | number): string {
+  return `${formatWholePeso(amount)} this year`;
+}
+
+/**
+ * Billed (Year) vs confirmed-SO YTD: "₱X of ₱Y billed (Z%)".
+ * X = non-void billings YTD; Y = confirmed SO value YTD. Never divides by zero
+ * (Y ≤ 0 → 0%). Billings and SOs are summed separately — no double count.
+ */
+export function billedOfConfirmedSalesLabel(
+  billedYtd: string | number,
+  salesYtd: string | number,
+): string {
+  const billed = typeof billedYtd === "number" ? billedYtd : Number(billedYtd);
+  const sales = typeof salesYtd === "number" ? salesYtd : Number(salesYtd);
+  const x = Number.isFinite(billed) && billed > 0 ? billed : 0;
+  const y = Number.isFinite(sales) && sales > 0 ? sales : 0;
+  const pct = y <= 0 ? 0 : Math.floor((x / y) * 100);
+  return `${formatWholePeso(x)} of ${formatWholePeso(y)} billed (${pct}%)`;
+}
+
+/**
+ * Sum peso amounts into Manila month buckets (only requested keys).
+ * Used for the chart's billed series (invoiceDate → YYYY-MM).
+ */
+export function sumAmountsByMonthKey(
+  rows: readonly { ymd: string; amount: string }[],
+  monthKeys: readonly MonthKey[],
+): Map<MonthKey, string> {
+  const cents = new Map<MonthKey, bigint>();
+  for (const k of monthKeys) cents.set(k, 0n);
+  for (const r of rows) {
+    const key = r.ymd.slice(0, 7) as MonthKey;
+    if (!cents.has(key)) continue;
+    cents.set(key, (cents.get(key) ?? 0n) + toScaled(r.amount, 2));
+  }
+  const out = new Map<MonthKey, string>();
+  for (const [k, c] of cents) out.set(k, fromScaled(c, 2));
+  return out;
+}
+
+/** Chart Y max considers both Sales and Billed series. */
+export function salesChartSeriesMax(
+  months: readonly { amount: string; billedAmount?: string }[],
+): number {
+  let max = 0;
+  for (const m of months) {
+    const a = Number(m.amount);
+    const b = Number(m.billedAmount ?? 0);
+    if (Number.isFinite(a) && a > max) max = a;
+    if (Number.isFinite(b) && b > max) max = b;
+  }
+  return max;
+}
+
+export function isSalesEmpty(
+  months: readonly { amount: string; billedAmount?: string }[],
+): boolean {
+  return months.every(
+    (m) =>
+      toScaled(m.amount, 2) <= 0n && toScaled(m.billedAmount ?? "0.00", 2) <= 0n,
+  );
 }
 
 export type HomeSalesMonth = {
@@ -381,7 +448,10 @@ export type HomeSalesMonth = {
   shortLabel: string;
   /** Year shown under/beside the short label when the year changes. */
   yearLabel: string | null;
+  /** Confirmed SO gross for the Manila month. */
   amount: string;
+  /** Non-void billings by invoiceDate for the same Manila month. */
+  billedAmount: string;
   isCurrent: boolean;
   /** True for the in-progress Manila month (hollow point / dashed segment). */
   isPartial: boolean;
@@ -426,4 +496,6 @@ export type HomeSales = {
   billedThisYear: string;
   /** Confirmed own-company orders not yet billed (per-order remainder, ≥ 0). */
   unbilledConfirmed: string;
+  /** Confirmed SO count dated this Manila month (Sales KPI sub-line). */
+  orderCount: number;
 };

@@ -122,6 +122,8 @@ export function HomeKpiCards({ kpis }: { kpis: HomeKpis }) {
           {kpis.salesThisMonth.label}
         </div>
         <div className="home-kv num">{formatPeso(kpis.salesThisMonth.amount)}</div>
+        <div className="home-kpi-sub">{kpis.salesThisMonth.orderCountLabel}</div>
+        <div className="home-kpi-sub">{kpis.salesThisMonth.ytdLabel}</div>
         <KpiMtdFoot change={kpis.salesThisMonth.change} vsCaption={kpis.salesThisMonth.vsCaption} />
         <div className="home-ks muted small">{kpis.salesThisMonth.hint}</div>
       </div>
@@ -172,6 +174,7 @@ export function HomeKpiCards({ kpis }: { kpis: HomeKpis }) {
           {kpis.billedThisYear.label}
         </div>
         <div className="home-kv num">{formatPeso(kpis.billedThisYear.amount)}</div>
+        <div className="home-kpi-sub">{kpis.billedThisYear.ofSalesLabel}</div>
         <div className="home-ks home-ks-bar">
           <span className="home-mini-bar home-desktop-only" aria-hidden>
             <i style={{ width: `${Math.min(100, Math.max(0, kpis.billedThisYear.barPct))}%` }} />
