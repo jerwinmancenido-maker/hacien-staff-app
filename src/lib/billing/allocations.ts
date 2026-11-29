@@ -18,11 +18,13 @@ export type BillingForAlloc = {
   /** Already applied from *other* posted collections (exclude the one being edited). */
   alreadyCash: string;
   alreadyWithholding: string;
+  /** Already settled without cash by settlement-only deduction rows on other posted collections. */
+  alreadySettled?: string;
 };
 
 /**
  * Validate a set of allocations against open billings and the cash received.
- * - Per billing: existing + new cash + withholding ≤ billing.amount
+ * - Per billing: existing (incl. settled-without-cash) + new cash + withholding ≤ billing.amount
  * - Sum of cashApplied ≤ amountReceived (remainder = customer credit)
  * - Each applied amount ≥ 0; at least one of cash/withholding > 0 per row
  * - No duplicate billing ids
@@ -54,6 +56,7 @@ export function validateAllocations(
       billingBalance(billing.amount, {
         cashApplied: billing.alreadyCash,
         withholdingApplied: billing.alreadyWithholding,
+        settledApplied: billing.alreadySettled ?? "0.00",
       }),
       2,
     );
@@ -89,7 +92,11 @@ export function autoAllocateOldestFirst(
   for (const b of sorted) {
     if (left <= 0n) break;
     const rem = toScaled(
-      billingBalance(b.amount, { cashApplied: b.alreadyCash, withholdingApplied: b.alreadyWithholding }),
+      billingBalance(b.amount, {
+        cashApplied: b.alreadyCash,
+        withholdingApplied: b.alreadyWithholding,
+        settledApplied: b.alreadySettled ?? "0.00",
+      }),
       2,
     );
     if (rem <= 0n) continue;

@@ -48,7 +48,11 @@ describe("audit fix: collection cash take reserves room for prefilled withholdin
     // whose cash staff typed by hand must keep their values.
     const f = src("src/components/billing/CollectionForm.tsx");
     expect(f).toContain("onAmountChange");
-    expect(f).toContain("computeAlloc(openBillings, Number(value) || 0, staffCodes)");
+    // The recompute lives in refreshAllocs (shared with deduction-row
+    // edits, which also move the settlement-only reserve) — the typed
+    // amount still drives it, never the mount-time amount.
+    expect(f).toContain("refreshAllocs(value, dedRows)");
+    expect(f).toContain("computeAlloc(openBillings, Number(amountValue) || 0, staffCodes, settlementOnlyOf(deds))");
     expect(f).toContain("touched.has(i) ? row : fresh[i]!");
     expect(f).toContain("markTouched(i)");
   });
