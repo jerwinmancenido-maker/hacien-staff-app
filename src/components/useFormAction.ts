@@ -17,9 +17,21 @@ export const SESSION_RESTORED_EVENT = "hacien:session-restored";
  */
 export function useSessionExpiredSignal(state: FormState) {
   useEffect(() => {
-    if (state.sessionExpired) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
-    else if (state.ok) window.dispatchEvent(new Event(SESSION_RESTORED_EVENT));
+    signalSessionExpired(state);
   }, [state]);
+}
+
+/**
+ * The imperative half of the signal, for the shared FormState consumers
+ * that run actions through useTransition and hold the returned state only
+ * in a local variable (the document action menus, the approval inbox
+ * rows, the void dialog). They hand the state here so an expired session
+ * raises the same banner instead of leaving only their small inline
+ * message with no way back to sign in.
+ */
+export function signalSessionExpired(state: FormState) {
+  if (state.sessionExpired) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  else if (state.ok) window.dispatchEvent(new Event(SESSION_RESTORED_EVENT));
 }
 
 /**

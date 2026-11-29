@@ -124,6 +124,13 @@ export async function approvePaymentRequest(id: string, actor: PoActor) {
         before.status === "APPROVED" ? "This request is already approved." : `This request is ${before.status.toLowerCase()} — it can't be approved.`,
       );
     }
+    // One-person control break guard: the person who asked for the money
+    // out can never be the person who approves it — for every role,
+    // Admin included. (Rejection is deliberately not blocked: turning a
+    // request down moves no money, so a requester may withdraw their own.)
+    if (before.requestedById === actor.id) {
+      throw new DocRuleError("You requested this payment, so someone else must approve it.");
+    }
     const now = new Date();
     const after = await tx.supplierPaymentRequest.update({
       where: { id },

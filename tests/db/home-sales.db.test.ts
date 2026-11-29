@@ -64,6 +64,31 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     }
   }
 
+  async function setTaxYear(year: number) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const snap = await getSettingsSnapshot();
+      if (snap.settings.taxYear.year === year) return;
+      const latest = await db.settingsVersion.findFirstOrThrow({ orderBy: { version: "desc" } });
+      const next = { ...snap.settings.taxYear, year };
+      try {
+        await db.settingsVersion.create({
+          data: {
+            version: latest.version + 1,
+            data: { ...snap.settings, taxYear: next } as never,
+            changedKey: "taxYear",
+            before: snap.settings.taxYear,
+            after: next,
+            createdById: admin.id,
+          },
+        });
+        return;
+      } catch {
+        // version race
+      }
+    }
+    throw new Error("setTaxYear: could not write a new settings version");
+  }
+
   async function openSo(year: number, unitPrice: string, customerName?: string) {
     const customer = customerName
       ? await db.customer.create({
@@ -300,6 +325,38 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     if (dash.kpis!.owedByCustomers.overdueChip) {
       expect(dash.kpis!.owedByCustomers.overdueChip.tone).toBe("overdue");
       expect(dash.kpis!.owedByCustomers.overdueChip.label).toMatch(/^(All overdue|\d+ overdue)$/);
+    }
+  });
+
+  it("Sales YTD follows the calendar year even when the settings tax year lags a year behind", async () => {
+    const snap = await getSettingsSnapshot();
+    const originalYear = snap.settings.taxYear.year;
+    // Fixed "now" in mid-October of the current calendar year, so the
+    // March SO below sits inside both the YTD window and the chart.
+    const calYear = Number(manilaMonthKey(new Date()).slice(0, 4));
+    const fixedNow = new Date(Date.UTC(calYear, 9, 15));
+    expect(manilaMonthKey(fixedNow)).toBe(`${calYear}-10`);
+
+    const t = tag();
+    // openSo dates the SO Mar 2 of the given (calendar) year.
+    const { customer } = await openSo(calYear, "777777.00", `CalYear Cust ${t}`);
+
+    try {
+      // The settings tax year lags one year behind the calendar year --
+      // the state the app sits in every January until someone rolls the
+      // setting over. Sales must not follow it (only Billed (Year) does).
+      await setTaxYear(calYear - 1);
+
+      const sales = await loadHomeSales(admin, { now: fixedNow });
+      expect(sales).not.toBeNull();
+      expect(Number(sales!.thisYear)).toBeGreaterThanOrEqual(777_777);
+      const mar = sales!.months.find((row) => row.key === `${calYear}-03`);
+      expect(mar).toBeDefined();
+      expect(Number(mar!.amount)).toBeGreaterThanOrEqual(777_777);
+      const ours = sales!.topCustomers.find((c) => c.customerId === customer.id);
+      if (ours) expect(Number(ours.amount)).toBe(777_777);
+    } finally {
+      await setTaxYear(originalYear);
     }
   });
 });

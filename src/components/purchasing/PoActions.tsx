@@ -9,6 +9,7 @@ import { ActionsMenu, type MenuItem } from "@/components/docs/ActionsMenu";
 import { EmailDialog, Modal, VoidDialog, type EmailDraftView } from "@/components/docs/Dialogs";
 import { RemindMeForm } from "@/components/RemindMeForm";
 import type { FormState } from "@/lib/validation/forms";
+import { signalSessionExpired } from "@/components/useFormAction";
 import { CloseDialog } from "./DocButtons";
 
 type Props = {
@@ -60,6 +61,7 @@ export function PoActions({
   const run = (fn: () => Promise<FormState & { draft?: EmailDraftView }>) =>
     startTransition(async () => {
       const res = await fn();
+      signalSessionExpired(res);
       setMessage(res.ok ? null : (res.message ?? res.fieldErrors?.reason ?? "Something went wrong."));
       if (res.draft) setDraft(res.draft);
     });
