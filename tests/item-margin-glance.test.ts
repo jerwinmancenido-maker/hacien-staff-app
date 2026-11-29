@@ -18,7 +18,11 @@ describe("margin glance derivation", () => {
     // Non-void POs only, newest PO first, exact normalized-description match.
     expect(fn).toContain("db.purchaseOrderItem.findMany");
     expect(fn).toContain('status: { not: "VOID" }');
-    expect(fn).toContain('orderBy: [{ purchaseOrder: { date: "desc" } }]');
+    // Newest PO first; same-day POs tie on date (@db.Date), so creation,
+    // then PO number, breaks the tie deterministically.
+    expect(fn).toContain('{ purchaseOrder: { date: "desc" } }');
+    expect(fn).toContain('{ purchaseOrder: { createdAt: "desc" } }');
+    expect(fn).toContain('{ purchaseOrder: { number: "desc" } }');
     expect(fn).toContain("normalizeDescription(l.description) === want");
     // The figure stays traceable: supplier, PO number and date ride along.
     expect(fn).toContain("supplierName: first.purchaseOrder.supplier.name");

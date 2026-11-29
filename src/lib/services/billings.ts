@@ -501,7 +501,10 @@ export async function markBillingChecked(id: string, actor: BillingActor) {
   });
 }
 
-/** Recompute and persist a billing's status from its posted allocations. */
+/**
+ * Recompute and persist a billing's status from its posted allocations
+ * plus any settlement-only deduction amounts placed on it.
+ */
 export async function recomputeBillingStatus(tx: Tx, billingId: string, actorId: string) {
   const billing = await tx.billing.findUniqueOrThrow({ where: { id: billingId } });
   if (billing.status === "VOID") {
@@ -521,10 +524,21 @@ export async function recomputeBillingStatus(tx: Tx, billingId: string, actorId:
     allocs.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n) +
     creditApps.reduce((a, x) => a + toScaled(money(String(x.cashApplied)), 2), 0n);
   const wh = allocs.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n);
+  // Settlement-only deduction rows (OTHER, not cash-affecting) placed on
+  // this billing settle it without moving cash. They count toward the
+  // PAID / PARTIALLY_PAID decision ONLY — collected cash, 2307 and
+  // credit figures keep reading the allocations and credit applications
+  // above, never these rows. Only POSTED collections count, so voiding
+  // the collection un-settles its share on the next recompute.
+  const settledRows = await tx.collectionDeduction.findMany({
+    where: { billingId, kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+    select: { amount: true },
+  });
+  const settled = settledRows.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n);
   const amt = toScaled(money(billing.amount), 2);
   let status: BillingStatus = "OPEN";
-  if (cash + wh <= 0n) status = "OPEN";
-  else if (cash + wh >= amt) status = "PAID";
+  if (cash + wh + settled <= 0n) status = "OPEN";
+  else if (cash + wh + settled >= amt) status = "PAID";
   else status = "PARTIALLY_PAID";
   // Audit A: a collection change moves the SO money even when this billing's
   // own status does not change, so refresh the SO close state every time.
