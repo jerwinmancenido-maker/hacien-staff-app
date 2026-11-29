@@ -57,12 +57,16 @@ export async function loadHomeSales(
   const monthKeys = lastNMonthKeys(now, 12);
   const firstKey = monthKeys[0]!;
   const chartFrom = ymdToDate(monthKeyBounds(firstKey).fromYmd);
-  const yearFrom = taxYearStart(taxYear);
+  const currentKey = manilaMonthKey(now);
+  // "Sales this year" is the Manila CALENDAR year of `now` -- never the
+  // settings tax year. The tax year drives only the Non-VAT meter (the
+  // Billed (Year) figure via getGrossSalesYtd below); if the setting is
+  // not rolled over in January, Sales must still show the current year.
+  const salesYear = Number(currentKey.slice(0, 4));
+  const yearFrom = taxYearStart(salesYear);
   // One window covering both the 12-month chart and YTD top customers.
   const from = chartFrom < yearFrom ? chartFrom : yearFrom;
-  const to = grossSalesYtdEnd(now, taxYearStart(taxYear + 1));
-
-  const currentKey = manilaMonthKey(now);
+  const to = grossSalesYtdEnd(now, taxYearStart(salesYear + 1));
   const lastMonthKey = shiftMonthKey(currentKey, -1);
   const mtdDay = manilaDayOfMonth(now);
   const priorSameDaysEnd = sameDaysEndYmd(lastMonthKey, mtdDay);
@@ -121,8 +125,8 @@ export async function loadHomeSales(
     monthKeys,
     lastMonthKey,
     priorSameDaysEnd,
-    yearStartYmd: `${taxYear}-01-01`,
-    yearEndYmd: `${taxYear + 1}-01-01`,
+    yearStartYmd: `${salesYear}-01-01`,
+    yearEndYmd: `${salesYear + 1}-01-01`,
   });
 
   const billingMapped = billingRows.map((r) => ({
