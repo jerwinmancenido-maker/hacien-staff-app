@@ -6918,7 +6918,8 @@ button.contact-card-add {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: calc(14px * var(--ui-scale, 1));
+  /* Design Guidelines v1.5: 16px card padding. */
+  padding: calc(16px * var(--ui-scale, 1));
   text-align: left;
 }
 .home-kl {
@@ -6929,7 +6930,10 @@ button.contact-card-add {
   font-weight: 600;
   font-size: calc(12px * var(--ui-scale, 1));
   text-align: left;
-  white-space: nowrap;
+  /* Five-col strip: allow “Owed by customers” to wrap instead of clipping. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 .home-kv {
   font-size: calc(22px * var(--ui-scale, 1));
@@ -6942,6 +6946,17 @@ button.contact-card-add {
 }
 .home-kv.num {
   text-align: left;
+}
+/* Sales “N orders” / YTD and Billed % sit under the amount — not a footer
+   (.home-ks has margin-top:auto). */
+.home-kpi-sub {
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  color: #737373;
+  line-height: 1.25;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-top: calc(-2px * var(--ui-scale, 1));
 }
 .home-ks {
   font-size: calc(11.5px * var(--ui-scale, 1));
@@ -7166,9 +7181,38 @@ a.home-count {
   stroke-width: 1;
   stroke-dasharray: 3 4;
 }
+.home-sales-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(12px * var(--ui-scale, 1));
+  align-items: center;
+  padding: 0 calc(14px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  color: #525252;
+  font-weight: 600;
+}
+.home-sales-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale, 1));
+}
+.home-sales-legend-swatch {
+  display: inline-block;
+  width: calc(14px * var(--ui-scale, 1));
+  height: calc(3px * var(--ui-scale, 1));
+  border-radius: 1px;
+  background: var(--blue);
+}
+.home-sales-legend-swatch.is-billed {
+  background: var(--ink, #0a0a0a);
+}
 .home-sales-line {
   stroke: var(--blue);
   fill: none;
+}
+.home-sales-line-billed {
+  stroke: var(--ink, #0a0a0a);
+  opacity: 0.72;
 }
 /* Dashed last segment into the in-progress month (not a crash). */
 .home-sales-line-partial {
@@ -7179,6 +7223,9 @@ a.home-count {
   fill: #fff;
   stroke: var(--blue);
   stroke-width: 2;
+}
+.home-sales-dot-billed {
+  stroke: var(--ink, #0a0a0a);
 }
 .home-sales-current-guide {
   stroke: var(--blue);
@@ -7193,11 +7240,19 @@ a.home-count {
   stroke: #fff;
   stroke-width: 2;
 }
+.home-sales-current-dot-billed {
+  fill: var(--ink, #0a0a0a);
+  stroke: #fff;
+  stroke-width: 2;
+}
 /* Hollow current-month point: white fill, blue ring (brand only). */
 .home-sales-current-dot-partial {
   fill: #fff;
   stroke: var(--blue);
   stroke-width: 2.5;
+}
+.home-sales-current-dot-billed.home-sales-current-dot-partial {
+  stroke: var(--ink, #0a0a0a);
 }
 .home-sales-tip {
   position: absolute;

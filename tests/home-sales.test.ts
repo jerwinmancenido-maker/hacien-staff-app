@@ -27,6 +27,11 @@ import {
   isConfirmedSalesOrderStatus,
   summarizeConfirmedSales,
   unbilledConfirmedTotal,
+  salesOrderCountLabel,
+  salesYtdCaption,
+  billedOfConfirmedSalesLabel,
+  sumAmountsByMonthKey,
+  salesChartSeriesMax,
 } from "@/lib/home/sales";
 import {
   HOME_RECENT_DESKTOP_ROWS,
@@ -280,9 +285,11 @@ describe("home sales axis + empty", () => {
     expect(formatSalesAxisPeso(274_000)).toBe("₱274K");
   });
 
-  it("treats all-zero months as empty", () => {
+  it("treats all-zero months as empty (both Sales and Billed series)", () => {
     expect(isSalesEmpty([{ amount: "0.00" }, { amount: "0" }])).toBe(true);
     expect(isSalesEmpty([{ amount: "0.00" }, { amount: "1.00" }])).toBe(false);
+    expect(isSalesEmpty([{ amount: "0.00", billedAmount: "0.00" }])).toBe(true);
+    expect(isSalesEmpty([{ amount: "0.00", billedAmount: "5.00" }])).toBe(false);
   });
 
   it("empty state renders no axis amount labels (no ₱1K / ₱500 grid)", () => {
@@ -506,6 +513,7 @@ describe("home concept A layout wiring", () => {
     expect(sections).toMatch(/formatPeso\(kpis\.billedThisYear\.amount\)/);
     const chartSrc = readFileSync(path.join(root, "src/components/home/SalesChart.tsx"), "utf8");
     expect(chartSrc).toMatch(/formatPeso\(current\.month\.amount\)/);
+    expect(chartSrc).toMatch(/formatPeso\(current\.month\.billedAmount/);
   });
 
   it("aligns mid/bot card rows at desktop and shortens the empty chart plot", () => {
@@ -616,12 +624,90 @@ describe("home sales — confirmed sales orders (SO-based)", () => {
     expect(dash).toMatch(/salesThisMonth/);
     expect(dash).toMatch(/Confirmed sales orders this month\./);
     expect(dash).toMatch(/in confirmed orders not yet billed/);
+    expect(dash).toMatch(/label: "Owed by customers"/);
+    expect(dash).toMatch(/billedOfConfirmedSalesLabel/);
+    expect(dash).toMatch(/salesYtdCaption/);
+    expect(dash).toMatch(/salesOrderCountLabel/);
     // Sales card renders before the Billed card.
     expect(sections.indexOf("kpis.salesThisMonth.label")).toBeLessThan(
       sections.indexOf("kpis.billedThisMonth.label"),
     );
+    expect(sections).toMatch(/orderCountLabel/);
+    expect(sections).toMatch(/ytdLabel/);
+    expect(sections).toMatch(/ofSalesLabel/);
     // Billed (Year) amount comes from the billing figures, not the SO totals.
     expect(dash).toMatch(/amount: sales\.billedThisYear/);
     expect(dash).toMatch(/amount: sales\.billedThisMonth/);
+  });
+
+  it("YTD caption formats confirmed SO tax-year total", () => {
+    expect(salesYtdCaption("269000.00")).toBe("₱269,000 this year");
+    expect(salesYtdCaption(0)).toBe("₱0 this year");
+    // Same window as summarizeConfirmedSales.thisYear (fixture above: ₱269,000).
+    const rows = [
+      { ymd: "2026-11-05", amount: "100000.00", customerId: "a", customerName: "Alpha" },
+      { ymd: "2026-11-20", amount: "50000.00", customerId: "b", customerName: "Beta" },
+      { ymd: "2026-10-03", amount: "20000.00", customerId: "a", customerName: "Alpha" },
+      { ymd: "2026-10-25", amount: "99000.00", customerId: "a", customerName: "Alpha" },
+      { ymd: "2025-12-31", amount: "777.00", customerId: "c", customerName: "Old Year" },
+    ];
+    const s = summarizeConfirmedSales(rows, {
+      monthKeys: ["2026-10", "2026-11"],
+      lastMonthKey: "2026-10",
+      priorSameDaysEnd: "2026-10-20",
+      yearStartYmd: "2026-01-01",
+      yearEndYmd: "2027-01-01",
+    });
+    expect(salesYtdCaption(s.thisYear)).toBe("₱269,000 this year");
+  });
+
+  it("order count label: 1 order / N orders", () => {
+    expect(salesOrderCountLabel(0)).toBe("0 orders");
+    expect(salesOrderCountLabel(1)).toBe("1 order");
+    expect(salesOrderCountLabel(12)).toBe("12 orders");
+  });
+
+  it("billed % of confirmed SO YTD — guards Y = 0", () => {
+    expect(billedOfConfirmedSalesLabel("50000.00", "200000.00")).toBe(
+      "₱50,000 of ₱200,000 billed (25%)",
+    );
+    expect(billedOfConfirmedSalesLabel("0.00", "100000.00")).toBe(
+      "₱0 of ₱100,000 billed (0%)",
+    );
+    // Y = 0: never divide; report 0%.
+    expect(billedOfConfirmedSalesLabel("0.00", "0.00")).toBe("₱0 of ₱0 billed (0%)");
+    expect(billedOfConfirmedSalesLabel("100.00", "0")).toBe("₱100 of ₱0 billed (0%)");
+    // Floor toward zero (e.g. 99/200 → 49%).
+    expect(billedOfConfirmedSalesLabel("99.00", "200.00")).toBe(
+      "₱99 of ₱200 billed (49%)",
+    );
+  });
+
+  it("chart series: billed buckets by Manila month; axis max uses both lines", () => {
+    const billed = sumAmountsByMonthKey(
+      [
+        { ymd: "2026-10-05", amount: "1000.00" },
+        { ymd: "2026-10-20", amount: "500.00" },
+        { ymd: "2026-11-01", amount: "2000.00" },
+        { ymd: "2026-09-15", amount: "999.00" }, // outside requested keys
+      ],
+      ["2026-10", "2026-11"],
+    );
+    expect(billed.get("2026-10")).toBe("1500.00");
+    expect(billed.get("2026-11")).toBe("2000.00");
+    expect(billed.has("2026-09")).toBe(false);
+
+    const months = [
+      { amount: "100000.00", billedAmount: "1500.00" },
+      { amount: "50000.00", billedAmount: "200000.00" },
+      { amount: "0.00", billedAmount: "0.00" },
+    ];
+    expect(salesChartSeriesMax(months)).toBe(200000);
+    expect(salesChartSeriesMax([{ amount: "0.00", billedAmount: "0.00" }])).toBe(0);
+
+    const chartSrc = readFileSync(path.join(process.cwd(), "src/components/home/SalesChart.tsx"), "utf8");
+    expect(chartSrc).toMatch(/home-sales-line-billed/);
+    expect(chartSrc).toMatch(/home-sales-legend/);
+    expect(chartSrc).toMatch(/Sales and billed for the last 12 months/);
   });
 });
