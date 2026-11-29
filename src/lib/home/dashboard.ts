@@ -63,6 +63,7 @@ import {
 } from "./pipeline";
 import { loadHomeSales } from "./sales-data";
 import {
+  billedOfConfirmedSalesLabel,
   formatWholePeso,
   manilaDayOfMonth,
   manilaMonthKey,
@@ -70,6 +71,8 @@ import {
   owedOverdueChip,
   salesMonthLabel,
   salesMonthsRangeLabel,
+  salesOrderCountLabel,
+  salesYtdCaption,
   sameDaysEndYmd,
   shiftMonthKey,
   type HomeSales,
@@ -192,6 +195,10 @@ export type HomeKpis = {
     /** e.g. "Sales (Nov)" — month from Manila now. Confirmed SOs, gross. */
     label: string;
     amount: string;
+    orderCount: number;
+    orderCountLabel: string;
+    /** e.g. "₱X this year" — confirmed SO tax-year total. */
+    ytdLabel: string;
     change: HomeKpiChange;
     /** Empty when both MTD and same-days prior are ₱0 (no chip). */
     vsCaption: string;
@@ -239,6 +246,8 @@ export type HomeKpis = {
     pctLabel: string;
     /** Same line at both widths, e.g. "0.6% of ₱3M goal". Percent is the live meter. */
     phoneLimitLabel: string;
+    /** "₱X of ₱Y billed (Z%)" vs confirmed SO YTD. */
+    ofSalesLabel: string;
     /** "Plus ₱X in confirmed orders not yet billed"; null when the remainder is ₱0. */
     unbilledLabel: string | null;
     href: string;
@@ -465,6 +474,9 @@ function buildKpis(opts: {
     salesThisMonth: {
       label: `Sales (${mon})`,
       amount: sales.thisMonth,
+      orderCount: sales.orderCount,
+      orderCountLabel: salesOrderCountLabel(sales.orderCount),
+      ytdLabel: salesYtdCaption(sales.thisYear),
       change: salesChip?.change ?? { label: "—", tone: "none" },
       vsCaption: salesChip?.vsCaption ?? "",
       hint: "Confirmed sales orders this month.",
@@ -478,7 +490,7 @@ function buildKpis(opts: {
       href: nonVatHref(),
     },
     owedByCustomers: {
-      label: "Owed",
+      label: "Owed by customers",
       amount: owedAmount,
       overdueChip: owedOverdueChip(overdueCount, openCount),
       billingCount,
@@ -501,6 +513,7 @@ function buildKpis(opts: {
       barPct: nonVat.barPct,
       pctLabel: nonVat.pctLabel,
       phoneLimitLabel: billedYearPhoneLimitLabel(nonVat.pctLabel, nonVat.limit),
+      ofSalesLabel: billedOfConfirmedSalesLabel(sales.billedThisYear, sales.thisYear),
       unbilledLabel,
       href: nonVat.href,
     },

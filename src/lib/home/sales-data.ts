@@ -21,10 +21,12 @@ import {
   monthKeyBounds,
   mtdVsSameDaysChip,
   salesAxisTicks,
+  salesChartSeriesMax,
   salesMonthLabel,
   salesMonthsRangeLabel,
   sameDaysEndYmd,
   shiftMonthKey,
+  sumAmountsByMonthKey,
   summarizeConfirmedSales,
   topSalesCustomers,
   unbilledConfirmedTotal,
@@ -65,9 +67,10 @@ export async function loadHomeSales(
   const mtdDay = manilaDayOfMonth(now);
   const priorSameDaysEnd = sameDaysEndYmd(lastMonthKey, mtdDay);
 
-  // Billed (Mon) window: the prior month (for the same-days slice) through
-  // the end of the current month, by invoiceDate.
-  const billedFrom = ymdToDate(monthKeyBounds(lastMonthKey).fromYmd);
+  // Billings window: last 12 Manila months (chart) through end of current
+  // month. Same non-void / invoiceDate filter as Non-VAT; also feeds Billed
+  // (Mon) + same-days chip from the current / prior month slices.
+  const billedFrom = chartFrom;
   const billedTo = ymdToDate(monthKeyBounds(shiftMonthKey(currentKey, 1)).fromYmd);
 
   const [soRows, billingRows, billedThisYear, unbilledRows] = await Promise.all([
@@ -86,8 +89,7 @@ export async function loadHomeSales(
         customer: { select: { id: true, name: true } },
       },
     }),
-    // Same non-void / invoiceDate filter as Non-VAT (billingsGrossSales) —
-    // used ONLY for the Billed (Mon) card and its same-days chip.
+    // Non-void billings by invoiceDate — chart billed series + Billed (Mon).
     db.billing.findMany({
       where: {
         status: { not: "VOID" },
@@ -108,31 +110,35 @@ export async function loadHomeSales(
     }),
   ]);
 
-  const summary = summarizeConfirmedSales(
-    soRows.map((r) => ({
-      ymd: dateYmd(r.date),
-      amount: money(r.contractPrice),
-      customerId: r.customerId,
-      customerName: r.customer.name,
-    })),
-    {
-      monthKeys,
-      lastMonthKey,
-      priorSameDaysEnd,
-      yearStartYmd: `${taxYear}-01-01`,
-      yearEndYmd: `${taxYear + 1}-01-01`,
-    },
-  );
+  const soMapped = soRows.map((r) => ({
+    ymd: dateYmd(r.date),
+    amount: money(r.contractPrice),
+    customerId: r.customerId,
+    customerName: r.customer.name,
+  }));
+
+  const summary = summarizeConfirmedSales(soMapped, {
+    monthKeys,
+    lastMonthKey,
+    priorSameDaysEnd,
+    yearStartYmd: `${taxYear}-01-01`,
+    yearEndYmd: `${taxYear + 1}-01-01`,
+  });
+
+  const billingMapped = billingRows.map((r) => ({
+    ymd: dateYmd(r.invoiceDate),
+    amount: money(r.amount),
+  }));
+  const billedByMonth = sumAmountsByMonthKey(billingMapped, monthKeys);
 
   // Billed (Mon) + its same-days prior slice, from billings only.
   let billedThisMonthCents = 0n;
   let billedPriorSameDaysCents = 0n;
-  for (const r of billingRows) {
-    const ymd = dateYmd(r.invoiceDate);
-    const key = ymd.slice(0, 7) as MonthKey;
-    const cents = toScaled(money(r.amount), 2);
+  for (const r of billingMapped) {
+    const key = r.ymd.slice(0, 7) as MonthKey;
+    const cents = toScaled(r.amount, 2);
     if (key === currentKey) billedThisMonthCents += cents;
-    if (key === lastMonthKey && ymd <= priorSameDaysEnd) billedPriorSameDaysCents += cents;
+    if (key === lastMonthKey && r.ymd <= priorSameDaysEnd) billedPriorSameDaysCents += cents;
   }
   const billedThisMonth = fromScaled(billedThisMonthCents, 2);
   const billedMtdChip = mtdVsSameDaysChip(
@@ -141,6 +147,8 @@ export async function loadHomeSales(
     lastMonthKey,
     mtdDay,
   );
+
+  const orderCount = soMapped.reduce((n, r) => (r.ymd.slice(0, 7) === currentKey ? n + 1 : n), 0);
 
   const months: HomeSalesMonth[] = monthKeys.map((key, i) => {
     const prev = i > 0 ? monthKeys[i - 1]! : null;
@@ -151,6 +159,7 @@ export async function loadHomeSales(
       shortLabel: label.short,
       yearLabel: label.showYear ? String(label.year) : null,
       amount: summary.byMonth.get(key) ?? "0.00",
+      billedAmount: billedByMonth.get(key) ?? "0.00",
       isCurrent,
       isPartial: isCurrent,
     };
@@ -162,7 +171,7 @@ export async function loadHomeSales(
   const change = mtdChip?.change ?? { label: "—", tone: "none" as const };
 
   const top = topSalesCustomers(summary.byCustomer, 3);
-  const maxMonth = Math.max(0, ...months.map((m) => Number(m.amount)));
+  const maxMonth = salesChartSeriesMax(months);
 
   return {
     href: salesOrdersHref(),
@@ -194,5 +203,6 @@ export async function loadHomeSales(
         billedAmounts: o.billings.map((b) => money(b.amount)),
       })),
     ),
+    orderCount,
   };
 }
