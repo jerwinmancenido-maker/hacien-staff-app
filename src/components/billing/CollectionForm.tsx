@@ -8,7 +8,13 @@ import type { FormState } from "@/lib/validation/forms";
 import { COLLECTION_METHODS, COLLECTION_METHOD_LABELS } from "@/lib/validation/billing";
 import { formatPeso } from "@/lib/format";
 import { formatBookletNumber } from "@/lib/billing/booklet";
-import { deductionsError, normaliseDeductions, settlementProof } from "@/lib/billing/deductions";
+import {
+  deductionsError,
+  distributeSettlementOnly,
+  normaliseDeductions,
+  settlementOnlyTotal,
+  settlementProof,
+} from "@/lib/billing/deductions";
 import { ratePctLabel } from "@/lib/quotes/calc";
 import { CashAccountSelect, type CashAccountOption } from "@/components/cash/CashAccountSelect";
 import { FileInput } from "@/components/FileInput";
@@ -64,24 +70,34 @@ function codesForBilling(b: OpenBillingRow): AllocState["codes"] {
  * size, so they stand as entered, and the cash take reserves room for THEIR
  * total — the split then comes out the same whether the certificate or the
  * amount was typed first.
+ *
+ * `settlementOnly` is the settlement-only deduction total: it settles the
+ * oldest billings first, so the cash take reserves room for each billing's
+ * share (balance − withholding − share) exactly as it reserves room for
+ * the withholding — the service stores the same distribution.
  */
 function computeAlloc(
   openBillings: OpenBillingRow[],
   received: number,
   staffCodes: (AllocState["codes"] | undefined)[] = [],
+  settlementOnly = 0,
 ): AllocState[] {
-  const { rows } = openBillings.reduce<{ left: number; rows: AllocState[] }>(
+  const { rows } = openBillings.reduce<{ left: number; settleLeft: number; rows: AllocState[] }>(
     (acc, b) => {
       const staff = staffCodes[acc.rows.length];
       const bal = Number(b.balance);
       const codes = staff ?? codesForBilling(b);
       const whSum = codes.reduce((a, c) => a + (Number(c.amount) || 0), 0);
-      const reserve = whSum > 0 ? Math.max(0, bal - whSum) : bal;
+      const shareRoom = Math.max(0, bal - whSum);
+      const share = Math.min(acc.settleLeft, shareRoom);
+      const reserve = shareRoom - share;
       const take = acc.left > 0 ? Math.min(reserve, acc.left) : 0;
       const fullSettlement =
-        take > 0 && Math.round(take * 100) + Math.round(whSum * 100) === Math.round(bal * 100);
+        (take > 0 || share > 0) &&
+        Math.round(take * 100) + Math.round(whSum * 100) + Math.round(share * 100) === Math.round(bal * 100);
       return {
         left: acc.left - take,
+        settleLeft: acc.settleLeft - share,
         rows: [
           ...acc.rows,
           staff
@@ -104,7 +120,7 @@ function computeAlloc(
         ],
       };
     },
-    { left: received, rows: [] },
+    { left: received, settleLeft: settlementOnly, rows: [] },
   );
   return rows;
 }
@@ -165,7 +181,7 @@ export function CollectionForm({
   const dedKeyRef = useRef(1);
 
   function updateDedRow(key: number, patch: Partial<DedRow>) {
-    setDedRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    changeDedRows(dedRows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   }
 
   function markTouched(i: number) {
@@ -184,9 +200,25 @@ export function CollectionForm({
   // entered from the certificate keep those lines while their cash follows.
   function onAmountChange(value: string) {
     setAmount(value);
+    refreshAllocs(value, dedRows);
+  }
+
+  // The settlement-only total settles the oldest billings first, so the
+  // cash auto-fill reserves room for it: changing a deduction row
+  // re-runs the same refresh as changing the amount.
+  function settlementOnlyOf(rows: DedRow[]): number {
+    return rows.reduce((a, r) => a + (r.kind === "OTHER" && !r.cashAffecting ? Number(r.amount) || 0 : 0), 0);
+  }
+
+  function refreshAllocs(amountValue: string, deds: DedRow[]) {
     const staffCodes = allocs.map((row, i) => (codesTouched.has(i) ? row.codes : undefined));
-    const fresh = computeAlloc(openBillings, Number(value) || 0, staffCodes);
+    const fresh = computeAlloc(openBillings, Number(amountValue) || 0, staffCodes, settlementOnlyOf(deds));
     setAllocs((prev) => prev.map((row, i) => (touched.has(i) ? row : fresh[i]!)));
+  }
+
+  function changeDedRows(next: DedRow[]) {
+    setDedRows(next);
+    refreshAllocs(amount, next);
   }
 
   if (!canEdit) return <p className="faint">You can view collections but not record them.</p>;
@@ -202,14 +234,33 @@ export function CollectionForm({
       .filter((r) => r.amount.trim() !== "" && Number(r.amount) !== 0)
       .map((r) => ({ kind: r.kind, label: r.label, amount: r.amount, cashAffecting: r.cashAffecting })),
   });
+  // Placed settlement-only: spread the settlement-only total across the
+  // allocated billings oldest first, each up to what is left of its
+  // balance after its cash + withholding — the same distribution the
+  // service stores, so the proof below matches the recorded settlement.
+  const placedShares = distributeSettlementOnly(
+    settlementOnlyTotal(postedDedRows),
+    allocs
+      .filter((x) => (Number(x.cash) || 0) > 0 || (Number(x.withholding) || 0) > 0)
+      .map((x) => {
+        const b = openBillings.find((ob) => ob.id === x.billingId)!;
+        const room = Number(b.balance) - (Number(x.cash) || 0) - (Number(x.withholding) || 0);
+        return { billingId: x.billingId, room: Math.max(0, room).toFixed(2) };
+      }),
+  );
+  const placedSettled = placedShares.reduce((a, s) => a + Number(s.amount), 0);
   const proof = settlementProof({
     cashApplied: cashSum.toFixed(2),
     withholdingApplied: whSum.toFixed(2),
     rows: postedDedRows,
+    settledWithoutCash: placedSettled.toFixed(2),
   });
   const dedError = deductionsError(postedDedRows, {
     amountReceived: amount || "0",
-    applied: isDeposit ? "0.00" : proof.applied,
+    // The bounds run on cash + withholding applied, exactly as the
+    // service computes them — the settled-without-cash term belongs to
+    // the displayed proof, not to the cash bounds.
+    applied: isDeposit ? "0.00" : (cashSum + whSum).toFixed(2),
     withholding: proof.withholding,
   });
 
@@ -430,7 +481,7 @@ export function CollectionForm({
             type="button"
             className="btn-link danger"
             aria-label={`Remove deduction ${ri + 1}`}
-            onClick={() => setDedRows((rows) => rows.filter((x) => x.key !== r.key))}
+            onClick={() => changeDedRows(dedRows.filter((x) => x.key !== r.key))}
           >
             ✕
           </button>
@@ -441,8 +492,8 @@ export function CollectionForm({
           type="button"
           className="btn btn-secondary btn-sm"
           onClick={() =>
-            setDedRows((rows) => [
-              ...rows,
+            changeDedRows([
+              ...dedRows,
               { key: dedKeyRef.current++, kind: "OTHER", label: "", amount: "", cashAffecting: true },
             ])
           }
@@ -621,6 +672,7 @@ export function CollectionForm({
         <p className="settlement-proof" role="status" style={{ marginTop: 20 }}>
           <strong>Settlement:</strong> Applied {formatPeso(proof.applied)} = cash {formatPeso(proof.cash)} +
           deductions {formatPeso(proof.deductions)}
+          {Number(proof.settled) > 0 && <> · settled without cash {formatPeso(proof.settled)}</>}
           <span className="faint small">
             {" "}
             — deductions are the 2307 withholding plus the deduction rows. Cash is what lands in the account for
