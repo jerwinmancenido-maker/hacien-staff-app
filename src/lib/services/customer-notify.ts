@@ -42,6 +42,7 @@ import { getSettingsSnapshot } from "../settings";
 import { emailIdentity } from "../settings/identity";
 import { customerDeliveryRecordedEmail, customerPaymentReceivedEmail } from "../email-templates";
 import { billingBalance } from "../billing/status";
+import { billingToday } from "../billing/dates";
 import { money } from "../documents/common";
 import { fromScaled, toScaled } from "../quotes/calc";
 import { formatDate } from "../format";
@@ -243,6 +244,162 @@ export async function notifyCustomerPaymentReceived(
   } catch (e) {
     const name = e instanceof Error ? e.name : "Error";
     console.error(`[customer-email] payment receipt notify failed name=${name}`);
+    return { status: "failed", perBilling: [] };
+  }
+}
+
+/**
+ * Credit applied: the payment-received email for money that was HELD
+ * first and applied to a billing later — a deposit / advance collection
+ * (notifyCustomerPaymentReceived deliberately stays silent while money
+ * is held: "the customer hears when the money is applied to a billing,
+ * not while it is held") and unapplied return credit. Called from
+ * applyCustomerCredit and applyCreditSimple right after their
+ * transactions commit, with the per-billing cash amounts those
+ * transactions wrote. One email per billing, reusing the same template,
+ * recipient rule, toggle (features.customerPaymentEmailEnabled) and
+ * audit posture as the collection-time email. Never throws.
+ *
+ * Guard, mirroring the collection-time POSTED check: a billing is
+ * announced only when the amount claimed for it is still backed by
+ * applications from POSTED sources (posted collections' allocations +
+ * posted returns' credit applications). If the source was voided, its
+ * applications drop out of those sums and there is nothing to announce.
+ */
+export async function notifyCustomerCreditApplied(
+  customerId: string,
+  applied: { billingId: string; cashApplied: string }[],
+  actorId: string,
+  deps: { mailer?: Mailer } = {},
+): Promise<CustomerPaymentEmailResult> {
+  try {
+    const snap = await getSettingsSnapshot();
+    if (!snap.settings.features.customerPaymentEmailEnabled) return { status: "disabled", perBilling: [] };
+    if (applied.length === 0) return { status: "skipped", perBilling: [] };
+
+    const customer = await db.customer.findUnique({
+      where: { id: customerId },
+      select: { id: true, name: true },
+    });
+    if (!customer) return { status: "skipped", perBilling: [] };
+
+    const to = await customerEmailRecipient(customer.id);
+    const identity = emailIdentity(snap.settings);
+    const mailer = deps.mailer ?? getMailer();
+    const perBilling: CustomerPaymentEmailResult["perBilling"] = [];
+    let anyFailed = false;
+
+    for (const entry of applied) {
+      const billing = await db.billing.findUnique({
+        where: { id: entry.billingId },
+        include: {
+          salesOrder: { select: { number: true } },
+          allocations: { where: { collection: { status: "POSTED" } } },
+          creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+        },
+      });
+      if (!billing) continue;
+      const billingNumber = billing.number;
+
+      // The billing list's own balance math (the same reads as the
+      // collection-time email): cash = POSTED collections' cash +
+      // POSTED return-credit applications; withholding = POSTED
+      // collections' withholding only.
+      const appliedTotal = {
+        cashApplied: fromScaled(
+          billing.allocations.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n) +
+            billing.creditApplications.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n),
+          2,
+        ),
+        withholdingApplied: fromScaled(
+          billing.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n),
+          2,
+        ),
+      };
+
+      // The claimed application must still be backed by POSTED sources
+      // (see the guard note above).
+      const claimed = toScaled(entry.cashApplied, 2);
+      if (claimed <= 0n || claimed > toScaled(appliedTotal.cashApplied, 2)) {
+        await auditCustomerEmail({
+          actorId,
+          entityType: "Billing",
+          entityId: entry.billingId,
+          event: "customerPaymentReceived",
+          status: "skipped",
+          to: null,
+          extra: { source: "creditApplied", reason: "source_not_posted" },
+        });
+        perBilling.push({ billingId: entry.billingId, billingNumber, status: "skipped", to: null });
+        continue;
+      }
+
+      if (!to) {
+        await auditCustomerEmail({
+          actorId,
+          entityType: "Billing",
+          entityId: entry.billingId,
+          event: "customerPaymentReceived",
+          status: "skipped",
+          to: null,
+          extra: { source: "creditApplied", reason: "no_recipient" },
+        });
+        perBilling.push({ billingId: entry.billingId, billingNumber, status: "skipped", to: null });
+        continue;
+      }
+
+      const balance = billingBalance(money(billing.amount), appliedTotal);
+      const cashApplied = fromScaled(claimed, 2);
+      const draft = customerPaymentReceivedEmail(
+        {
+          customerName: customer.name,
+          billingNumber,
+          salesOrderNumber: billing.salesOrder.number,
+          collectionNumber: "Credit on file",
+          collectionDateLabel: formatDate(billingToday()),
+          cashApplied,
+          withholdingApplied: "0.00",
+          appliedTotal: cashApplied,
+          balance,
+          paidInFull: toScaled(balance, 2) <= 0n,
+        },
+        identity,
+      );
+      const subject = sanitizeHeaderValue(draft.subject);
+
+      let status: CustomerEmailStatus = "sent";
+      try {
+        await mailer.send({ to, subject, text: draft.text, html: draft.html });
+      } catch {
+        status = "failed";
+        anyFailed = true;
+        console.error(`[customer-email] credit-applied receipt for billing ${billingNumber} failed to send.`);
+      }
+      await auditCustomerEmail({
+        actorId,
+        entityType: "Billing",
+        entityId: entry.billingId,
+        event: "customerPaymentReceived",
+        status,
+        to,
+        subject,
+        extra: { source: "creditApplied" },
+      });
+      perBilling.push({ billingId: entry.billingId, billingNumber, status, to });
+    }
+
+    const status: CustomerEmailStatus =
+      perBilling.length === 0
+        ? "skipped"
+        : perBilling.every((p) => p.status === "skipped")
+          ? "skipped"
+          : anyFailed && perBilling.every((p) => p.status !== "sent")
+            ? "failed"
+            : "sent";
+    return { status, perBilling };
+  } catch (e) {
+    const name = e instanceof Error ? e.name : "Error";
+    console.error(`[customer-email] credit-applied notify failed name=${name}`);
     return { status: "failed", perBilling: [] };
   }
 }

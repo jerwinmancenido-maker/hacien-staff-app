@@ -24,7 +24,7 @@ import { recomputeBillingStatus } from "./billings";
 import { defaultExpenseCategoryId } from "./expenses";
 import { notifyPaymentReceived } from "../messaging/order-text-triggers";
 import { notifyCollectionRecorded } from "./alerts";
-import { notifyCustomerPaymentReceived } from "./customer-notify";
+import { notifyCustomerCreditApplied, notifyCustomerPaymentReceived } from "./customer-notify";
 import { claimBookletSerial } from "./booklet";
 import {
   deductionsError,
@@ -845,7 +845,7 @@ export async function recordCollection(
  */
 export async function applyCustomerCredit(input: ApplyCreditInput, actor: CollectionActor) {
   assertManageBilling(actor);
-  return withTxRetry(() =>
+  const result = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       await lockCustomer(tx, input.customerId);
       const collectionIds = [...new Set(input.allocations.map((a) => a.collectionId))].sort();
@@ -882,6 +882,9 @@ export async function applyCustomerCredit(input: ApplyCreditInput, actor: Collec
       // Simulate incremental application for validation.
       const sim = new Map(open.map((b) => [b.id, { ...b }]));
       const touched = new Set<string>();
+      // Cash actually written per billing, for the post-commit customer
+      // email (notifyCustomerCreditApplied).
+      const appliedByBilling = new Map<string, bigint>();
 
       for (const a of input.allocations) {
         const cash = toScaled(a.cashApplied, 2);
@@ -935,6 +938,7 @@ export async function applyCustomerCredit(input: ApplyCreditInput, actor: Collec
         creditLeft.set(a.collectionId, left - cash);
         billing.alreadyCash = fromScaled(toScaled(billing.alreadyCash, 2) + cash, 2);
         touched.add(a.billingId);
+        appliedByBilling.set(a.billingId, (appliedByBilling.get(a.billingId) ?? 0n) + cash);
       }
 
       for (const billingId of touched) await recomputeBillingStatus(tx, billingId, actor.id);
@@ -947,9 +951,21 @@ export async function applyCustomerCredit(input: ApplyCreditInput, actor: Collec
         after: { creditApplied: input.allocations.length, billings: [...touched] },
         diff: false,
       });
-      return { applied: input.allocations.length, billings: [...touched] };
+      return {
+        applied: input.allocations.length,
+        billings: [...touched],
+        perBilling: [...appliedByBilling].map(([billingId, cash]) => ({
+          billingId,
+          cashApplied: fromScaled(cash, 2),
+        })),
+      };
     }, DOC_TX),
   );
+  // Adoption item 16 follow-up: held credit announces itself when it is
+  // APPLIED to a billing — the moment the collection-time email promised
+  // and skipped while the money was held (post-commit, never throws).
+  await notifyCustomerCreditApplied(input.customerId, result.perBilling, actor.id).catch(() => {});
+  return result;
 }
 
 export async function voidCollection(id: string, reason: string, actor: CollectionActor) {
@@ -1204,7 +1220,7 @@ export async function applyCreditSimple(customerId: string, billingId: string, a
   assertManageBilling(actor);
   const want = toScaled(amount, 2);
   if (want <= 0n) throw new DocRuleError("Enter an amount greater than 0.", "amount");
-  return withTxRetry(() =>
+  const result = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       await lockCustomer(tx, customerId);
       await lockBillings(tx, [billingId]);
@@ -1325,7 +1341,19 @@ export async function applyCreditSimple(customerId: string, billingId: string, a
         after: { creditApplied: planned.length, billings: [billingId] },
         diff: false,
       });
-      return { applied: planned.length, billings: [billingId] };
+      // Cash actually written to this billing across all FIFO sources,
+      // for the post-commit customer email (notifyCustomerCreditApplied).
+      const appliedTotal = planned.reduce((a, r) => a + toScaled(r.cashApplied, 2), 0n);
+      return {
+        applied: planned.length,
+        billings: [billingId],
+        perBilling: [{ billingId, cashApplied: fromScaled(appliedTotal, 2) }],
+      };
     }, DOC_TX),
   );
+  // Adoption item 16 follow-up: applying held credit (collection cash or
+  // return credit) is when the customer hears about it (post-commit,
+  // never throws).
+  await notifyCustomerCreditApplied(customerId, result.perBilling, actor.id).catch(() => {});
+  return result;
 }
