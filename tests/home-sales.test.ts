@@ -363,7 +363,7 @@ describe("home concept A layout wiring", () => {
     expect(dash).not.toMatch(/No payments recorded in/);
     expect(dash).toMatch(/Billed \(\$\{mon\}\)/);
     expect(css).toMatch(/\.home-dashboard\s*\{[^}]*gap:\s*10px/s);
-    expect(css).toMatch(/\.home-kp\s*\{[^}]*padding:\s*14px/s);
+    expect(css).toMatch(/\.home-kp\s*\{[^}]*padding:\s*16px/s);
     expect(css).toMatch(/\.home-sales-svg\s*\{[^}]*height:\s*114px/s);
     expect(css).toMatch(/\.home-na-row\s*\{[^}]*min-height:\s*44px/s);
     expect(css).toMatch(/\.home-tax-full\s*\{[^}]*min-height:\s*0/s);
