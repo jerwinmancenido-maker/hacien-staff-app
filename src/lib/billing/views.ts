@@ -937,7 +937,19 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
         ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
         : {}),
     },
-    include: { allocations: true },
+    include: {
+      allocations: true,
+      // Settlement-only shares this collection placed on billings
+      // (OTHER, not cash-affecting, billingId set — the PR #398
+      // placement definition). They settle billings without cash, so
+      // the walk below carries them on their own line; the unplaced
+      // remainder row (billingId null) settles nothing and never
+      // appears here.
+      deductions: {
+        where: { kind: "OTHER", cashAffecting: false, billingId: { not: null } },
+        select: { amount: true },
+      },
+    },
     orderBy: [{ date: "asc" }, { createdAt: "asc" }],
   });
   // Audit D: credit memos in range (POSTED returns only).
@@ -1020,7 +1032,10 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
         isDeposit: boolean;
       }
     // Audit D: a credit memo reduces what the customer owes.
-    | { kind: "credit"; date: string; number: string; amount: string; id: string };
+    | { kind: "credit"; date: string; number: string; amount: string; id: string }
+    // A settlement-only share placed by an in-period collection: it
+    // reduces what the customer owes without any cash moving.
+    | { kind: "settlement"; date: string; receiptNo: string | null; number: string; amount: string; id: string };
 
   const lines: Line[] = [];
   for (const b of billings) {
@@ -1066,6 +1081,25 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
       id: cr.id,
     });
   }
+  // Settlement-only shares placed by in-period collections: one line
+  // per collection, dated at the collection's date (a deduction row
+  // carries no date of its own — the same rule the opening balance
+  // uses for shares placed before `from`).
+  for (const c of collections) {
+    const settled = fromScaled(
+      c.deductions.reduce((a, x) => a + toScaled(money(x.amount as never), 2), 0n),
+      2,
+    );
+    if (toScaled(settled, 2) <= 0n) continue;
+    lines.push({
+      kind: "settlement",
+      date: ymd(c.date)!,
+      receiptNo: c.receiptNo,
+      number: c.number,
+      amount: settled,
+      id: `${c.id}:settlement`,
+    });
+  }
   lines.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
 
   let running = opening;
@@ -1075,6 +1109,11 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
       running -= toScaled(line.cash, 2) + toScaled(line.withholding, 2);
       // Unapplied credit still reduces what the customer owes in net terms when shown as credit.
       running -= toScaled(line.unapplied, 2);
+    } else if (line.kind === "settlement") {
+      // A share settled without cash reduces what the customer owes by
+      // its full amount — no cash moved, so it never touches the
+      // collection line above.
+      running -= toScaled(line.amount, 2);
     } else {
       // Audit D: a credit memo reduces what the customer owes by its full amount.
       running -= toScaled(line.amount, 2);
