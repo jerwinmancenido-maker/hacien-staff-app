@@ -14,7 +14,7 @@ const env = vi.hoisted(() => {
 import { db } from "@/lib/db";
 import { loadHomeDashboard } from "@/lib/home/dashboard";
 import { loadHomeSales } from "@/lib/home/sales-data";
-import { manilaMonthKey, shiftMonthKey } from "@/lib/home/sales";
+import { billedOfConfirmedSalesLabel, manilaMonthKey, shiftMonthKey } from "@/lib/home/sales";
 import { getSettingsSnapshot } from "@/lib/settings";
 import { getGrossSalesYtd, getNonVatMeter } from "@/lib/services/non-vat";
 import { recordBilling, voidBilling } from "@/lib/services/billings";
@@ -355,6 +355,56 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
       expect(Number(mar!.amount)).toBeGreaterThanOrEqual(777_777);
       const ours = sales!.topCustomers.find((c) => c.customerId === customer.id);
       if (ours) expect(Number(ours.amount)).toBe(777_777);
+    } finally {
+      await setTaxYear(originalYear);
+    }
+  });
+
+  it("Billed (Year) percent uses the tax-year window on BOTH sides when the setting lags", async () => {
+    const snap = await getSettingsSnapshot();
+    const originalYear = snap.settings.taxYear.year;
+    const calYear = Number(manilaMonthKey(new Date()).slice(0, 4));
+    const taxYear = calYear - 1;
+    // Mid-October of the calendar year: the lagged tax year is fully past,
+    // so its totals can only move by the rows this test adds.
+    const fixedNow = new Date(Date.UTC(calYear, 9, 15));
+    expect(manilaMonthKey(fixedNow)).toBe(`${calYear}-10`);
+
+    try {
+      await setTaxYear(taxYear);
+      const base = await loadHomeSales(admin, { now: fixedNow });
+      expect(base).not.toBeNull();
+      const baseTaxSales = Number(base!.salesYtdTaxYear);
+      const baseBilled = Number(base!.billedThisYear);
+
+      const t = tag();
+      // Order + billing fully inside the lagged tax year (March).
+      const taxSide = await openSo(taxYear, "400000.00", `TaxWin Cust ${t}`);
+      await bill(taxSide.so.id, "100000.00", new Date(Date.UTC(taxYear, 2, 10)));
+      // A calendar-year order: Sales card YTD material, never part of the
+      // Billed (Year) compare while the setting lags.
+      await openSo(calYear, "900000.00", `CalWin Cust ${t}`);
+
+      const sales = await loadHomeSales(admin, { now: fixedNow });
+      expect(sales).not.toBeNull();
+      // Denominator moved by the tax-year order ONLY (exact delta) — the
+      // calendar-year order did not leak into the tax-year window.
+      expect(Number(sales!.salesYtdTaxYear)).toBe(baseTaxSales + 400_000);
+      // Numerator is the Non-VAT meter figure for the tax year.
+      expect(Number(sales!.billedThisYear)).toBe(baseBilled + 100_000);
+      expect(Number(sales!.billedThisYear)).toBe(await getGrossSalesYtd(taxYear, fixedNow));
+      // The Sales card still counts the calendar year (PR #396 behaviour).
+      expect(Number(sales!.thisYear)).toBeGreaterThanOrEqual(900_000);
+
+      // The composed card line describes ONE period: the tax year.
+      const dash = await loadHomeDashboard(admin, { now: fixedNow });
+      const expected = billedOfConfirmedSalesLabel(sales!.billedThisYear, sales!.salesYtdTaxYear);
+      expect(dash.kpis!.billedThisYear.amount).toBe(sales!.billedThisYear);
+      expect(dash.kpis!.billedThisYear.ofSalesLabel).toBe(expected);
+      // …and it is NOT the old mixed-window label (calendar denominator).
+      expect(dash.kpis!.billedThisYear.ofSalesLabel).not.toBe(
+        billedOfConfirmedSalesLabel(sales!.billedThisYear, sales!.thisYear),
+      );
     } finally {
       await setTaxYear(originalYear);
     }

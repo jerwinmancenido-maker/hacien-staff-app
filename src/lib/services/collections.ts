@@ -1029,8 +1029,15 @@ export async function applyCustomerCredit(input: ApplyCreditInput, actor: Collec
             "allocations",
           );
         }
+        // Remaining room excludes settlement-only shares already placed
+        // on the billing (billingsForAlloc's alreadySettled, the PR #398
+        // definition): credit is cash, and cash applied past
+        // amount - cash - withholding - settled would settle it twice.
         const rem =
-          toScaled(billing.amount, 2) - toScaled(billing.alreadyCash, 2) - toScaled(billing.alreadyWithholding, 2);
+          toScaled(billing.amount, 2) -
+          toScaled(billing.alreadyCash, 2) -
+          toScaled(billing.alreadyWithholding, 2) -
+          toScaled(billing.alreadySettled ?? "0", 2);
         // Applied amount is cash-only; credit consumed must equal applied amount.
         if (cash > rem) {
           throw new DocRuleError(
