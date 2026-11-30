@@ -5111,8 +5111,19 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   font-size: calc(12px * var(--ui-scale, 1));
 }
 @media (max-width: 640px) {
+  /* The pill box stays ~30px (a later phone floor pins it at 32px);
+     the tap area reaches 40px through this invisible overlay. */
   .reminder-btn {
-    min-height: 40px;
+    position: relative;
+  }
+  .reminder-btn::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 40px;
+    transform: translateY(-50%);
   }
 }
 
@@ -5137,9 +5148,27 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   animation: skel-show var(--motion-fast) var(--motion-ease) 0.3s forwards;
 }
 .skel-head {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: calc(8px * var(--ui-scale, 1));
-  margin-bottom: calc(16px * var(--ui-scale, 1));
+  /* Head-zone heights match the real pages (page header + toolbar +
+     filter rows), measured on main in the R2 fix round, so the first
+     skeleton row lands where the first real row lands. */
+  height: 199px;
+}
+.skel-tools {
+  margin-top: auto;
+  width: 100%;
+  height: 44px;
+}
+.skel-thead {
+  height: 38px;
+  background: var(--surface-2, var(--border));
+  opacity: 0.55;
+  border-bottom: 1px solid var(--divider);
+}
+.skel[data-page="customers"] .skel-head {
+  height: 185px;
 }
 .skel-bar {
   background: var(--border);
@@ -5153,18 +5182,20 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
 .skel-sub {
   width: 260px;
 }
-.skel-card {
+.skel .skel-card {
   padding: 0;
+}
+.skel-card {
   overflow: hidden;
 }
 .skel-row {
   display: flex;
   align-items: center;
   gap: calc(16px * var(--ui-scale, 1));
-  /* Real list rows, measured on the branch: 72px desktop, 56px phone.
-     Raw px on purpose — the measured heights already include the
-     phone ui-scale. */
-  height: 72px;
+  /* Real list rows, re-measured on main (R2): 56-59px desktop,
+     56px phone. Raw px on purpose — the measured heights already
+     include the phone ui-scale. */
+  height: 57px;
   padding: 0 calc(14px * var(--ui-scale, 1));
   border-bottom: 1px solid var(--divider);
 }
@@ -5176,15 +5207,35 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   gap: calc(12px * var(--ui-scale, 1));
 }
 .skel-block {
-  /* Real customer cards, measured: 66px desktop, ~140px phone. */
-  height: 66px;
+  /* Real customer cards, re-measured on main (R2): ~64px desktop,
+     ~142px phone. */
+  height: 64px;
 }
 @media (max-width: 640px) {
+  .skel-head {
+    height: 203px;
+  }
+  .skel[data-page="purchase-orders"] .skel-head {
+    height: 241px;
+  }
+  .skel[data-page="customers"] .skel-head {
+    height: 249px;
+  }
+  .skel-tools {
+    height: 108px;
+  }
+  .skel-thead {
+    height: 48px;
+  }
   .skel-row {
     height: 56px;
   }
+  /* Quotes rows stack tall on phone (real rows ~104px). */
+  .skel[data-page="quotes"] .skel-row {
+    height: 104px;
+  }
   .skel-block {
-    height: 140px;
+    height: 142px;
   }
 }
 @media screen and (prefers-reduced-motion: no-preference) {

@@ -38,7 +38,7 @@ export function CountUpPeso({ amount }: { amount: number }) {
     const start = performance.now();
     const duration = 600;
     const tick = (t: number) => {
-      const p = Math.min(1, (t - start) / duration);
+      const p = Math.min(1, Math.max(0, (t - start) / duration));
       const eased = 1 - Math.pow(1 - p, 3);
       // No rounding: the frames count centavos too, and the last frame
       // (p = 1) is exactly formatPeso(amount).
