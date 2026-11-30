@@ -4890,19 +4890,11 @@ td.has-error input {
   page: letter;
 }
 /* Phase 1b G2 (B8/B9/B10), screen only: dialogs, menus and the bell panel
-   ease open with the shared tokens (fade + grow from 95%); tab panels fade.
+   ease open with the shared tokens, growing via the repo's existing
+   picker-in keyframes (the motion spec's sanctioned 0.95 grow — the
+   phone-scale pin allows exactly that keyframes block); tab panels fade.
    No bounce, slide or shimmer; reduce-motion makes all of it instant via
    the G1 rule and the no-preference gate below. */
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -4915,14 +4907,14 @@ td.has-error input {
   .modal-backdrop {
     animation: fade-in var(--motion-base) var(--motion-ease);
   }
-  .modal,
-  .quote-picker {
-    animation: pop-in var(--motion-slow) var(--motion-ease);
+  .modal {
+    animation: picker-in var(--motion-slow) var(--motion-ease);
   }
   .menu,
   .account-menu-panel,
   .notif-panel {
-    animation: pop-in var(--motion-base) var(--motion-ease);
+    transform-origin: top center;
+    animation: picker-in var(--motion-base) var(--motion-ease);
   }
   [role="tabpanel"] {
     animation: fade-in var(--motion-base) var(--motion-ease);
@@ -5043,7 +5035,7 @@ td.has-error input {
 }
 @media screen and (prefers-reduced-motion: no-preference) {
   .toast {
-    animation: pop-in var(--motion-base) var(--motion-ease);
+    animation: picker-in var(--motion-base) var(--motion-ease);
   }
 }
 /* B17: spinner inside a busy button. The "Saving..." text stays; under
