@@ -133,9 +133,16 @@ describe("home sales change vs last month (Up/Down/Same chip)", () => {
     expect(salesChangeVsLastMonth(100_000, 100_000)).toEqual({ label: "Same", tone: "flat" });
   });
 
-  it("hides the % chip when the prior period was under ₱10,000", () => {
-    expect(salesChangeVsLastMonth(50_000, 9_999)).toEqual({ label: "—", tone: "none" });
-    expect(salesChangeVsLastMonth(20_000, 1)).toEqual({ label: "—", tone: "none" });
+  it("shows BOTH the peso change and the capped % when the prior period was under ₱10,000 (B25)", () => {
+    // ₱9,999 → ₱50,000: +₱40,001 and Up 400% (400.04 floored).
+    expect(salesChangeVsLastMonth(50_000, 9_999)).toEqual({ label: "+₱40,001 · Up 400%", tone: "up" });
+    // ₱1 → ₱20,000: the % is astronomical, so it caps at 999%+; peso stays in full.
+    expect(salesChangeVsLastMonth(20_000, 1)).toEqual({ label: "+₱19,999 · Up 999%+", tone: "up" });
+    // Down under the cap, and equal under the threshold.
+    expect(salesChangeVsLastMonth(5_000, 9_999)).toEqual({ label: "-₱4,999 · Down 49%", tone: "down" });
+    expect(salesChangeVsLastMonth(5_000, 5_000)).toEqual({ label: "Same", tone: "flat" });
+    // ₱10,000 exactly is NOT under the threshold: the plain % chip is unchanged.
+    expect(salesChangeVsLastMonth(15_000, 10_000)).toEqual({ label: "Up 50%", tone: "up" });
   });
 
   it("hides the % chip when the absolute change is over 999%", () => {
@@ -548,10 +555,14 @@ describe("home concept A layout wiring", () => {
     expect(css).toMatch(/\.home-kps\s*\{[^}]*align-items:\s*stretch/s);
     expect(css).toMatch(/\.home-kps\s*>\s*\.card[^}]*margin-top:\s*0/s);
     expect(css).toMatch(/\.home-kv(?:\.num)?\s*\{[^}]*text-align:\s*left/s);
-    expect(sections).toMatch(/formatPeso\(kpis\.billedThisMonth\.amount\)/);
-    expect(sections).toMatch(/formatPeso\(kpis\.owedByCustomers\.amount\)/);
-    expect(sections).toMatch(/formatPeso\(paid\.total\)/);
-    expect(sections).toMatch(/formatPeso\(kpis\.billedThisYear\.amount\)/);
+    // B12: KPI peso values render through CountUpPeso, which formats with
+    // formatPeso internally (the count-up wrapper replaced the direct calls).
+    expect(sections).toMatch(/CountUpPeso amount=\{Number\(kpis\.billedThisMonth\.amount\)\}/);
+    expect(sections).toMatch(/CountUpPeso amount=\{Number\(kpis\.owedByCustomers\.amount\)\}/);
+    expect(sections).toMatch(/CountUpPeso amount=\{Number\(paid\.total\)\}/);
+    expect(sections).toMatch(/CountUpPeso amount=\{Number\(kpis\.billedThisYear\.amount\)\}/);
+    const countUpSrc = readFileSync(path.join(root, "src/components/home/CountUpPeso.tsx"), "utf8");
+    expect(countUpSrc).toMatch(/formatPeso\(amount\)/);
     const chartSrc = readFileSync(path.join(root, "src/components/home/SalesChart.tsx"), "utf8");
     expect(chartSrc).toMatch(/formatPeso\(current\.month\.amount\)/);
     expect(chartSrc).toMatch(/formatPeso\(current\.month\.billedAmount/);
