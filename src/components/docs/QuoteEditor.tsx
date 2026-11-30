@@ -1545,9 +1545,14 @@ export function QuoteEditor({
                 Preview print
               </Link>
             ) : (
-              <button type="button" className="btn btn-secondary" disabled>
-                Preview print
-              </button>
+              <>
+                <button type="button" className="btn btn-secondary" disabled title="Save the quote first">
+                  Preview print
+                </button>
+                <span className="small muted" style={{ alignSelf: "center" }}>
+                  Save first to preview the print
+                </span>
+              </>
             )}
             {saveBlocker ? (
               <span className="small muted" style={{ alignSelf: "center" }}>

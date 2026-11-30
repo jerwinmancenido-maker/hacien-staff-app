@@ -81,6 +81,7 @@ export function VoidDialog({
             Reason<span className="req"> *</span>
           </label>
           <textarea id="void-reason" ref={ref} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div className="hint">At least 3 characters — the reason stays on the record.</div>
           {error && (
             <div className="error" role="alert">
               {error}
@@ -96,7 +97,7 @@ export function VoidDialog({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-danger" disabled={pending || reason.trim().length < 3}>
+          <button type="submit" className="btn btn-danger" disabled={pending || reason.trim().length < 3} title={reason.trim().length < 3 ? "Add a reason first (3+ characters)" : undefined}>
             {pending ? "Voiding…" : `Void ${docLabel}`}
           </button>
         </div>
@@ -142,6 +143,7 @@ export function DeleteDialog({
             Reason<span className="req"> *</span>
           </label>
           <textarea id="delete-reason" ref={ref} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div className="hint">At least 3 characters — the reason stays on the record.</div>
           {error && (
             <div className="error" role="alert">
               {error}
@@ -152,7 +154,7 @@ export function DeleteDialog({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-danger" disabled={pending || reason.trim().length < 3}>
+          <button type="submit" className="btn btn-danger" disabled={pending || reason.trim().length < 3} title={reason.trim().length < 3 ? "Add a reason first (3+ characters)" : undefined}>
             {pending ? "Deleting…" : "Delete"}
           </button>
         </div>

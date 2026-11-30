@@ -1070,6 +1070,16 @@ a.tracker-card:hover {
    column-priority idea as the D12 phone classes at a wider breakpoint —
    SO Aging's six columns push "Left to bill" +49px past the edge at
    768px, and the billing list's customer names crowd its money columns. */
+/* Laptop demotion (<=1400px, Look & Feel 1a): the PO list's eight columns
+   total ~1042px against ~962px of table room at a 1280px window with the
+   sidebar open, so the last (Progress) column was pushed past the right
+   edge. Expected is the lowest-stakes column (already demoted on tablet
+   and phone); it stays on wide screens and on the PO page itself. */
+@media (max-width: 1400px) {
+  table.list .col-laptop-hide {
+    display: none;
+  }
+}
 @media (max-width: 860px) {
   table.list .col-tab-hide {
     display: none;
@@ -2230,7 +2240,14 @@ tr.inactive .cell-primary .sub {
 }
 .alert.warn {
   background: var(--amber-bg);
-  color: var(--amber);
+  /* R-10: darker amber text for contrast on the light banner (6.84:1 on
+     #FFFBEB, agreed in R3). Dark mode keeps its lighter --amber below. */
+  color: #92400e;
+}
+@media (prefers-color-scheme: dark) {
+  .alert.warn {
+    color: var(--amber);
+  }
 }
 .alert.ok {
   background: var(--green-bg);
@@ -4722,15 +4739,15 @@ table.list.collections-table td {
   display: flex;
   flex-direction: column;
   gap: calc(3px * var(--ui-scale, 1));
-  min-width: calc(132px * var(--ui-scale, 1));
+  min-width: calc(112px * var(--ui-scale, 1));
 }
 .prog-row {
   display: flex;
   align-items: center;
-  gap: calc(6px * var(--ui-scale, 1));
+  gap: calc(4px * var(--ui-scale, 1));
 }
 .prog-label {
-  flex: 0 0 calc(54px * var(--ui-scale, 1));
+  flex: 0 0 calc(46px * var(--ui-scale, 1));
   font-size: calc(11px * var(--ui-scale, 1));
   color: var(--text-2);
   white-space: nowrap;
@@ -4753,7 +4770,7 @@ table.list.collections-table td {
 }
 .prog-pct {
   flex: 0 0 auto;
-  min-width: calc(36px * var(--ui-scale, 1));
+  min-width: calc(30px * var(--ui-scale, 1));
   text-align: right;
   font-size: calc(11.5px * var(--ui-scale, 1));
   font-weight: 600;

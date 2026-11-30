@@ -64,7 +64,7 @@ export default async function NewPaymentPage({
               />
               <p style={{ marginTop: 12 }}>
                 <Link className="btn" href="/purchase-orders">
-                  Go to supplier POs
+                  Go to Purchase Orders
                 </Link>
               </p>
             </div>

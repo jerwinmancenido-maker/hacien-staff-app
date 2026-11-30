@@ -112,7 +112,7 @@ export default async function MessagesPage() {
       )}
       <p className="faint small">
         Nothing is sent until the messaging provider keys are set. Until then, attempts are logged as
-        “not sent: not set up”. Go-live is blocked until the UniSMS DPA, DB location, and {settings.identity.appShortName}
+        “not sent: not set up”. Go-live is blocked until the UniSMS DPA, DB location, and {settings.identity.appShortName}{" "}
         sender ID are in place.
       </p>
     </>
