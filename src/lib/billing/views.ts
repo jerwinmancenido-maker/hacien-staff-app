@@ -45,6 +45,34 @@ function appliedOf(allocs: { cashApplied: unknown; withholdingApplied?: unknown 
   return { cashApplied: fromScaled(cash, 2), withholdingApplied: fromScaled(wh, 2) };
 }
 
+/**
+ * The include every balance below needs for settlement-only deduction
+ * shares: rows placed on the billing (OTHER, not cash-affecting) from
+ * POSTED collections — the recomputeBillingStatus definition. They
+ * settle the billing without cash, so they reduce balances; collected
+ * figures never read them.
+ */
+const SETTLED_DEDUCTIONS_INCLUDE = {
+  where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+  select: { amount: true },
+} as const;
+
+/** Applied totals for billingBalance: allocations + return-credit
+ * applications, plus the settlement-only shares placed on the billing. */
+function balanceApplied(b: {
+  allocations: { cashApplied: unknown; withholdingApplied?: unknown }[];
+  creditApplications: { cashApplied: unknown; withholdingApplied?: unknown }[];
+  collectionDeductions: { amount: unknown }[];
+}) {
+  return {
+    ...appliedOf([...b.allocations, ...b.creditApplications]),
+    settledApplied: fromScaled(
+      b.collectionDeductions.reduce((a, x) => a + toScaled(money(x.amount as never), 2), 0n),
+      2,
+    ),
+  };
+}
+
 type BillingListFilters = {
   customerId?: string;
   salesOrderId?: string;
@@ -118,6 +146,7 @@ async function billingsList(filters: BillingListFilters, window: { skip: number;
       // Audit D: return-credit applications reduce the balance too.
       // Audit D: only POSTED returns count — a voided return un-applies its credit.
       creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+      collectionDeductions: SETTLED_DEDUCTIONS_INCLUDE,
     },
     orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
     // Page after overdue filter (below). Other statuses page in the DB query.
@@ -126,8 +155,7 @@ async function billingsList(filters: BillingListFilters, window: { skip: number;
   const mapped = rows.map((b) => {
     const isGov = b.customer.withholdingType === "GOVERNMENT";
     const effectiveExpectedDate = b.expectedDate ?? (b.salesOrder?.iarDate ? expectedPaymentDateFromIar(b.salesOrder.iarDate) : null);
-    const applied = appliedOf([...b.allocations, ...b.creditApplications]);
-    const balance = billingBalance(money(b.amount), applied);
+    const balance = billingBalance(money(b.amount), balanceApplied(b));
     const od = overdueInfo(b.dueDate, balance, grace, today, isGov);
     return {
       id: b.id,
@@ -209,6 +237,7 @@ export async function getBillingView(id: string) {
         where: { customerCredit: { customerReturn: { status: "POSTED" } } },
         include: { customerCredit: { include: { customerReturn: { select: { number: true, returnDate: true } } } } },
       },
+      collectionDeductions: SETTLED_DEDUCTIONS_INCLUDE,
       attachments: { where: { archivedAt: null }, orderBy: { createdAt: "desc" } },
       withholdings: {
         orderBy: { createdAt: "desc" },
@@ -221,7 +250,7 @@ export async function getBillingView(id: string) {
   if (!b) return null;
   const isGov = b.customer.withholdingType === "GOVERNMENT";
   const effectiveExpectedDate = b.expectedDate ?? (b.salesOrder?.iarDate ? expectedPaymentDateFromIar(b.salesOrder.iarDate) : null);
-  const applied = appliedOf([...b.allocations, ...b.creditApplications]);
+  const applied = balanceApplied(b);
   const balance = billingBalance(money(b.amount), applied);
   const od = overdueInfo(b.dueDate, balance, grace, undefined, isGov);
   // Markers pair 3 (Billing vs SO): where this billing sits against the
@@ -615,6 +644,7 @@ export async function arAgingSummary(): Promise<{
       // had (Audit D), so a billing settled by a credit memo still
       // counted as fully owed here, on Home, and on the billing hub.
       creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+      collectionDeductions: SETTLED_DEDUCTIONS_INCLUDE,
     },
   });
   const byCustomer = new Map<string, { name: string; rows: { dueDate: Date; balance: string; isGovernment?: boolean }[]; overdue: bigint }>();
@@ -624,7 +654,7 @@ export async function arAgingSummary(): Promise<{
   let openCount = 0;
   for (const b of billings) {
     const isGov = b.customer.withholdingType === "GOVERNMENT";
-    const balance = billingBalance(money(b.amount), appliedOf([...b.allocations, ...b.creditApplications]));
+    const balance = billingBalance(money(b.amount), balanceApplied(b));
     const bal = toScaled(balance, 2);
     if (bal <= 0n) continue;
     openCount += 1;
@@ -845,12 +875,13 @@ export async function customerArSnapshot(customerId: string) {
         // Audit D: return-credit applications reduce the balance too.
         // Audit D: only POSTED returns count.
         creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+        collectionDeductions: SETTLED_DEDUCTIONS_INCLUDE,
       },
     }),
   ]);
   const isGov = customer?.withholdingType === "GOVERNMENT";
   const rows = billings.map((b) => {
-    const balance = billingBalance(money(b.amount), appliedOf([...b.allocations, ...b.creditApplications]));
+    const balance = billingBalance(money(b.amount), balanceApplied(b));
     return { dueDate: b.dueDate, balance, isGovernment: isGov, overdue: isOverdue(b.dueDate, balance, today, grace, isGov) };
   });
   const aging = sumAging(rows, today);
@@ -906,7 +937,19 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
         ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
         : {}),
     },
-    include: { allocations: true },
+    include: {
+      allocations: true,
+      // Settlement-only shares this collection placed on billings
+      // (OTHER, not cash-affecting, billingId set — the PR #398
+      // placement definition). They settle billings without cash, so
+      // the walk below carries them on their own line; the unplaced
+      // remainder row (billingId null) settles nothing and never
+      // appears here.
+      deductions: {
+        where: { kind: "OTHER", cashAffecting: false, billingId: { not: null } },
+        select: { amount: true },
+      },
+    },
     orderBy: [{ date: "asc" }, { createdAt: "asc" }],
   });
   // Audit D: credit memos in range (POSTED returns only).
@@ -936,10 +979,17 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
         creditApplications: {
           where: { appliedOn: { lt: from }, customerCredit: { customerReturn: { status: "POSTED" } } },
         },
+        // Settlement-only shares placed before `from`: a deduction row
+        // carries no applied-on date of its own, so its collection's
+        // date is the placement date.
+        collectionDeductions: {
+          where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED", date: { lt: from } } },
+          select: { amount: true },
+        },
       },
     });
     for (const b of priorBillings) {
-      opening += toScaled(billingBalance(money(b.amount), appliedOf([...b.allocations, ...b.creditApplications])), 2);
+      opening += toScaled(billingBalance(money(b.amount), balanceApplied(b)), 2);
     }
     // Unapplied credit as of `from`: prior collections minus applications before `from`.
     const priorCols = await db.collection.findMany({
@@ -982,7 +1032,10 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
         isDeposit: boolean;
       }
     // Audit D: a credit memo reduces what the customer owes.
-    | { kind: "credit"; date: string; number: string; amount: string; id: string };
+    | { kind: "credit"; date: string; number: string; amount: string; id: string }
+    // A settlement-only share placed by an in-period collection: it
+    // reduces what the customer owes without any cash moving.
+    | { kind: "settlement"; date: string; receiptNo: string | null; number: string; amount: string; id: string };
 
   const lines: Line[] = [];
   for (const b of billings) {
@@ -1028,6 +1081,25 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
       id: cr.id,
     });
   }
+  // Settlement-only shares placed by in-period collections: one line
+  // per collection, dated at the collection's date (a deduction row
+  // carries no date of its own — the same rule the opening balance
+  // uses for shares placed before `from`).
+  for (const c of collections) {
+    const settled = fromScaled(
+      c.deductions.reduce((a, x) => a + toScaled(money(x.amount as never), 2), 0n),
+      2,
+    );
+    if (toScaled(settled, 2) <= 0n) continue;
+    lines.push({
+      kind: "settlement",
+      date: ymd(c.date)!,
+      receiptNo: c.receiptNo,
+      number: c.number,
+      amount: settled,
+      id: `${c.id}:settlement`,
+    });
+  }
   lines.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
 
   let running = opening;
@@ -1037,6 +1109,11 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
       running -= toScaled(line.cash, 2) + toScaled(line.withholding, 2);
       // Unapplied credit still reduces what the customer owes in net terms when shown as credit.
       running -= toScaled(line.unapplied, 2);
+    } else if (line.kind === "settlement") {
+      // A share settled without cash reduces what the customer owes by
+      // its full amount — no cash moved, so it never touches the
+      // collection line above.
+      running -= toScaled(line.amount, 2);
     } else {
       // Audit D: a credit memo reduces what the customer owes by its full amount.
       running -= toScaled(line.amount, 2);

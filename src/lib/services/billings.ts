@@ -561,11 +561,20 @@ export async function soBillingSummary(salesOrderId: string) {
       // Audit D: return-credit applications count as cash collected.
       // Only POSTED returns count — a voided return un-applies its credit.
       creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+      // Settlement-only deduction shares placed on the billing (OTHER,
+      // not cash-affecting, POSTED collections — the recomputeBillingStatus
+      // definition). They settle without cash: they reduce the balance
+      // below, never the collected figures.
+      collectionDeductions: {
+        where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+        select: { amount: true },
+      },
     },
   });
   const billed = billings.reduce((a, b) => a + toScaled(money(b.amount), 2), 0n);
   let cash = 0n;
   let wh = 0n;
+  let settled = 0n;
   for (const b of billings) {
     for (const al of b.allocations) {
       cash += toScaled(money(al.cashApplied), 2);
@@ -573,6 +582,9 @@ export async function soBillingSummary(salesOrderId: string) {
     }
     for (const ca of b.creditApplications) {
       cash += toScaled(money(String(ca.cashApplied)), 2);
+    }
+    for (const d of b.collectionDeductions) {
+      settled += toScaled(money(d.amount), 2);
     }
   }
   const contract = toScaled(money(so.contractPrice), 2);
@@ -583,6 +595,8 @@ export async function soBillingSummary(salesOrderId: string) {
     collected: fromScaled(cash + wh, 2),
     cashCollected: fromScaled(cash, 2),
     withholdingCollected: fromScaled(wh, 2),
-    balance: fromScaled(billed - cash - wh, 2),
+    /** Settlement-only amounts placed on the SO's billings — settled without cash. */
+    settledApplied: fromScaled(settled, 2),
+    balance: fromScaled(billed - cash - wh - settled, 2),
   };
 }
