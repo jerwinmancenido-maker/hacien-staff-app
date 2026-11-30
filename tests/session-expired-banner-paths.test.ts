@@ -95,3 +95,30 @@ describe("session-expired wiring — the useTransition consumers raise the banne
     expect(dialogs).toContain('from "../useFormAction"');
   });
 });
+
+describe("session-expired wiring — the contacts consumers raise the banner too", () => {
+  const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+  const contactCards = read("src/components/ContactCards.tsx");
+  const addContactDialog = read("src/components/docs/AddContactDialog.tsx");
+
+  // Errands R2 verdict, item 5: the #391 census missed the contacts cards.
+  // handleMakeMain / handleSetActive awaited the action and threw the
+  // returned FormState away, so an expired session was a silent no-op —
+  // the menu item simply did nothing. They now hold the state and hand it
+  // to signalSessionExpired like every other useTransition consumer.
+  it("ContactCards signals from both row actions", () => {
+    expect(contactCards).toContain('from "@/components/useFormAction"');
+    expect(contactCards).toContain("const res = await makeMainAction(id);");
+    expect(contactCards).toContain("const res = await setContactActiveAction(id, active);");
+    expect(contactCards.match(/signalSessionExpired\(res\)/g)).toHaveLength(2);
+  });
+
+  // The add-contact drawer held its result in local state and showed the
+  // message inline, but never raised the banner — same defect class, so it
+  // signals from its submit transition too.
+  it("AddContactDialog signals from its submit", () => {
+    expect(addContactDialog).toContain('from "@/components/useFormAction"');
+    expect(addContactDialog).toContain("const res = await createInlineContactAction(owner, {}, fd);");
+    expect(addContactDialog.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
+  });
+});

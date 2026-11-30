@@ -318,12 +318,34 @@ export function CollectionForm({
     const row = { ...next[billingIndex]! };
     const whTotal = codes.reduce((a, c) => a + (Number(c.amount) || 0), 0);
     const withholding = whTotal > 0 ? whTotal.toFixed(2) : "";
+    // The settlement-only share this billing reserves under the new lines,
+    // spread exactly as the auto-fill spreads it (oldest first; each
+    // billing's room is its balance less its 2307 total — staff-entered
+    // lines where edited, the prefilled split otherwise). The re-derived
+    // cash must leave that share its room, or a certificate edit could
+    // squeeze a placed share out of a settlement.
+    let settleLeft = settlementOnlyOf(dedRows);
+    let settledShare = 0;
+    for (let j = 0; j <= billingIndex; j++) {
+      const b = openBillings[j]!;
+      const wh =
+        j === billingIndex
+          ? whTotal
+          : codesTouched.has(j)
+            ? Number(allocs[j]?.withholding) || 0
+            : codesForBilling(b).reduce((a, c) => a + (Number(c.amount) || 0), 0);
+      const share = Math.min(settleLeft, Math.max(0, Number(b.balance) - wh));
+      if (j === billingIndex) settledShare = share;
+      settleLeft -= share;
+    }
     // A corrected certificate must not strand the row over its balance:
-    // when the cash take was auto-filled (not hand-typed), hold the row's
-    // applied total constant and let the cash move against the new 2307
-    // total. Hand-typed cash never moves here — that asymmetry is
-    // deliberate (finding 1409); the over-applied flag below catches a
-    // hand-typed row left over its balance, before submit.
+    // when the cash take was auto-filled (not hand-typed), re-derive it
+    // for the new 2307 total with the auto-fill's own arithmetic — the
+    // cash is kept whenever it fits and trimmed only by the excess, so
+    // the certificate never eats cash already received. Hand-typed cash
+    // never moves here — that asymmetry is deliberate (finding 1409);
+    // the over-applied flag below catches a hand-typed row left over
+    // its balance, before submit.
     const cash = touched.has(billingIndex)
       ? row.cash
       : rederivedCashAfterCodesEdit({
@@ -335,6 +357,7 @@ export function CollectionForm({
           otherCash: allocs
             .reduce((a, x, j) => (j === billingIndex ? a : a + (Number(x.cash) || 0)), 0)
             .toFixed(2),
+          settledShare: settledShare > 0 ? settledShare.toFixed(2) : "0.00",
         });
     next[billingIndex] = {
       ...row,
