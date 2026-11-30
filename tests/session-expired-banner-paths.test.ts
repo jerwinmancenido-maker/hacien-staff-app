@@ -83,3 +83,92 @@ describe("session-expired wiring — the useTransition consumers raise the banne
     expect(dialogs).toContain('from "../useFormAction"');
   });
 });
+
+describe("session-expired wiring — full-app census (R3 Fix I): every remaining consumer signals", () => {
+  const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+  const sliceFn = (file: string, startMarker: string) => {
+    const start = file.indexOf(startMarker);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const next = file.indexOf("export function", start + 1);
+    return next === -1 ? file.slice(start) : file.slice(start, next);
+  };
+
+  it("Dialogs.tsx: DeleteDialog, ConvertDialog and AddAddressDialog signal on submit", () => {
+    const dialogs = read("src/components/docs/Dialogs.tsx");
+    const del = sliceFn(dialogs, "export function DeleteDialog");
+    expect(del).toContain("const res = await onDelete(reason);");
+    expect(del).toContain("signalSessionExpired(res);");
+    const conv = sliceFn(dialogs, "export function ConvertDialog");
+    expect(conv).toContain("const res = await onConvert({");
+    expect(conv).toContain("signalSessionExpired(res);");
+    const addAddr = sliceFn(dialogs, "export function AddAddressDialog");
+    expect(addAddr).toContain("const res = await action(fields);");
+    expect(addAddr).toContain("signalSessionExpired(res);");
+    // VoidDialog (1) + the three above = 4 signal calls in the file.
+    expect(dialogs.match(/signalSessionExpired\(res\)/g)).toHaveLength(4);
+  });
+
+  it("DocButtons CloseDialog signals on confirm", () => {
+    const docButtons = read("src/components/purchasing/DocButtons.tsx");
+    const close = sliceFn(docButtons, "export function CloseDialog");
+    expect(close).toContain("const res = await onConfirm(reason);");
+    expect(close).toContain("signalSessionExpired(res);");
+    expect(docButtons).toContain('from "@/components/useFormAction"');
+  });
+
+  it("AddressCards and BusinessDocuments signal from their shared run() helpers", () => {
+    for (const rel of ["src/components/AddressCards.tsx", "src/components/BusinessDocuments.tsx"]) {
+      const file = read(rel);
+      expect(file).toContain('from "./useFormAction"');
+      expect(file).toContain("const res = await fn();");
+      expect(file.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
+    }
+  });
+
+  it("AddCustomerDialog and AddSupplierDialog signal on submit", () => {
+    const customer = read("src/components/docs/AddCustomerDialog.tsx");
+    expect(customer).toContain('from "@/components/useFormAction"');
+    expect(customer).toContain("const res = await createCustomerForQuoteAction({}, fd);");
+    expect(customer.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
+    const supplier = read("src/components/purchasing/AddSupplierDialog.tsx");
+    expect(supplier).toContain('from "@/components/useFormAction"');
+    expect(supplier).toContain("const res = await createInlineSupplierAction({}, fd);");
+    expect(supplier.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
+  });
+
+  it("AttachmentArchiveButton signals on remove", () => {
+    const btn = read("src/components/AttachmentArchiveButton.tsx");
+    expect(btn).toContain('from "@/components/useFormAction"');
+    expect(btn).toContain("const res = await action();");
+    expect(btn.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
+  });
+
+  it("store-order consumers signal: ConvertStoreOrderDialog once, StoreOrderMirrorActions twice", () => {
+    const convert = read("src/components/store-orders/ConvertStoreOrderDialog.tsx");
+    expect(convert).toContain('from "@/components/useFormAction"');
+    expect(convert).toContain("const res = await convertStoreOrderAction(prep.orderId, input);");
+    expect(convert.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
+    const mirror = read("src/components/store-orders/StoreOrderMirrorActions.tsx");
+    expect(mirror).toContain('from "@/components/useFormAction"');
+    expect(mirror).toContain("const res = await markStoreOrderProvisioningAction(orderId);");
+    expect(mirror).toContain("const res = await refundStoreOrderAction(orderId, { kind, reason: reason.trim() });");
+    expect(mirror.match(/signalSessionExpired\(res\)/g)).toHaveLength(2);
+  });
+
+  it("settings consumers using bare useActionState signal through the hook half", () => {
+    const apiKeys = read("src/app/(app)/settings/ApiKeysTab.tsx");
+    expect(apiKeys).toContain('from "@/components/useFormAction"');
+    expect(apiKeys).toContain("useSessionExpiredSignal(state);");
+    expect(apiKeys).toContain("const res = await revokeApiKeyAction(id);");
+    expect(apiKeys.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
+    const access = read("src/app/(app)/settings/AccessReviewCard.tsx");
+    expect(access).toContain('from "@/components/useFormAction"');
+    expect(access).toContain("useSessionExpiredSignal(state);");
+  });
+
+  it("both two-factor forms signal through the hook half", () => {
+    const twoFactor = read("src/app/(app)/account/two-step/TwoFactorForms.tsx");
+    expect(twoFactor).toContain('from "@/components/useFormAction"');
+    expect(twoFactor.match(/useSessionExpiredSignal\(state\);/g)).toHaveLength(2);
+  });
+});

@@ -4,6 +4,7 @@
 // the page. On save, the parent picks the new customer and keeps quote data.
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { signalSessionExpired } from "@/components/useFormAction";
 import { WithholdingPickField } from "@/components/WithholdingPickField";
 import type { WithholdingSnapshot } from "@/lib/quotes/calc";
 import { customerWithholdingHint } from "@/lib/quotes/customer-withholding-hint";
@@ -114,6 +115,7 @@ export function AddCustomerDialog({ open, onClose, onSaved, rates, terms }: Prop
     if (confirmed) fd.set("confirmDuplicateName", "1");
     startTransition(async () => {
       const res = await createCustomerForQuoteAction({}, fd);
+      signalSessionExpired(res);
       setState(res);
       if (res.ok && res.customer) {
         onSaved(res.customer);

@@ -5,6 +5,7 @@
 // reason is collected. On success the page refreshes and the row is gone.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { signalSessionExpired } from "@/components/useFormAction";
 import type { FormState } from "@/lib/validation/forms";
 
 export function AttachmentArchiveButton({
@@ -28,6 +29,7 @@ export function AttachmentArchiveButton({
           setPending(true);
           setError(null);
           const res = await action();
+          signalSessionExpired(res);
           setPending(false);
           if (res.ok) router.refresh();
           else setError(res.message ?? "Could not remove that file.");

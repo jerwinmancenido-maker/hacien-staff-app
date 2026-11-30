@@ -12,6 +12,7 @@ import {
   type CreatedInlineSupplier,
 } from "@/app/(app)/suppliers/actions";
 import { SUPPLIER_TAX_TYPES, TAX_TYPE_LABELS } from "@/lib/validation/companies";
+import { signalSessionExpired } from "@/components/useFormAction";
 
 type Props = {
   open: boolean;
@@ -66,6 +67,7 @@ export function AddSupplierDialog({ open, onClose, termsOptions, onSaved }: Prop
     if (confirmed) fd.set("confirmDuplicateName", "1");
     startTransition(async () => {
       const res = await createInlineSupplierAction({}, fd);
+      signalSessionExpired(res);
       setState(res);
       if (res.ok && res.supplier) {
         onSaved(res.supplier);

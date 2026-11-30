@@ -7,6 +7,7 @@ import type { FormState } from "@/lib/validation/forms";
 import type { StoreOrderConversionPrep } from "@/lib/store-orders/views";
 import type { ConvertStoreOrderInput } from "@/lib/store-orders/convert";
 import { convertStoreOrderAction } from "@/app/(app)/store-orders/actions";
+import { signalSessionExpired } from "@/components/useFormAction";
 import { SearchPicker } from "@/components/SearchPicker";
 
 type CustomerOption = { id: string; name: string };
@@ -92,6 +93,7 @@ function ConvertStoreOrderDialog({
     };
     setPending(true);
     const res = await convertStoreOrderAction(prep.orderId, input);
+    signalSessionExpired(res);
     setPending(false);
     if (!res.ok) setState(res);
   }
