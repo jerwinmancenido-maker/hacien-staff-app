@@ -36,7 +36,7 @@ export function ContactCards({
     startTransition(async () => {
       const res = await makeMainAction(id);
       signalSessionExpired(res);
-      router.refresh();
+      if (!res.sessionExpired) router.refresh();
     });
   }
 
@@ -44,7 +44,7 @@ export function ContactCards({
     startTransition(async () => {
       const res = await setContactActiveAction(id, active);
       signalSessionExpired(res);
-      router.refresh();
+      if (!res.sessionExpired) router.refresh();
     });
   }
 

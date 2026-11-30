@@ -67,7 +67,7 @@ export function BusinessDocuments({
       const res = await fn();
       signalSessionExpired(res);
       setError(res.ok ? null : (res.message ?? "Something went wrong."));
-      router.refresh();
+      if (!res.sessionExpired) router.refresh();
     });
 
   return (
