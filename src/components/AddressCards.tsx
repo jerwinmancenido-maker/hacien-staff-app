@@ -42,7 +42,7 @@ export function AddressCards({ addresses, ownerKind, ownerId, canEdit }: Address
       const res = await fn();
       signalSessionExpired(res);
       setError(res.ok ? null : (res.message ?? "Something went wrong."));
-      router.refresh();
+      if (!res.sessionExpired) router.refresh();
     });
 
   const card = (a: Address) => {

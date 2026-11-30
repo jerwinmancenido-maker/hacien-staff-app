@@ -210,3 +210,51 @@ describe("session-expired wiring — the contacts consumers raise the banner too
     expect(addContactDialog.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
   });
 });
+
+describe("session-expired wiring — a refresh must not tear down the banner (R3 follow-up)", () => {
+  const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+  const refreshLines = (file: string) => file.split("\n").filter((l) => l.includes("router.refresh()"));
+
+  // Bugbot on PR #402/#409: handleMakeMain / handleSetActive (and the
+  // AddressCards / BusinessDocuments run() helpers) signalled the banner
+  // and then called router.refresh() unconditionally. The refresh
+  // re-renders the server layout, requireUser redirects to /login, and
+  // the page — banner and typed state with it — is torn down before the
+  // user can use the banner's new-tab sign-in. The refresh now runs only
+  // when the result is NOT session-expired; success and ordinary-error
+  // behaviour is byte-unchanged (these helpers refreshed on errors too,
+  // unlike the res.ok-gated sites, so the gate is !sessionExpired, not ok).
+  it("ContactCards gates both row-action refreshes on the non-expired result", () => {
+    const contactCards = read("src/components/ContactCards.tsx");
+    expect(contactCards.match(/if \(!res\.sessionExpired\) router\.refresh\(\);/g)).toHaveLength(2);
+    // No unconditional router.refresh() remains anywhere in the file.
+    for (const line of refreshLines(contactCards)) {
+      expect(line).toContain("if (!res.sessionExpired)");
+    }
+  });
+
+  it("AddressCards run() gates its refresh; the modal onSaved refresh stays as it was", () => {
+    const addressCards = read("src/components/AddressCards.tsx");
+    const start = addressCards.indexOf("const run = ");
+    const runBody = addressCards.slice(start, addressCards.indexOf("const card = ", start));
+    expect(runBody).toContain("signalSessionExpired(res);");
+    expect(runBody).toContain("if (!res.sessionExpired) router.refresh();");
+    expect(runBody).not.toMatch(/^\s+router\.refresh\(\);$/m);
+    // The AddressFormModal path is unchanged: onSaved fires only when the
+    // modal's own save returned ok, so its refresh can never follow an
+    // expired result.
+    expect(addressCards).toContain("if (res.ok) onSaved();");
+    expect(refreshLines(addressCards)).toHaveLength(2);
+  });
+
+  it("BusinessDocuments run() gates its refresh; the upload onDone refresh stays as it was", () => {
+    const businessDocuments = read("src/components/BusinessDocuments.tsx");
+    const start = businessDocuments.indexOf("const run = ");
+    const runBody = businessDocuments.slice(start, businessDocuments.indexOf("return (", start));
+    expect(runBody).toContain("signalSessionExpired(res);");
+    expect(runBody).toContain("if (!res.sessionExpired) router.refresh();");
+    expect(runBody).not.toMatch(/^\s+router\.refresh\(\);$/m);
+    expect(businessDocuments).toContain("if (res.ok) onDone();");
+    expect(refreshLines(businessDocuments)).toHaveLength(2);
+  });
+});
