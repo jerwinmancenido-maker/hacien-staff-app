@@ -13,7 +13,7 @@ function ctx(): AudioContext | null {
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
   if (!sharedCtx) sharedCtx = new AC();
-  if (sharedCtx.state === "suspended") void sharedCtx.resume();
+  if (sharedCtx.state !== "running") void sharedCtx.resume();
   return sharedCtx;
 }
 
