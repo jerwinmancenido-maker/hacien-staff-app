@@ -102,12 +102,12 @@ export default async function ApprovalsPage() {
           )}
           {withCosts && (
             <>
-              <h2>Supplier POs — {inbox.purchaseOrders.length} waiting</h2>
+              <h2>Purchase Orders — {inbox.purchaseOrders.length} waiting</h2>
               {inbox.purchaseOrders.length === 0 ? (
                 <p className="faint">No supplier POs are waiting for approval.</p>
               ) : (
                 <div className="table-wrap">
-                  <table className="list" aria-label="Supplier POs waiting for approval">
+                  <table className="list" aria-label="Purchase Orders waiting for approval">
                     <thead>
                       <tr>
                         <th>PO</th>

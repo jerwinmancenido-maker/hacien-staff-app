@@ -157,8 +157,8 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
     },
     {
       key: "purchase-orders",
-      title: "Supplier POs",
-      seeAllLabel: "See all in Supplier POs →",
+      title: "Purchase Orders",
+      seeAllLabel: "See all in Purchase Orders →",
       seeAllHref: topSearchListHref("/purchase-orders", q),
       hits: takeTopSearchHits(purchaseOrders, (r) => ({
         id: r.id,

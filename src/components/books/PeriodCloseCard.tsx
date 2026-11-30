@@ -37,7 +37,7 @@ function CloseMonthForm({ defaultMonth }: { defaultMonth: string }) {
           defaultValue={state.values?.yearMonth ?? defaultMonth}
           required
         />
-        <button className="btn btn-primary" type="submit" disabled={pending}>
+        <button className="btn btn-danger" type="submit" disabled={pending}>
           {pending ? "Closing…" : "Close month"}
         </button>
       </div>

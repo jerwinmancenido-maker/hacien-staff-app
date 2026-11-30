@@ -250,7 +250,7 @@ export async function TransactionsTab({
           )}
           {owner.kind === "supplier" && (
             <>
-              <optgroup label="Supplier POs">
+              <optgroup label="Purchase Orders">
                 {PO_STATUSES.filter((s) => !(["DRAFT", "SENT", "VOID"] as string[]).includes(s)).map((s) => (
                   <option key={`po-${s}`} value={s}>
                     {STATUS_LABEL[s]}
