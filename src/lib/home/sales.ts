@@ -99,7 +99,12 @@ export function salesChangeVsLastMonth(
     if (Math.abs(roundedSmall) > PCT_CAP) {
       return { label: pesoPart + " · " + (diff > 0 ? "Up " : "Down ") + PCT_CAP + "%+", tone: diff > 0 ? "up" : "down" };
     }
-    if (roundedSmall === 0) return { label: "Same", tone: "flat" };
+    if (roundedSmall === 0) {
+      return {
+        label: pesoPart + " · " + (diff > 0 ? "Up under 1%" : "Down under 1%"),
+        tone: diff > 0 ? "up" : "down",
+      };
+    }
     return {
       label: pesoPart + " · " + (roundedSmall > 0 ? "Up " + roundedSmall + "%" : "Down " + Math.abs(roundedSmall) + "%"),
       tone: roundedSmall > 0 ? "up" : "down",

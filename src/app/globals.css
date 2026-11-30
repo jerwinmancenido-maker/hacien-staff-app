@@ -4919,11 +4919,22 @@ td.has-error input {
   [role="tabpanel"] {
     animation: fade-in var(--motion-base) var(--motion-ease);
   }
+  /* Record and section tabs (PillTabs / ui Tabs) navigate by link, so
+     there is no tabpanel to fade: the content after the tab bar fades in
+     on arrival instead. Inside the no-preference gate, so reduced motion
+     (OS or the B2 switch) gets no fade. */
+  .pill-tabs-wrap ~ *,
+  .tabs ~ * {
+    animation: fade-in var(--motion-base) var(--motion-ease);
+  }
 }
 /* B13: a reminder being marked Done fades with a pale wash before the
    form submits (the client button adds .reminder-fading for one beat). */
 @media screen {
   table.list tbody tr:has(.reminder-fading) {
+    /* animation: none — the list-row-in entrance animation (fill both)
+       otherwise overrides this opacity and the row never visibly fades. */
+    animation: none;
     opacity: 0.35;
     background: var(--grey-100);
     transition: opacity var(--motion-base) var(--motion-ease), background var(--motion-base) var(--motion-ease);
@@ -5150,15 +5161,36 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   display: flex;
   align-items: center;
   gap: calc(16px * var(--ui-scale, 1));
-  height: calc(38px * var(--ui-scale, 1));
+  /* Real list rows, measured on the branch: 72px desktop, 56px phone.
+     Raw px on purpose — the measured heights already include the
+     phone ui-scale. */
+  height: 72px;
   padding: 0 calc(14px * var(--ui-scale, 1));
   border-bottom: 1px solid var(--divider);
 }
 .skel-row:last-child {
   border-bottom: none;
 }
+.skel-cards {
+  display: grid;
+  gap: calc(12px * var(--ui-scale, 1));
+}
+.skel-block {
+  /* Real customer cards, measured: 66px desktop, ~140px phone. */
+  height: 66px;
+}
+@media (max-width: 640px) {
+  .skel-row {
+    height: 56px;
+  }
+  .skel-block {
+    height: 140px;
+  }
+}
 @media screen and (prefers-reduced-motion: no-preference) {
-  .skel-bar {
+  /* One pulsing container, not every bar: per-bar pulses repainted two
+     dozen elements for the whole load (~200ms on a throttled phone). */
+  .skel-pulse {
     animation: skel-pulse 1.6s ease-in-out 0.3s infinite;
   }
 }

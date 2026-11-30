@@ -133,6 +133,12 @@ describe("home sales change vs last month (Up/Down/Same chip)", () => {
     expect(salesChangeVsLastMonth(100_000, 100_000)).toEqual({ label: "Same", tone: "flat" });
   });
 
+  it("names a sub-1% move instead of calling it Same (B25 fix round)", () => {
+    expect(salesChangeVsLastMonth(10_050, 9_999).label).toBe("+₱51 · Up under 1%");
+    expect(salesChangeVsLastMonth(9_948, 9_999).label).toBe("-₱51 · Down under 1%");
+    expect(salesChangeVsLastMonth(5_000, 5_000).label).toBe("Same");
+  });
+
   it("shows BOTH the peso change and the capped % when the prior period was under ₱10,000 (B25)", () => {
     // ₱9,999 → ₱50,000: +₱40,001 and Up 400% (400.04 floored).
     expect(salesChangeVsLastMonth(50_000, 9_999)).toEqual({ label: "+₱40,001 · Up 400%", tone: "up" });

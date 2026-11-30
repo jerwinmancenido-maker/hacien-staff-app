@@ -59,8 +59,12 @@ export function useFormAction(
     toasted.current = state;
     if (state.ok) {
       showToast({ message: opts.savedMessage, kind: "ok" });
-    } else if (state.message || state.fieldErrors) {
-      showToast({ message: "Not saved. Check the fields marked below and try again.", kind: "error" });
+    } else if (state.fieldErrors && Object.keys(state.fieldErrors).length > 0) {
+      showToast({ message: "Not saved. Fix the marked fields and try again.", kind: "error" });
+    } else if (state.message) {
+      // A server-only failure: show its plain message plus a next step.
+      const msg = state.message.trim();
+      showToast({ message: /try again/i.test(msg) ? msg : `${msg} Try again.`, kind: "error" });
     }
   }, [state, opts?.savedMessage]);
 

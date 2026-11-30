@@ -10,6 +10,8 @@ import { formatPeso } from "@/lib/format";
  * at the final value and the effect only rewinds when a count is allowed.
  * The animation writes textContent directly — no React state, no re-renders.
  */
+let claimWindowOpen = false;
+
 export function CountUpPeso({ amount }: { amount: number }) {
   const ref = useRef<HTMLSpanElement>(null);
 
@@ -20,14 +22,27 @@ export function CountUpPeso({ amount }: { amount: number }) {
       document.documentElement.dataset.motion === "reduce" ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced || window.sessionStorage.getItem("hacien-counted") === "1") return;
-    window.sessionStorage.setItem("hacien-counted", "1");
+    // Every KPI on the page must count together on the first visit: the
+    // first counter to mount opens a short claim window instead of
+    // setting the session flag at once (the first version set it in the
+    // first effect, so only the first KPI ever counted). The flag is
+    // written when the window closes; later mounts skip the count.
+    if (!claimWindowOpen) {
+      claimWindowOpen = true;
+      window.setTimeout(() => {
+        window.sessionStorage.setItem("hacien-counted", "1");
+        claimWindowOpen = false;
+      }, 100);
+    }
     let raf = 0;
     const start = performance.now();
     const duration = 600;
     const tick = (t: number) => {
       const p = Math.min(1, (t - start) / duration);
       const eased = 1 - Math.pow(1 - p, 3);
-      el.textContent = formatPeso(Math.round(amount * eased));
+      // No rounding: the frames count centavos too, and the last frame
+      // (p = 1) is exactly formatPeso(amount).
+      el.textContent = formatPeso(amount * eased);
       if (p < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
