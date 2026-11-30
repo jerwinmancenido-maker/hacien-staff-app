@@ -4889,6 +4889,103 @@ td.has-error input {
 .print-shell-letter {
   page: letter;
 }
+/* Phase 1b G2 (B8/B9/B10), screen only: dialogs, menus and the bell panel
+   ease open with the shared tokens (fade + grow from 95%); tab panels fade.
+   No bounce, slide or shimmer; reduce-motion makes all of it instant via
+   the G1 rule and the no-preference gate below. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .modal-backdrop {
+    animation: fade-in var(--motion-base) var(--motion-ease);
+  }
+  .modal,
+  .quote-picker {
+    animation: pop-in var(--motion-slow) var(--motion-ease);
+  }
+  .menu,
+  .account-menu-panel,
+  .notif-panel {
+    animation: pop-in var(--motion-base) var(--motion-ease);
+  }
+  [role="tabpanel"] {
+    animation: fade-in var(--motion-base) var(--motion-ease);
+  }
+}
+/* B13: a reminder being marked Done fades with a pale wash before the
+   form submits (the client button adds .reminder-fading for one beat). */
+@media screen {
+  table.list tbody tr:has(.reminder-fading) {
+    opacity: 0.35;
+    background: var(--grey-100);
+    transition: opacity var(--motion-base) var(--motion-ease), background var(--motion-base) var(--motion-ease);
+  }
+}
+/* B14: the won tick, drawn once on arrival at the new sales order. */
+.won-tick {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.won-tick-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: calc(20px * var(--ui-scale, 1)) calc(26px * var(--ui-scale, 1));
+  display: grid;
+  justify-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
+  color: var(--success);
+  font-weight: 600;
+}
+.won-tick.won-tick-show {
+  opacity: 1;
+}
+.won-tick-path {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .won-tick.won-tick-show .won-tick-path {
+    animation: won-draw 0.5s var(--motion-ease) forwards;
+  }
+}
+@keyframes won-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .won-tick-path {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* B10: the active pill-tab highlight crossfades instead of snapping. */
+.pill-tab {
+  transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease);
+}
+
 /* Phase 1b G1 (B5/B6/B7), screen only — prints untouched.
    B7: a row with a ticked checkbox gets the soft blue wash (both themes
    via --blue-tint, which the dark block already overrides). */

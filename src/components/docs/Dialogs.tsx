@@ -229,10 +229,19 @@ export function ConvertDialog({
             return;
           }
           setPending(true);
+          // Phase 1b B14: a successful convert answers with a redirect to
+          // the new sales order (thrown, not returned) — flag the won tick
+          // for the SO page, then let the redirect through untouched.
           const res = await onConvert({
             ...v,
             deliveryAddress: selectedOption?.text ?? "",
             confirmedWarnings: (approvalWarning?.length ?? 0) > 0,
+          }).catch((err: unknown) => {
+            const digest = (err as { digest?: string } | null)?.digest ?? "";
+            if (digest.startsWith("NEXT_REDIRECT")) {
+              window.sessionStorage.setItem("hacien-won-tick", "1");
+            }
+            throw err;
           });
           signalSessionExpired(res);
           setPending(false);

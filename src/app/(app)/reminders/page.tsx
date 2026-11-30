@@ -4,6 +4,7 @@ import { listMyReminders, reminderHref, REMINDER_TARGET_LABELS } from "@/lib/ser
 import { manilaToday, formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui";
 import { setReminderDoneAction } from "./actions";
+import { ReminderDoneButton } from "./ReminderDoneButton";
 
 /** S-56: my reminders — overdue first, then upcoming, then done. */
 export default async function RemindersPage() {
@@ -28,11 +29,7 @@ export default async function RemindersPage() {
       </td>
       <td className="num">{formatDate(new Date(`${r.remindAt}T00:00:00.000Z`))}</td>
       <td>
-        <form action={setReminderDoneAction.bind(null, r.id, !isDone)}>
-          <button className="btn-link small" type="submit">
-            {isDone ? "Undo" : "Done"}
-          </button>
-        </form>
+        <ReminderDoneButton action={setReminderDoneAction.bind(null, r.id, !isDone)} isDone={isDone} />
       </td>
     </tr>
   );
