@@ -67,6 +67,7 @@ export function salesMonthLabel(key: MonthKey, prevKey: MonthKey | null): { shor
 /**
  * Change vs a prior period (plain wording, no colour / arrows).
  * - prior is 0 or missing → "—" (caller may hide the chip entirely when both are 0)
+ * - prior under ₱10,000 or |%| over 999 → "—" (hide noisy / huge % chips; amount stays)
  * - equal → "Same"
  * - otherwise "Up N%" / "Down N%" (integer %, floored toward zero)
  */
@@ -78,9 +79,12 @@ export function salesChangeVsLastMonth(
   const prev = typeof lastMonth === "number" ? lastMonth : Number(lastMonth);
   if (!Number.isFinite(prev) || prev === 0) return { label: "—", tone: "none" };
   if (!Number.isFinite(cur)) return { label: "—", tone: "none" };
+  // Tiny prior baselines make "Up 13111%" chips; hide the % (amount still shows).
+  if (Math.abs(prev) < 10_000) return { label: "—", tone: "none" };
   const pct = ((cur - prev) / prev) * 100;
   if (pct === 0) return { label: "Same", tone: "flat" };
   const rounded = pct > 0 ? Math.floor(pct) : Math.ceil(pct);
+  if (Math.abs(rounded) > 999) return { label: "—", tone: "none" };
   if (rounded > 0) return { label: `Up ${rounded}%`, tone: "up" };
   if (rounded < 0) return { label: `Down ${Math.abs(rounded)}%`, tone: "down" };
   // Non-zero but rounds to 0 (e.g. 0.4%) — treat as flat.
