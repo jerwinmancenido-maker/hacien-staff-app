@@ -4779,6 +4779,9 @@ table.list.collections-table td {
   .prog {
     min-width: 0;
   }
+  .prog-row {
+    gap: 6px;
+  }
   .prog-bar {
     display: none;
   }
