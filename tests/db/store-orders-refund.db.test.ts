@@ -180,7 +180,10 @@ describe("store-orders refund mirror", () => {
   it("refuses on a closed period and changes nothing, then completes after reopen", async () => {
     if (!env.hasDb) return;
     const { admin, order, converted } = await convertedOrder(tag());
-    const ym = yearMonthOf(new Date());
+    // Close the period the fixture's documents live in (orderBody pins
+    // paidAt to 2026-11-27) — closing today's month instead made this
+    // test pass or fail by the calendar at month boundaries.
+    const ym = yearMonthOf(new Date("2026-11-27T02:00:00.000Z"));
     await closePeriod(ym, admin);
     try {
       await expect(

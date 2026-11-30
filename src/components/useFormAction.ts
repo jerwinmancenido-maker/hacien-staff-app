@@ -78,7 +78,10 @@ export function useFormAction(
     submit(e.currentTarget);
   };
   const retry = () => {
-    if (lastForm.current) submit(lastForm.current);
+    // Re-submit through the form's own onSubmit so the editors' gates
+    // (missing-cost and withholding confirms) run exactly as on a Save
+    // click — dispatching FormData from here would skip them.
+    lastForm.current?.requestSubmit();
   };
   // B21: the inline save status is derived, never stored — pending wins,
   // then the latest result once something was submitted.

@@ -239,7 +239,12 @@ export function ConvertDialog({
           }).catch((err: unknown) => {
             const digest = (err as { digest?: string } | null)?.digest ?? "";
             if (digest.startsWith("NEXT_REDIRECT")) {
-              window.sessionStorage.setItem("hacien-won-tick", "1");
+              try {
+                window.sessionStorage.setItem("hacien-won-tick", "1");
+              } catch {
+                // Storage blocked or full: the tick is a nicety — never
+                // let it mask the redirect being rethrown below.
+              }
             }
             throw err;
           });
