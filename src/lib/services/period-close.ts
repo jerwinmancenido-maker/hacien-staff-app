@@ -27,6 +27,7 @@ import {
   periodCloseEnabledFromEnv,
   yearMonthOf,
 } from "../period-close-shared";
+import { manilaToday } from "../format";
 
 export { closedPeriodMessage, isValidYearMonth, monthLabel, yearMonthOf };
 export { periodCloseEnabledFromEnv } from "../period-close-shared";
@@ -43,9 +44,12 @@ function assertValidYearMonth(yearMonth: string): void {
   }
 }
 
-/** Closing a FUTURE month is refused; the current month may be closed. */
+/** Closing a FUTURE month is refused; the current month may be closed.
+ * "Current" is the Manila month — every document date in the app is a
+ * Manila date, so a UTC clock here would refuse the current month
+ * during its first hours (while UTC is still in the previous month). */
 function assertNotFutureMonth(yearMonth: string): void {
-  if (yearMonth > yearMonthOf(new Date())) {
+  if (yearMonth > yearMonthOf(manilaToday())) {
     throw new DocRuleError(`${monthLabel(yearMonth)} has not happened yet — it cannot be closed.`);
   }
 }
