@@ -2,11 +2,13 @@
 
 import { useActionState } from "react";
 import { markAccessReviewedAction } from "./actions";
+import { useSessionExpiredSignal } from "@/components/useFormAction";
 import { accessReviewDue, accessReviewLabel } from "@/lib/access-review";
 
 /** S-58: quarterly access review reminder. Admin checks the user list, then records the review. */
 export function AccessReviewCard({ lastReviewedAt }: { lastReviewedAt: Date | null }) {
   const [state, action, pending] = useActionState(markAccessReviewedAction, {});
+  useSessionExpiredSignal(state);
   const due = accessReviewDue(lastReviewedAt);
   return (
     <div className="card" style={{ marginBottom: 16 }}>

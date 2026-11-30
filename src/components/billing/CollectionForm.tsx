@@ -1,13 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { NoIdUploadWarning } from "@/components/NoIdUploadWarning";
 import type { FormState } from "@/lib/validation/forms";
 import { COLLECTION_METHODS, COLLECTION_METHOD_LABELS } from "@/lib/validation/billing";
 import { formatPeso } from "@/lib/format";
 import { formatBookletNumber } from "@/lib/billing/booklet";
+import {
+  deductionsError,
+  distributeSettlementOnly,
+  normaliseDeductions,
+  settlementOnlyTotal,
+  settlementProof,
+} from "@/lib/billing/deductions";
+import { rederivedCashAfterCodesEdit } from "@/lib/billing/allocations";
 import { ratePctLabel } from "@/lib/quotes/calc";
 import { CashAccountSelect, type CashAccountOption } from "@/components/cash/CashAccountSelect";
 import { FileInput } from "@/components/FileInput";
@@ -26,6 +34,8 @@ export type OpenBillingRow = {
   /** Prefill from SO lines / snapshot — one entry per ATC. */
   defaultCodes: PrefillCode[];
 };
+
+type DedRow = { key: number; kind: "FEE" | "OTHER"; label: string; amount: string; cashAffecting: boolean };
 
 type AllocState = {
   billingId: string;
@@ -55,35 +65,90 @@ function codesForBilling(b: OpenBillingRow): AllocState["codes"] {
  * (cash taken + withholding = remaining balance). On a partial collection the
  * withholding is staff's call, so the split stays blank instead of posting
  * the full remaining split.
+ *
+ * `staffCodes` carries the 2307 lines staff typed from the certificate for a
+ * billing (finding 1409): those lines are staff's call at any settlement
+ * size, so they stand as entered, and the cash take reserves room for THEIR
+ * total — the split then comes out the same whether the certificate or the
+ * amount was typed first.
+ *
+ * `settlementOnly` is the settlement-only deduction total: it settles the
+ * oldest billings first, so the cash take reserves room for each billing's
+ * share (balance − withholding − share) exactly as it reserves room for
+ * the withholding — the service stores the same distribution.
  */
-function computeAlloc(openBillings: OpenBillingRow[], received: number): AllocState[] {
-  const { rows } = openBillings.reduce<{ left: number; rows: AllocState[] }>(
+function computeAlloc(
+  openBillings: OpenBillingRow[],
+  received: number,
+  staffCodes: (AllocState["codes"] | undefined)[] = [],
+  settlementOnly = 0,
+): AllocState[] {
+  const { rows } = openBillings.reduce<{ left: number; settleLeft: number; rows: AllocState[] }>(
     (acc, b) => {
+      const staff = staffCodes[acc.rows.length];
       const bal = Number(b.balance);
-      const codes = codesForBilling(b);
+      const codes = staff ?? codesForBilling(b);
       const whSum = codes.reduce((a, c) => a + (Number(c.amount) || 0), 0);
-      const reserve = whSum > 0 ? Math.max(0, bal - whSum) : bal;
+      const shareRoom = Math.max(0, bal - whSum);
+      const share = Math.min(acc.settleLeft, shareRoom);
+      const reserve = shareRoom - share;
       const take = acc.left > 0 ? Math.min(reserve, acc.left) : 0;
       const fullSettlement =
-        take > 0 && Math.round(take * 100) + Math.round(whSum * 100) === Math.round(bal * 100);
+        (take > 0 || share > 0) &&
+        Math.round(take * 100) + Math.round(whSum * 100) + Math.round(share * 100) === Math.round(bal * 100);
       return {
         left: acc.left - take,
+        settleLeft: acc.settleLeft - share,
         rows: [
           ...acc.rows,
-          {
-            billingId: b.id,
-            cash: take > 0 ? take.toFixed(2) : "",
-            withholding: fullSettlement && whSum > 0 ? whSum.toFixed(2) : "",
-            rate: b.defaultRate,
-            atc: b.defaultAtc ?? "",
-            codes: fullSettlement ? codes : codes.map((c) => ({ ...c, amount: "" })),
-          },
+          staff
+            ? {
+                billingId: b.id,
+                cash: take > 0 ? take.toFixed(2) : "",
+                withholding: whSum > 0 ? whSum.toFixed(2) : "",
+                rate: codes[0]?.rate ?? b.defaultRate,
+                atc: codes[0]?.atc ?? b.defaultAtc ?? "",
+                codes,
+              }
+            : {
+                billingId: b.id,
+                cash: take > 0 ? take.toFixed(2) : "",
+                withholding: fullSettlement && whSum > 0 ? whSum.toFixed(2) : "",
+                rate: b.defaultRate,
+                atc: b.defaultAtc ?? "",
+                codes: fullSettlement ? codes : codes.map((c) => ({ ...c, amount: "" })),
+              },
         ],
       };
     },
-    { left: received, rows: [] },
+    { left: received, settleLeft: settlementOnly, rows: [] },
   );
   return rows;
+}
+
+/**
+ * Option identity for the 2307 ATC picker: ATC + rate together, the same
+ * key the new-collection page dedupes the catalogue by. One ATC can carry
+ * several rates, so the ATC alone can never identify a pick — keyed by ATC
+ * only, the picker silently landed on the first rate for that ATC and
+ * overwrote the line's rate with it.
+ */
+export function atcOptionValue(o: { atc: string; rate: string }): string {
+  return `${o.atc}|${o.rate}`;
+}
+
+/**
+ * The picker's value for a 2307 line: the composite key of the catalogue
+ * option the line names (ATC and rate both), or "" when the line names no
+ * catalogue option (blank line, or a rate the catalogue no longer carries).
+ */
+export function atcSelectValue(
+  options: readonly { atc: string; rate: string }[],
+  code: { atc: string; rate: string },
+): string {
+  if (!code.atc || code.rate === "") return "";
+  const match = options.find((o) => o.atc === code.atc && Number(o.rate) === Number(code.rate));
+  return match ? atcOptionValue(match) : "";
 }
 
 export function CollectionForm({
@@ -96,6 +161,7 @@ export function CollectionForm({
   cashEnabled = false,
   canEdit,
   canOverrideRates = false,
+  atcOptions = [],
 }: {
   action: (state: FormState, form: FormData) => Promise<FormState>;
   customerId: string;
@@ -108,14 +174,21 @@ export function CollectionForm({
   canEdit: boolean;
   /** Admin only — Staff cannot type a custom rate/ATC. */
   canOverrideRates?: boolean;
+  /** The ATC catalogue for the 2307 line editor (staff pick from the certificate). */
+  atcOptions?: { atc: string; rate: string; label: string }[];
 }) {
   const { state, pending, submit } = useFormAction(action);
   const e = state.fieldErrors ?? {};
   const [method, setMethod] = useState(defaults.method || "CASH");
   const [amount, setAmount] = useState(defaults.amountReceived);
-  // Billings staff already edited by hand — the amount-driven auto-fill must
-  // never overwrite their values.
+  // Billings whose CASH staff typed by hand — the amount-driven auto-fill
+  // must never overwrite a hand-typed cash value.
   const [touched, setTouched] = useState<ReadonlySet<number>>(new Set());
+  // Billings whose 2307 lines staff edited from the certificate. Editing the
+  // certificate must not freeze the row (finding 1409): the lines stand as
+  // entered, but the cash take still follows the typed amount, reserving
+  // room for the entered withholding.
+  const [codesTouched, setCodesTouched] = useState<ReadonlySet<number>>(new Set());
 
   const initialAlloc = useMemo(
     () => computeAlloc(openBillings, Number(defaults.amountReceived) || 0),
@@ -125,20 +198,53 @@ export function CollectionForm({
   const [allocs, setAllocs] = useState(initialAlloc);
   // Audit E: deposit / advance — the full amount stays as customer credit.
   const [isDeposit, setIsDeposit] = useState(false);
+  // Deduction rows (ERP payment-entry model): starts with one blank FEE
+  // row, mirroring the old always-visible fee field; blank rows post
+  // nothing.
+  const [dedRows, setDedRows] = useState<DedRow[]>([
+    { key: 0, kind: "FEE", label: "", amount: "", cashAffecting: true },
+  ]);
+  const dedKeyRef = useRef(1);
+
+  function updateDedRow(key: number, patch: Partial<DedRow>) {
+    changeDedRows(dedRows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  }
 
   function markTouched(i: number) {
     setTouched((prev) => (prev.has(i) ? prev : new Set(prev).add(i)));
   }
 
+  function markCodesTouched(i: number) {
+    setCodesTouched((prev) => (prev.has(i) ? prev : new Set(prev).add(i)));
+  }
+
   // The form mounts with an empty amount (staff type it after the page loads),
   // so the mount-time allocation can never know the cash take — the 2307 split
   // has to follow the typed amount instead. When the amount changes, auto-fill
-  // cash and the split for billings the amount fully settles; rows staff
-  // edited by hand keep their values.
+  // cash and the split for billings the amount fully settles; rows whose cash
+  // staff typed by hand keep their values, and rows whose 2307 lines staff
+  // entered from the certificate keep those lines while their cash follows.
   function onAmountChange(value: string) {
     setAmount(value);
-    const fresh = computeAlloc(openBillings, Number(value) || 0);
+    refreshAllocs(value, dedRows);
+  }
+
+  // The settlement-only total settles the oldest billings first, so the
+  // cash auto-fill reserves room for it: changing a deduction row
+  // re-runs the same refresh as changing the amount.
+  function settlementOnlyOf(rows: DedRow[]): number {
+    return rows.reduce((a, r) => a + (r.kind === "OTHER" && !r.cashAffecting ? Number(r.amount) || 0 : 0), 0);
+  }
+
+  function refreshAllocs(amountValue: string, deds: DedRow[]) {
+    const staffCodes = allocs.map((row, i) => (codesTouched.has(i) ? row.codes : undefined));
+    const fresh = computeAlloc(openBillings, Number(amountValue) || 0, staffCodes, settlementOnlyOf(deds));
     setAllocs((prev) => prev.map((row, i) => (touched.has(i) ? row : fresh[i]!)));
+  }
+
+  function changeDedRows(next: DedRow[]) {
+    setDedRows(next);
+    refreshAllocs(amount, next);
   }
 
   if (!canEdit) return <p className="faint">You can view collections but not record them.</p>;
@@ -146,17 +252,145 @@ export function CollectionForm({
   const cashSum = allocs.reduce((a, x) => a + (Number(x.cash) || 0), 0);
   const unapplied = Math.max(0, (Number(amount) || 0) - cashSum);
 
-  function setCodeAmount(billingIndex: number, codeIndex: number, value: string) {
-    markTouched(billingIndex);
+  // Settlement proof (live): Applied = cash + deductions. The same
+  // helpers run in the service, which refuses what the form flags here.
+  const whSum = allocs.reduce((a, x) => a + (Number(x.withholding) || 0), 0);
+  const postedDedRows = normaliseDeductions({
+    deductions: dedRows
+      .filter((r) => r.amount.trim() !== "" && Number(r.amount) !== 0)
+      .map((r) => ({ kind: r.kind, label: r.label, amount: r.amount, cashAffecting: r.cashAffecting })),
+  });
+  // Placed settlement-only: spread the settlement-only total across the
+  // allocated billings oldest first, each up to what is left of its
+  // balance after its cash + withholding — the same distribution the
+  // service stores, so the proof below matches the recorded settlement.
+  const placedShares = distributeSettlementOnly(
+    settlementOnlyTotal(postedDedRows),
+    allocs
+      .filter((x) => (Number(x.cash) || 0) > 0 || (Number(x.withholding) || 0) > 0)
+      .map((x) => {
+        const b = openBillings.find((ob) => ob.id === x.billingId)!;
+        const room = Number(b.balance) - (Number(x.cash) || 0) - (Number(x.withholding) || 0);
+        return { billingId: x.billingId, room: Math.max(0, room).toFixed(2) };
+      }),
+  );
+  const placedSettled = placedShares.reduce((a, s) => a + Number(s.amount), 0);
+  const proof = settlementProof({
+    cashApplied: cashSum.toFixed(2),
+    withholdingApplied: whSum.toFixed(2),
+    rows: postedDedRows,
+    settledWithoutCash: placedSettled.toFixed(2),
+  });
+  const dedError = deductionsError(postedDedRows, {
+    amountReceived: amount || "0",
+    // The bounds run on cash + withholding applied, exactly as the
+    // service computes them — the settled-without-cash term belongs to
+    // the displayed proof, not to the cash bounds.
+    applied: isDeposit ? "0.00" : (cashSum + whSum).toFixed(2),
+    withholding: proof.withholding,
+  });
+
+  // A row whose cash + 2307 total passes its billing's balance can never
+  // post — the service refuses it. Flag it here, on the same submit-
+  // blocking surface as the deductions error, instead of only after a
+  // submit round-trip. Auto-filled rows can't land in this state (setCodes
+  // re-derives their cash when the certificate changes); a hand-typed cash
+  // row can, when the certificate is corrected afterwards.
+  const overAlloc = isDeposit
+    ? null
+    : (openBillings
+        .map((b, i) => {
+          const row = allocs[i];
+          const appliedCents =
+            Math.round((Number(row?.cash) || 0) * 100) + Math.round((Number(row?.withholding) || 0) * 100);
+          return appliedCents > Math.round(Number(b.balance) * 100)
+            ? { number: b.number, applied: appliedCents / 100, balance: Number(b.balance) }
+            : null;
+        })
+        .find((x) => x !== null) ?? null);
+  const overAllocError = overAlloc
+    ? `Applied ${formatPeso(overAlloc.applied)} is more than the balance on ${overAlloc.number} (${formatPeso(overAlloc.balance)}) — lower the cash or the 2307 total.`
+    : null;
+
+  function setCodes(billingIndex: number, codes: AllocState["codes"]) {
+    markCodesTouched(billingIndex);
     const next = [...allocs];
     const row = { ...next[billingIndex]! };
-    const codes = [...row.codes];
-    codes[codeIndex] = { ...codes[codeIndex]!, amount: value };
     const whTotal = codes.reduce((a, c) => a + (Number(c.amount) || 0), 0);
-    row.codes = codes;
-    row.withholding = whTotal > 0 ? whTotal.toFixed(2) : "";
-    next[billingIndex] = row;
+    const withholding = whTotal > 0 ? whTotal.toFixed(2) : "";
+    // The settlement-only share this billing reserves under the new lines,
+    // spread exactly as the auto-fill spreads it (oldest first; each
+    // billing's room is its balance less its 2307 total — staff-entered
+    // lines where edited, the prefilled split otherwise). The re-derived
+    // cash must leave that share its room, or a certificate edit could
+    // squeeze a placed share out of a settlement.
+    let settleLeft = settlementOnlyOf(dedRows);
+    let settledShare = 0;
+    for (let j = 0; j <= billingIndex; j++) {
+      const b = openBillings[j]!;
+      const wh =
+        j === billingIndex
+          ? whTotal
+          : codesTouched.has(j)
+            ? Number(allocs[j]?.withholding) || 0
+            : codesForBilling(b).reduce((a, c) => a + (Number(c.amount) || 0), 0);
+      const share = Math.min(settleLeft, Math.max(0, Number(b.balance) - wh));
+      if (j === billingIndex) settledShare = share;
+      settleLeft -= share;
+    }
+    // A corrected certificate must not strand the row over its balance:
+    // when the cash take was auto-filled (not hand-typed), re-derive it
+    // for the new 2307 total with the auto-fill's own arithmetic — the
+    // cash is kept whenever it fits and trimmed only by the excess, so
+    // the certificate never eats cash already received. Hand-typed cash
+    // never moves here — that asymmetry is deliberate (finding 1409);
+    // the over-applied flag below catches a hand-typed row left over
+    // its balance, before submit.
+    const cash = touched.has(billingIndex)
+      ? row.cash
+      : rederivedCashAfterCodesEdit({
+          prevCash: row.cash,
+          prevWithholding: row.withholding,
+          newWithholding: withholding,
+          balance: openBillings[billingIndex]!.balance,
+          amountReceived: amount,
+          otherCash: allocs
+            .reduce((a, x, j) => (j === billingIndex ? a : a + (Number(x.cash) || 0)), 0)
+            .toFixed(2),
+          settledShare: settledShare > 0 ? settledShare.toFixed(2) : "0.00",
+        });
+    next[billingIndex] = {
+      ...row,
+      codes,
+      cash,
+      withholding,
+      rate: codes[0]?.rate ?? row.rate,
+      atc: codes[0]?.atc ?? row.atc,
+    };
     setAllocs(next);
+  }
+
+  function setCodeAmount(billingIndex: number, codeIndex: number, value: string) {
+    const codes = [...allocs[billingIndex]!.codes];
+    codes[codeIndex] = { ...codes[codeIndex]!, amount: value };
+    setCodes(billingIndex, codes);
+  }
+
+  function setCodeRateAtc(billingIndex: number, codeIndex: number, rate: string, atc: string) {
+    const codes = [...allocs[billingIndex]!.codes];
+    codes[codeIndex] = { ...codes[codeIndex]!, rate, atc };
+    setCodes(billingIndex, codes);
+  }
+
+  function addCodeRow(billingIndex: number) {
+    setCodes(billingIndex, [...allocs[billingIndex]!.codes, { rate: "", atc: "", amount: "" }]);
+  }
+
+  function removeCodeRow(billingIndex: number, codeIndex: number) {
+    setCodes(
+      billingIndex,
+      allocs[billingIndex]!.codes.filter((_, ci) => ci !== codeIndex),
+    );
   }
 
   return (
@@ -258,6 +492,108 @@ export function CollectionForm({
       </div>
 
       <h3 className="section-title" style={{ marginTop: 24 }}>
+        Deductions
+      </h3>
+      <p className="faint small">
+        Amounts kept out of this payment, apart from the 2307 withholding entered per billing below. A fee — and an
+        &ldquo;Other&rdquo; row kept from the cash — is recorded as an expense on the same account, so the account
+        lands net. A settlement-only &ldquo;Other&rdquo; row settles the billing with no expense and no account
+        movement.
+      </p>
+      {e.deductions && (
+        <div className="alert error" role="alert">
+          {e.deductions}
+        </div>
+      )}
+      {e.feeAmount && (
+        <div className="alert error" role="alert">
+          {e.feeAmount}
+        </div>
+      )}
+      {dedRows.map((r, ri) => (
+        <div key={r.key} style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 8 }}>
+          <input type="hidden" name="deductionKind" value={r.kind} />
+          <input type="hidden" name="deductionLabel" value={r.label} />
+          <input type="hidden" name="deductionAmount" value={r.amount} />
+          <input type="hidden" name="deductionCashAffecting" value={r.cashAffecting ? "cash" : "settlement"} />
+          <div className="field">
+            <label htmlFor={`ded-kind-${r.key}`}>Kind</label>
+            <select
+              id={`ded-kind-${r.key}`}
+              value={r.kind}
+              onChange={(ev) =>
+                updateDedRow(r.key, {
+                  kind: ev.target.value as DedRow["kind"],
+                  ...(ev.target.value === "FEE" ? { label: "", cashAffecting: true } : {}),
+                })
+              }
+            >
+              <option value="FEE">Fee (bank / channel charge)</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </div>
+          {r.kind === "OTHER" && (
+            <>
+              <div className="field">
+                <label htmlFor={`ded-label-${r.key}`}>Label</label>
+                <input
+                  id={`ded-label-${r.key}`}
+                  value={r.label}
+                  onChange={(ev) => updateDedRow(r.key, { label: ev.target.value })}
+                  placeholder="What was kept, and why"
+                  style={{ width: 220 }}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`ded-cash-${r.key}`}>Cash effect</label>
+                <select
+                  id={`ded-cash-${r.key}`}
+                  value={r.cashAffecting ? "cash" : "settlement"}
+                  onChange={(ev) => updateDedRow(r.key, { cashAffecting: ev.target.value === "cash" })}
+                >
+                  <option value="cash">Kept from the cash — posts an expense</option>
+                  <option value="settlement">Settlement only — no expense</option>
+                </select>
+              </div>
+            </>
+          )}
+          <div className="field">
+            <label htmlFor={`ded-amount-${r.key}`}>Amount</label>
+            <input
+              id={`ded-amount-${r.key}`}
+              value={r.amount}
+              onChange={(ev) => updateDedRow(r.key, { amount: ev.target.value })}
+              inputMode="decimal"
+              placeholder="0.00"
+              style={{ width: 110 }}
+            />
+          </div>
+          <button
+            type="button"
+            className="btn-link danger"
+            aria-label={`Remove deduction ${ri + 1}`}
+            onClick={() => changeDedRows(dedRows.filter((x) => x.key !== r.key))}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <div>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() =>
+            changeDedRows([
+              ...dedRows,
+              { key: dedKeyRef.current++, kind: "OTHER", label: "", amount: "", cashAffecting: true },
+            ])
+          }
+        >
+          Add deduction
+        </button>
+      </div>
+
+      <h3 className="section-title" style={{ marginTop: 24 }}>
         Allocate to open billings
       </h3>
       <label className="check" style={{ marginBottom: 8 }}>
@@ -273,7 +609,9 @@ export function CollectionForm({
         Leave cash unallocated to keep it as customer credit (advances / downpayments). Cash applied cannot exceed amount
         received. Unapplied: <strong>{formatPeso(isDeposit ? Number(amount) || 0 : unapplied)}</strong> The 2307 split fills in automatically once the amount
         fully covers a billing — clear it if the customer withheld less.
-        {!canOverrideRates ? " Rates come from the sales order — only an Admin can override." : ""}
+        {!canOverrideRates
+          ? " Pick each 2307 line's ATC from the certificate and type the amount on it — only an Admin can set a rate that is not on the ATC list."
+          : ""}
       </p>
       {e.allocations && (
         <div className="alert error" role="alert">
@@ -336,13 +674,32 @@ export function CollectionForm({
                           <span className="small">
                             {code.atc || "—"} · {ratePctLabel(Number(code.rate).toFixed(4))}
                           </span>
+                          {!canOverrideRates && atcOptions.length > 0 ? (
+                            <select
+                              className="input"
+                              aria-label={`2307 line ${ci + 1} ATC`}
+                              value={atcSelectValue(atcOptions, code)}
+                              onChange={(ev) => {
+                                const opt = atcOptions.find((o) => atcOptionValue(o) === ev.target.value);
+                                if (opt) setCodeRateAtc(i, ci, opt.rate, opt.atc);
+                              }}
+                              style={{ width: 230 }}
+                            >
+                              <option value="">Pick ATC from the certificate…</option>
+                              {atcOptions.map((o) => (
+                                <option key={atcOptionValue(o)} value={atcOptionValue(o)}>
+                                  {o.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
                           {canOverrideRates ? (
                             <>
                               <input
                                 className="input"
                                 value={code.rate}
                                 onChange={(ev) => {
-                                  markTouched(i);
+                                  markCodesTouched(i);
                                   const next = [...allocs];
                                   const codes = [...next[i]!.codes];
                                   codes[ci] = { ...codes[ci]!, rate: ev.target.value };
@@ -356,7 +713,7 @@ export function CollectionForm({
                                 className="input"
                                 value={code.atc}
                                 onChange={(ev) => {
-                                  markTouched(i);
+                                  markCodesTouched(i);
                                   const next = [...allocs];
                                   const codes = [...next[i]!.codes];
                                   codes[ci] = { ...codes[ci]!, atc: ev.target.value };
@@ -378,8 +735,21 @@ export function CollectionForm({
                             placeholder="Amount"
                             aria-label={`2307 amount for ${code.atc || "code"}`}
                           />
+                          <button
+                            type="button"
+                            className="btn-link danger"
+                            aria-label={`Remove 2307 line ${ci + 1}`}
+                            onClick={() => removeCodeRow(i, ci)}
+                          >
+                            ✕
+                          </button>
                         </div>
                       ))}
+                      <div>
+                        <button type="button" className="btn-link" onClick={() => addCodeRow(i)}>
+                          + Add 2307 line
+                        </button>
+                      </div>
                     </div>
                   </td>
                 </tr>
@@ -389,8 +759,30 @@ export function CollectionForm({
         </div>
       )}
 
+      {!isDeposit && (
+        <p className="settlement-proof" role="status" style={{ marginTop: 20 }}>
+          <strong>Settlement:</strong> Applied {formatPeso(proof.applied)} = cash {formatPeso(proof.cash)} +
+          deductions {formatPeso(proof.deductions)}
+          {Number(proof.settled) > 0 && <> · settled without cash {formatPeso(proof.settled)}</>}
+          <span className="faint small">
+            {" "}
+            — deductions are the 2307 withholding plus the deduction rows. Cash is what lands in the account for
+            these billings.
+          </span>
+        </p>
+      )}
+      {dedError && (
+        <div className="alert error" role="alert">
+          {dedError}
+        </div>
+      )}
+      {overAllocError && (
+        <div className="alert error" role="alert">
+          {overAllocError}
+        </div>
+      )}
       <div className="form-actions">
-        <button className="btn" type="submit" disabled={pending}>
+        <button className="btn" type="submit" disabled={pending || !!dedError || !!overAllocError}>
           {pending ? "Saving…" : "Record collection"}
         </button>
         <Link className="btn btn-secondary" href="/billing/collections">

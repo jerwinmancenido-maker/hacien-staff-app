@@ -10,17 +10,30 @@ import { getSettingsSnapshot } from "../settings";
 import { allocateDocNumber, ensureSeries } from "../documents/series";
 import { DocRuleError, DOC_TX, money, withTxRetry, ymd } from "../documents/common";
 import { fromScaled, toScaled, type WithholdingSnapshot } from "../quotes/calc";
+import { WITHHOLDING_DEFAULT_CATALOG } from "../quotes/withholding-defaults";
 import { validateAllocations, planCreditApplication, type AllocationInput, type BillingForAlloc, type CreditSource } from "../billing/allocations";
 import { bookletRangeError, formatBookletNumber, parseBookletSerial } from "../billing/booklet";
 import { billingToday } from "../billing/dates";
 import { billingBalance, unappliedCash } from "../billing/status";
-import { assertCashEnabled } from "../cash/features";
+import { assertCashEnabled, isCashEnabled } from "../cash/features";
 import type { ApplyCreditInput, CollectionInput, Mark2307ReceivedInput } from "../validation/billing";
+import { COLLECTION_METHOD_LABELS } from "../validation/billing";
 import { voidReasonSchema } from "../validation/quotes";
 import { createAttachments, discardUploads, prepareUploads, type UploadFile } from "./attachments";
 import { recomputeBillingStatus } from "./billings";
+import { defaultExpenseCategoryId } from "./expenses";
 import { notifyPaymentReceived } from "../messaging/order-text-triggers";
+import { notifyCollectionRecorded } from "./alerts";
+import { notifyCustomerCreditApplied, notifyCustomerPaymentReceived } from "./customer-notify";
 import { claimBookletSerial } from "./booklet";
+import {
+  deductionsError,
+  deductionExpenseNotes,
+  distributeSettlementOnly,
+  feeRowsTotal,
+  normaliseDeductions,
+  settlementOnlyTotal,
+} from "../billing/deductions";
 import { assertPeriodOpen } from "./period-close";
 
 export type CollectionActor = PermissionUser & { id: string };
@@ -56,6 +69,26 @@ async function billingsForAlloc(tx: Tx, customerId: string, excludeCollectionId?
     },
     orderBy: [{ dueDate: "asc" }, { invoiceDate: "asc" }],
   });
+  // Settlement-only deduction rows placed on these billings by other
+  // posted collections already settled part of them without cash — the
+  // remaining balance for new allocations must exclude those amounts,
+  // or a later collection could settle a billing twice.
+  const settledRows = rows.length
+    ? await tx.collectionDeduction.findMany({
+        where: {
+          billingId: { in: rows.map((b) => b.id) },
+          kind: "OTHER",
+          cashAffecting: false,
+          collection: { status: "POSTED", ...(excludeCollectionId ? { id: { not: excludeCollectionId } } : {}) },
+        },
+        select: { billingId: true, amount: true },
+      })
+    : [];
+  const settledByBilling = new Map<string, bigint>();
+  for (const r of settledRows) {
+    if (!r.billingId) continue;
+    settledByBilling.set(r.billingId, (settledByBilling.get(r.billingId) ?? 0n) + toScaled(money(r.amount), 2));
+  }
   return rows.map((b) => ({
     id: b.id,
     amount: money(b.amount),
@@ -69,6 +102,7 @@ async function billingsForAlloc(tx: Tx, customerId: string, excludeCollectionId?
       b.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n),
       2,
     ),
+    alreadySettled: fromScaled(settledByBilling.get(b.id) ?? 0n, 2),
   }));
 }
 
@@ -157,6 +191,37 @@ export function splitBillingWithholding(
 }
 
 /**
+ * Customer-default hint (ERP payment-entry model): when neither the
+ * billing's stored breakdown nor the SO carries any code, the customer's
+ * saved default pick lends its CODES ONLY — bare rows with blank
+ * amounts, resolved through the ATC catalogue. The typed amount on the
+ * certificate always rules; a hint amount is never pre-filled.
+ */
+async function customerHintPrefill(
+  tx: Tx,
+  salesOrderId: string,
+): Promise<{ rate: string; atcCode: string | null; amount?: string }[]> {
+  const so = await tx.salesOrder.findUnique({
+    where: { id: salesOrderId },
+    select: { customer: { select: { defaultWithholding: true } } },
+  });
+  const codes = ((so?.customer.defaultWithholding ?? []) as string[]).filter(
+    (c): c is string => typeof c === "string" && c.length > 0,
+  );
+  if (!codes.length) return [];
+  const rates = await tx.withholdingRate.findMany({
+    where: { code: { in: codes }, active: true },
+    select: { code: true, rate: true, atcCode: true },
+  });
+  const byCode = new Map(rates.map((r) => [r.code, r]));
+  return codes.flatMap((code) => {
+    const r = byCode.get(code);
+    if (!r) return [];
+    return [{ rate: Number(r.rate).toFixed(4), atcCode: r.atcCode ?? null, amount: "" }];
+  });
+}
+
+/**
  * Per-ATC prefill amounts for a billing's remaining withholding, for the new
  * collection form. Prefers the billing's stored issue-time breakdown,
  * pro-rated by remaining expected withholding, so later SO edits can never
@@ -179,7 +244,10 @@ export async function withholdingCodePrefill(
   const storedBreakdown = (billing.withholdingBreakdown ?? null) as
     | { rate: string; atcCode: string | null; amount: string }[]
     | null;
-  if (!storedBreakdown?.length) return bare;
+  if (!storedBreakdown?.length) {
+    if (bare.length) return bare;
+    return customerHintPrefill(tx, billing.salesOrderId);
+  }
   const parts = storedBreakdown.map((x) => ({
     rate: x.rate,
     atcCode: x.atcCode ?? null,
@@ -356,6 +424,62 @@ async function upsert2307(
   return created;
 }
 
+/**
+ * Collection fee bounds (REQ-COLLECTION-FEES-001). Returns a plain refusal
+ * message, or null when the fee is acceptable. The fee is money the
+ * channel kept out of the collection, so it can never be negative and
+ * never more than what was collected.
+ */
+export function collectionFeeError(feeAmount: string, amountReceived: string): string | null {
+  const fee = toScaled(money(feeAmount), 2);
+  if (fee < 0n) return "Collection fee can't be negative.";
+  if (fee > toScaled(money(amountReceived), 2)) {
+    return `Collection fee can't be more than the amount received (₱${money(amountReceived)}). Lower the fee.`;
+  }
+  return null;
+}
+
+/**
+ * Notes fingerprint for a collection's fee expense — mirrors the store
+ * gateway-fee fingerprint ("Gateway fee withheld from settlement - web
+ * order …, payment ref ….") so fee expenses read the same everywhere.
+ */
+export function collectionFeeExpenseNotes(collectionNumber: string, billingNumbers: readonly string[]): string {
+  const base = `Collection fee withheld from collection - collection ${collectionNumber}`;
+  if (!billingNumbers.length) return `${base}.`;
+  return `${base}, billing ${billingNumbers.join(", ")}.`;
+}
+
+/**
+ * Fee expense category (REQ-COLLECTION-FEES-001): the category named
+ * "Collection fees" when an Admin has created one, else "Bank charges",
+ * else the house default — the same resolution shape as the store
+ * gateway fee (Gap 7). Resolved before the transaction so a missing
+ * category refuses the collection cleanly, before anything is written.
+ */
+async function collectionFeeCategory(): Promise<{ id: string; label: string }> {
+  for (const label of ["Collection fees", "Bank charges"]) {
+    const cat = await db.expenseCategory.findFirst({
+      where: { label, active: true },
+      select: { id: true, label: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (cat) return cat;
+  }
+  const fallbackId = await defaultExpenseCategoryId();
+  if (fallbackId) {
+    const cat = await db.expenseCategory.findUnique({
+      where: { id: fallbackId },
+      select: { id: true, label: true },
+    });
+    if (cat) return cat;
+  }
+  throw new DocRuleError(
+    "No active expense category exists, so the collection fee cannot be expensed. Add an expense category under Cash first.",
+    "feeAmount",
+  );
+}
+
 export async function recordCollection(
   input: Omit<CollectionInput, "isDeposit"> & { isDeposit?: boolean },
   actor: CollectionActor,
@@ -364,10 +488,42 @@ export async function recordCollection(
   assertCan(actor, "record_billing");
   if (toScaled(input.amountReceived, 2) <= 0n) throw new DocRuleError("Amount received must be greater than 0.", "amountReceived");
 
+  // Collection deductions (ERP payment-entry model, 2026-11-28): the
+  // PR #354 fee, generalised to a rows list. The legacy feeAmount folds
+  // in as one FEE row, so fee-only callers keep exactly their behaviour
+  // — including the stored feeAmount / feeExpenseId, which stay synced
+  // to the FEE rows below. Validated before anything is written.
+  const legacyFee = money(input.feeAmount ?? "0");
+  if (toScaled(legacyFee, 2) < 0n) throw new DocRuleError("Collection fee can't be negative.", "feeAmount");
+  const deductionRows = normaliseDeductions(input);
+  const appliedScaled = input.allocations.reduce(
+    (a, x) => a + toScaled(money(x.cashApplied || "0"), 2) + toScaled(money(x.withholdingApplied || "0"), 2),
+    0n,
+  );
+  const withholdingScaled = input.allocations.reduce(
+    (a, x) => a + toScaled(money(x.withholdingApplied || "0"), 2),
+    0n,
+  );
+  const dedError = deductionsError(deductionRows, {
+    amountReceived: input.amountReceived,
+    applied: input.isDeposit ? "0.00" : fromScaled(appliedScaled, 2),
+    withholding: fromScaled(withholdingScaled, 2),
+  });
+  if (dedError) {
+    throw new DocRuleError(dedError, input.deductions?.length ? "deductions" : "feeAmount");
+  }
+  const feeAmount = feeRowsTotal(deductionRows);
+  const hasFee = toScaled(feeAmount, 2) > 0n;
+  const hasDeductions = deductionRows.length > 0;
+  const postsExpenses = deductionRows.some((r) => r.cashAffecting);
+  const feeCategory = postsExpenses ? await collectionFeeCategory() : null;
+
   const snap = await getSettingsSnapshot();
   const format = snap.settings.numbering.collection;
+  const expenseFormat = snap.settings.numbering.expense;
   const year = input.date.getUTCFullYear();
   await ensureSeries(db, "COLLECTION", year, format);
+  if (postsExpenses) await ensureSeries(db, "EXPENSE", year, expenseFormat);
   const uploads = await prepareUploads(files);
 
   try {
@@ -401,6 +557,22 @@ export async function recordCollection(
           if (!acct || !acct.active) {
             throw new DocRuleError("Pick an active cash account, or leave it blank (Not assigned).", "cashAccountId");
           }
+        }
+
+        // A cash-affecting deduction row (fee / kept amount) posts a
+        // linked expense on the collection's account, below. With no
+        // account picked, that expense lands account-less: the cash
+        // position never sees it, while the full amount received still
+        // counts as unassigned inflow — cash would read high by
+        // exactly the deduction. Refuse it while cash is on.
+        // Settlement-only rows move no cash (postsExpenses is false)
+        // and stay allowed; with cash off there is no cash position to
+        // overstate, so the pinned account-less expense design stands.
+        if (!input.cashAccountId && postsExpenses && (await isCashEnabled())) {
+          throw new DocRuleError(
+            "Pick the cash account the fee or deduction came out of — it can't sit on an unassigned collection.",
+            "cashAccountId",
+          );
         }
 
         // Digit-only / DR-prefixed receiptNo is a CR booklet serial (range + used/spoiled).
@@ -441,6 +613,7 @@ export async function recordCollection(
             checkDate: input.checkDate,
             receiptNo,
             amountReceived: input.amountReceived,
+            feeAmount,
             cashAccountId: input.cashAccountId ?? null,
             notes: input.notes,
             isDeposit: input.isDeposit ?? false,
@@ -492,24 +665,42 @@ export async function recordCollection(
             // Staff may record standard SO codes; custom rates need Admin.
             // Fail closed when the SO has no standard codes — any posted codes need Admin.
             if (!actor.isAdmin && lines.length) {
-              if (!soCodes.length) {
-                throw new DocRuleError(
-                  "Only an Admin can set withholding rates when the sales order has none.",
-                  "allocations",
-                );
+              // Staff may record the SO's codes and any line on the ATC
+              // catalogue — the certificate they are copying carries
+              // catalogue ATCs (ERP payment-entry model, 2026-11-28:
+              // lines are chosen by staff from the certificate, never
+              // generated from a pick). A rate/ATC pair on neither list
+              // is a custom rate and still needs an Admin; fail closed.
+              const standard = new Set(soCodes.map((c) => `${c.atcCode ?? ""}|${Number(c.rate)}`));
+              // The catalogue is DEFINED in code (Pass 3 -
+              // quotes/withholding-defaults.ts); the WithholdingRate
+              // table below is its Settings-managed copy, seeded from
+              // those same rows. Consult the definition as well as the
+              // table: on a database whose base seed has not run the
+              // table is empty, and the standard BIR pairs must still
+              // record. Active Settings rows (incl. admin-added rates)
+              // count too.
+              for (const r of WITHHOLDING_DEFAULT_CATALOG) {
+                if (r.active) standard.add(`${r.atcCode}|${Number(r.rate)}`);
               }
-              const standard = new Set(soCodes.map((c) => `${c.atcCode ?? ""}:${c.rate}`));
+              const catalogue = await tx.withholdingRate.findMany({
+                where: { active: true },
+                select: { atcCode: true, rate: true },
+              });
+              for (const r of catalogue) standard.add(`${r.atcCode ?? ""}|${Number(r.rate)}`);
               for (const line of lines) {
-                const key = `${line.atcCode ?? ""}:${line.rate}`;
+                const key = `${line.atcCode ?? ""}|${Number(line.rate)}`;
                 if (!standard.has(key)) {
                   throw new DocRuleError(
-                    "Only an Admin can override withholding rates on a 2307. Use the rates from the sales order.",
+                    soCodes.length
+                      ? "Only an Admin can override withholding rates on a 2307. Use a rate from the ATC list or the sales order."
+                      : "Only an Admin can set withholding rates when the sales order has none.",
                     "allocations",
                   );
                 }
               }
             }
-            await upsert2307(tx, {
+            const w2307 = await upsert2307(tx, {
               billingId: a.billingId,
               collectionId: collection.id,
               customerId: customer.id,
@@ -519,8 +710,198 @@ export async function recordCollection(
               lines,
               codesWereProvided: !!(codes && codes.length > 0),
             });
+            // Settlement-ledger mirror (finding 1397): one WITHHOLDING
+            // deduction row per billing, linked to its 2307 record. The
+            // allocation + 2307 rows stay the source of truth; this row
+            // never posts an expense and never touches the cash account.
+            if (w2307) {
+              await tx.collectionDeduction.create({
+                data: {
+                  collectionId: collection.id,
+                  kind: "WITHHOLDING",
+                  label: null,
+                  amount: wh,
+                  cashAffecting: false,
+                  expenseId: null,
+                  billingId: a.billingId,
+                  withholding2307Id: w2307.id,
+                },
+              });
+            }
           }
         }
+        // Settlement-only rows settle the billings they land on: spread
+        // their total across the touched billings, oldest first (the
+        // `open` list is due-date order), each billing taking no more
+        // than what is left of its balance after its prior settlements
+        // and this collection's cash + withholding. The shares are
+        // stored below as one deduction row per billing (the
+        // WITHHOLDING mirror pattern), and the recompute after this
+        // block counts them toward the billings' statuses.
+        const settlementTotal = settlementOnlyTotal(deductionRows);
+        const allocByBilling = new Map(allocInputs.map((a) => [a.billingId, a]));
+        const settlementShares =
+          toScaled(settlementTotal, 2) > 0n
+            ? distributeSettlementOnly(
+                settlementTotal,
+                open
+                  .filter((b) => touched.has(b.id))
+                  .map((b) => {
+                    const a = allocByBilling.get(b.id);
+                    const room =
+                      toScaled(b.amount, 2) -
+                      toScaled(b.alreadyCash, 2) -
+                      toScaled(b.alreadyWithholding, 2) -
+                      toScaled(b.alreadySettled ?? "0", 2) -
+                      toScaled(money(a?.cashApplied || "0"), 2) -
+                      toScaled(money(a?.withholdingApplied || "0"), 2);
+                    return { billingId: b.id, room: fromScaled(room > 0n ? room : 0n, 2) };
+                  }),
+              )
+            : [];
+        // Mutable copy of the shares: each settlement-only row below
+        // consumes them in order until it is fully placed.
+        const shareLeft = new Map(settlementShares.map((s) => [s.billingId, toScaled(s.amount, 2)]));
+        const shareOrder = settlementShares.map((s) => s.billingId);
+
+        // --- Collection deductions (ERP payment-entry model): every
+        // cash-affecting row posts a linked expense on the SAME cash
+        // account as the collection, so the account lands net of what
+        // the channel / payer kept (received − cash-affecting rows);
+        // settlement-only rows post no expense — their per-billing
+        // shares are stored on the rows themselves (billingId set) and
+        // settle the billings at the recompute below; this block never
+        // writes a Billing row directly. Each expense links to the sale
+        // of the first allocated billing (the gateway-fee pattern,
+        // Gap 7); an unallocated collection (credit / deposit) links no
+        // sale. The FEE total and the first FEE expense stay mirrored
+        // on the collection's legacy feeAmount / feeExpenseId fields.
+        let feeExpenseNumber: string | null = null;
+        let firstFeeExpenseId: string | null = null;
+        if (hasDeductions) {
+          const touchedBillings = input.allocations.filter((a) => touched.has(a.billingId));
+          const firstBilling = open.find((b) => b.id === touchedBillings[0]?.billingId);
+          const linkedSo = firstBilling
+            ? await tx.salesOrder.findUnique({
+                where: { id: firstBilling.salesOrderId },
+                select: { number: true, businessId: true },
+              })
+            : null;
+          const billingRows = touchedBillings.length
+            ? await tx.billing.findMany({
+                where: { id: { in: touchedBillings.map((a) => a.billingId) } },
+                select: { id: true, number: true },
+              })
+            : [];
+          const numberById = new Map(billingRows.map((b) => [b.id, b.number]));
+          const billingNumbers = touchedBillings
+            .map((a) => numberById.get(a.billingId))
+            .filter((n): n is string => !!n);
+          for (const row of deductionRows) {
+            let expenseId: string | null = null;
+            if (row.cashAffecting && feeCategory) {
+              const expenseNumber = await allocateDocNumber(tx, "EXPENSE", year, expenseFormat);
+              const exp = await tx.expense.create({
+                data: {
+                  number: expenseNumber,
+                  date: input.date,
+                  supplierId: null,
+                  payeeText: COLLECTION_METHOD_LABELS[input.method],
+                  categoryId: feeCategory.id,
+                  amount: row.amount,
+                  withholdingApplied: "0",
+                  cashAccountId: input.cashAccountId ?? null,
+                  receiptNo: null,
+                  notes: deductionExpenseNotes(row, number, billingNumbers),
+                  salesOrderId: firstBilling?.salesOrderId ?? null,
+                  purchaseOrderId: null,
+                  businessId: linkedSo?.businessId ?? null,
+                  createdById: actor.id,
+                },
+              });
+              expenseId = exp.id;
+              if (row.kind === "FEE" && !firstFeeExpenseId) {
+                firstFeeExpenseId = exp.id;
+                feeExpenseNumber = expenseNumber;
+              }
+              await writeAudit(tx, {
+                userId: actor.id,
+                entityType: "Expense",
+                entityId: exp.id,
+                action: "create",
+                after: {
+                  number: expenseNumber,
+                  date: ymd(input.date),
+                  payee: COLLECTION_METHOD_LABELS[input.method],
+                  category: feeCategory.label,
+                  amount: row.amount,
+                  withholdingApplied: "0.00",
+                  cashAccount: input.cashAccountId ?? null,
+                  ...(linkedSo ? { salesOrder: linkedSo.number } : {}),
+                  source: `Collection ${number}`,
+                },
+              });
+            }
+            if (row.cashAffecting) {
+              await tx.collectionDeduction.create({
+                data: {
+                  collectionId: collection.id,
+                  kind: row.kind,
+                  label: row.label,
+                  amount: row.amount,
+                  cashAffecting: row.cashAffecting,
+                  expenseId,
+                },
+              });
+            } else {
+              // Settlement-only: one stored row per billing share, each
+              // naming the billing it settles; any part that fits no
+              // billing stays as one unplaced row, as before.
+              let left = toScaled(row.amount, 2);
+              for (const billingId of shareOrder) {
+                if (left <= 0n) break;
+                const avail = shareLeft.get(billingId) ?? 0n;
+                if (avail <= 0n) continue;
+                const take = avail < left ? avail : left;
+                shareLeft.set(billingId, avail - take);
+                left -= take;
+                await tx.collectionDeduction.create({
+                  data: {
+                    collectionId: collection.id,
+                    kind: row.kind,
+                    label: row.label,
+                    amount: fromScaled(take, 2),
+                    cashAffecting: false,
+                    expenseId: null,
+                    billingId,
+                  },
+                });
+              }
+              if (left > 0n) {
+                await tx.collectionDeduction.create({
+                  data: {
+                    collectionId: collection.id,
+                    kind: row.kind,
+                    label: row.label,
+                    amount: fromScaled(left, 2),
+                    cashAffecting: false,
+                    expenseId: null,
+                  },
+                });
+              }
+            }
+          }
+          if (firstFeeExpenseId) {
+            await tx.collection.update({
+              where: { id: collection.id },
+              data: { feeExpenseId: firstFeeExpenseId },
+            });
+          }
+        }
+
+        // Recompute after the deduction rows exist: the settlement-only
+        // shares stored above count toward the billings' statuses.
+        // Every share lands on a touched billing, so this set is complete.
         for (const billingId of touched) await recomputeBillingStatus(tx, billingId, actor.id);
 
         await createAttachments(tx, uploads, { collectionId: collection.id }, actor.id);
@@ -539,6 +920,17 @@ export async function recordCollection(
             method: input.method,
             receiptNo: input.receiptNo,
             amountReceived: input.amountReceived,
+            ...(hasFee ? { feeAmount, feeExpense: feeExpenseNumber } : {}),
+            ...(hasDeductions
+              ? {
+                  deductions: deductionRows.map((r) => ({
+                    kind: r.kind,
+                    label: r.label,
+                    amount: r.amount,
+                    cashAffecting: r.cashAffecting,
+                  })),
+                }
+              : {}),
             cashAccountId: input.cashAccountId ?? null,
             cashApplied: fromScaled(cashApplied, 2),
             unappliedCredit: credit,
@@ -550,6 +942,11 @@ export async function recordCollection(
       }, DOC_TX),
     );
     await notifyPaymentReceived(collection.id, actor.id);
+    // Adoption item 8: email alert for the team (post-commit, never throws).
+    await notifyCollectionRecorded(collection.id, actor.id).catch(() => {});
+    // Adoption item 16: payment-received email to the customer, one per
+    // billing settled (post-commit, never throws).
+    await notifyCustomerPaymentReceived(collection.id, actor.id).catch(() => {});
     return collection;
   } catch (e) {
     await discardUploads(uploads);
@@ -563,7 +960,7 @@ export async function recordCollection(
  */
 export async function applyCustomerCredit(input: ApplyCreditInput, actor: CollectionActor) {
   assertManageBilling(actor);
-  return withTxRetry(() =>
+  const result = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       await lockCustomer(tx, input.customerId);
       const collectionIds = [...new Set(input.allocations.map((a) => a.collectionId))].sort();
@@ -600,6 +997,9 @@ export async function applyCustomerCredit(input: ApplyCreditInput, actor: Collec
       // Simulate incremental application for validation.
       const sim = new Map(open.map((b) => [b.id, { ...b }]));
       const touched = new Set<string>();
+      // Cash actually written per billing, for the post-commit customer
+      // email (notifyCustomerCreditApplied).
+      const appliedByBilling = new Map<string, bigint>();
 
       for (const a of input.allocations) {
         const cash = toScaled(a.cashApplied, 2);
@@ -629,8 +1029,15 @@ export async function applyCustomerCredit(input: ApplyCreditInput, actor: Collec
             "allocations",
           );
         }
+        // Remaining room excludes settlement-only shares already placed
+        // on the billing (billingsForAlloc's alreadySettled, the PR #398
+        // definition): credit is cash, and cash applied past
+        // amount - cash - withholding - settled would settle it twice.
         const rem =
-          toScaled(billing.amount, 2) - toScaled(billing.alreadyCash, 2) - toScaled(billing.alreadyWithholding, 2);
+          toScaled(billing.amount, 2) -
+          toScaled(billing.alreadyCash, 2) -
+          toScaled(billing.alreadyWithholding, 2) -
+          toScaled(billing.alreadySettled ?? "0", 2);
         // Applied amount is cash-only; credit consumed must equal applied amount.
         if (cash > rem) {
           throw new DocRuleError(
@@ -653,6 +1060,7 @@ export async function applyCustomerCredit(input: ApplyCreditInput, actor: Collec
         creditLeft.set(a.collectionId, left - cash);
         billing.alreadyCash = fromScaled(toScaled(billing.alreadyCash, 2) + cash, 2);
         touched.add(a.billingId);
+        appliedByBilling.set(a.billingId, (appliedByBilling.get(a.billingId) ?? 0n) + cash);
       }
 
       for (const billingId of touched) await recomputeBillingStatus(tx, billingId, actor.id);
@@ -665,9 +1073,21 @@ export async function applyCustomerCredit(input: ApplyCreditInput, actor: Collec
         after: { creditApplied: input.allocations.length, billings: [...touched] },
         diff: false,
       });
-      return { applied: input.allocations.length, billings: [...touched] };
+      return {
+        applied: input.allocations.length,
+        billings: [...touched],
+        perBilling: [...appliedByBilling].map(([billingId, cash]) => ({
+          billingId,
+          cashApplied: fromScaled(cash, 2),
+        })),
+      };
     }, DOC_TX),
   );
+  // Adoption item 16 follow-up: held credit announces itself when it is
+  // APPLIED to a billing — the moment the collection-time email promised
+  // and skipped while the money was held (post-commit, never throws).
+  await notifyCustomerCreditApplied(input.customerId, result.perBilling, actor.id).catch(() => {});
+  return result;
 }
 
 export async function voidCollection(id: string, reason: string, actor: CollectionActor) {
@@ -683,7 +1103,12 @@ export async function voidCollection(id: string, reason: string, actor: Collecti
       await tx.$queryRaw`SELECT \`id\` FROM \`Collection\` WHERE \`id\` = ${id} FOR UPDATE`;
       const before = await tx.collection.findUnique({
         where: { id },
-        include: { allocations: true, withholdings: true },
+        include: {
+          allocations: true,
+          withholdings: true,
+          feeExpense: true,
+          deductions: { include: { expense: true } },
+        },
       });
       if (!before) throw new DocRuleError("Collection not found.");
       if (before.status === "VOID") throw new DocRuleError("This collection is already void.");
@@ -719,6 +1144,50 @@ export async function voidCollection(id: string, reason: string, actor: Collecti
           });
         }
       }
+      // Deduction expenses (PR #354 fee, generalised): void every
+      // expense this collection posted — the legacy feeExpense link and
+      // every deduction row's expense, deduped by id — mirroring
+      // voidExpense's semantics inline: status VOID + reason, a
+      // DocumentVoid snapshot, and an audit row. Posted-balance math
+      // excludes VOID expenses, so the cash account un-lands every
+      // cash-affecting deduction together with the collection.
+      // Settlement-only and WITHHOLDING rows posted no expense.
+      type LinkedExpense = NonNullable<typeof before.feeExpense>;
+      const voidLinkedExpense = async (expense: LinkedExpense) => {
+        const voidReason = `Voided with collection ${before.number}: ${why}`;
+        await tx.expense.update({
+          where: { id: expense.id },
+          data: { status: "VOID", voidedAt: now, voidReason },
+        });
+        await tx.documentVoid.create({
+          data: {
+            docType: "EXPENSE",
+            docNumber: expense.number,
+            docId: expense.id,
+            reason: voidReason,
+            snapshot: JSON.parse(JSON.stringify(expense)) as Prisma.InputJsonValue,
+            voidedById: actor.id,
+            voidedAt: now,
+          },
+        });
+        await writeAudit(tx, {
+          userId: actor.id,
+          entityType: "Expense",
+          entityId: expense.id,
+          action: "void",
+          before: { status: "POSTED", amount: money(expense.amount) },
+          after: { status: "VOID", voidReason },
+          diff: false,
+        });
+      };
+      const linkedExpenses = new Map<string, LinkedExpense>();
+      if (before.feeExpense) linkedExpenses.set(before.feeExpense.id, before.feeExpense);
+      for (const d of before.deductions) {
+        if (d.expense) linkedExpenses.set(d.expense.id, d.expense);
+      }
+      for (const expense of linkedExpenses.values()) {
+        if (expense.status !== "VOID") await voidLinkedExpense(expense);
+      }
       for (const a of before.allocations) await recomputeBillingStatus(tx, a.billingId, actor.id);
 
       await tx.documentVoid.create({
@@ -738,7 +1207,14 @@ export async function voidCollection(id: string, reason: string, actor: Collecti
         entityId: id,
         action: "void",
         before: { status: "POSTED", amountReceived: money(before.amountReceived) },
-        after: { status: "VOID", voidReason: why },
+        after: {
+          status: "VOID",
+          voidReason: why,
+          ...(before.feeExpense ? { feeExpense: before.feeExpense.number } : {}),
+          ...(before.deductions.length
+            ? { deductions: before.deductions.map((d) => ({ kind: d.kind, amount: money(d.amount) })) }
+            : {}),
+        },
         diff: false,
       });
       return after;
@@ -866,7 +1342,7 @@ export async function applyCreditSimple(customerId: string, billingId: string, a
   assertManageBilling(actor);
   const want = toScaled(amount, 2);
   if (want <= 0n) throw new DocRuleError("Enter an amount greater than 0.", "amount");
-  return withTxRetry(() =>
+  const result = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       await lockCustomer(tx, customerId);
       await lockBillings(tx, [billingId]);
@@ -876,6 +1352,13 @@ export async function applyCreditSimple(customerId: string, billingId: string, a
           allocations: { where: { collection: { status: "POSTED" } } },
           // Audit D: only POSTED returns count — a voided return un-applies its credit.
           creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+          // Settlement-only shares placed on the billing already settled
+          // part of it without cash — the open balance must exclude them,
+          // or credit could be applied past what is truly still owed.
+          collectionDeductions: {
+            where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+            select: { amount: true },
+          },
         },
       });
       if (!billing || billing.customerId !== customerId) {
@@ -887,10 +1370,12 @@ export async function applyCreditSimple(customerId: string, billingId: string, a
         billing.allocations.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n) +
         billing.creditApplications.reduce((a, x) => a + toScaled(money(String(x.cashApplied)), 2), 0n);
       const whApplied = billing.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n);
+      const settledApplied = billing.collectionDeductions.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n);
       const remaining = toScaled(
         billingBalance(money(billing.amount), {
           cashApplied: fromScaled(cashApplied, 2),
           withholdingApplied: fromScaled(whApplied, 2),
+          settledApplied: fromScaled(settledApplied, 2),
         }),
         2,
       );
@@ -987,7 +1472,19 @@ export async function applyCreditSimple(customerId: string, billingId: string, a
         after: { creditApplied: planned.length, billings: [billingId] },
         diff: false,
       });
-      return { applied: planned.length, billings: [billingId] };
+      // Cash actually written to this billing across all FIFO sources,
+      // for the post-commit customer email (notifyCustomerCreditApplied).
+      const appliedTotal = planned.reduce((a, r) => a + toScaled(r.cashApplied, 2), 0n);
+      return {
+        applied: planned.length,
+        billings: [billingId],
+        perBilling: [{ billingId, cashApplied: fromScaled(appliedTotal, 2) }],
+      };
     }, DOC_TX),
   );
+  // Adoption item 16 follow-up: applying held credit (collection cash or
+  // return credit) is when the customer hears about it (post-commit,
+  // never throws).
+  await notifyCustomerCreditApplied(customerId, result.perBilling, actor.id).catch(() => {});
+  return result;
 }

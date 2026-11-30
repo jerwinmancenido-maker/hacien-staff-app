@@ -8,6 +8,7 @@ import { Avatar, Chip, EmptyState } from "./ui";
 import { CheckIcon, CopyIcon, MailIcon, PhoneIcon, PlusIcon } from "./Icons";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { makeMainAction, setContactActiveAction } from "@/app/(app)/contacts/actions";
+import { signalSessionExpired } from "@/components/useFormAction";
 
 export type ContactCardsProps = {
   contacts: Contact[];
@@ -33,15 +34,17 @@ export function ContactCards({
 
   function handleMakeMain(id: string) {
     startTransition(async () => {
-      await makeMainAction(id);
-      router.refresh();
+      const res = await makeMainAction(id);
+      signalSessionExpired(res);
+      if (!res.sessionExpired) router.refresh();
     });
   }
 
   function handleSetActive(id: string, active: boolean) {
     startTransition(async () => {
-      await setContactActiveAction(id, active);
-      router.refresh();
+      const res = await setContactActiveAction(id, active);
+      signalSessionExpired(res);
+      if (!res.sessionExpired) router.refresh();
     });
   }
 

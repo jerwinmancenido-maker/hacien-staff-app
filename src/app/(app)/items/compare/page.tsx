@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ListQueryLink } from "@/components/Sidebar";
 import { requireCostPage } from "@/lib/auth/current-user";
 import { listSupplierPriceComparison } from "@/lib/items/history";
 import { formatDate, formatPeso } from "@/lib/format";
@@ -31,9 +32,9 @@ export default async function ItemComparePage({ searchParams }: { searchParams: 
         <button className="btn secondary" type="submit">
           Compare
         </button>
-        <Link className="btn secondary" href="/items">
+        <ListQueryLink className="btn secondary" href="/items">
           Back to items
-        </Link>
+        </ListQueryLink>
       </form>
       {!item ? (
         <p className="faint">Type an item description, or follow a Compare suppliers link from the Items page.</p>

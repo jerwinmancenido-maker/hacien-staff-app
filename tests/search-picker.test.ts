@@ -91,3 +91,67 @@ describe("the highlighted row stays visible (Bugbot PR #175)", () => {
     expect(src).toContain("ref={listRef}");
   });
 });
+
+describe("picker matches meta as well as label (search by amount / date)", () => {
+  const recordOptions: SearchPickerOption[] = [
+    { id: "so-1", label: "SO-2026-0005 — TESDA", meta: "₱155,965.00 · Nov 10, 2026" },
+    { id: "so-2", label: "SO-2026-0004 — ARTA", meta: "₱598,000.00 · Nov 11, 2026" },
+  ];
+
+  it("finds a record by an amount fragment in its meta", () => {
+    expect(pickerRows(recordOptions, "No linked order", "598").map((r) => r.id)).toEqual(["so-2"]);
+    expect(pickerRows(recordOptions, "No linked order", "155,965").map((r) => r.id)).toEqual(["so-1"]);
+  });
+
+  it("finds a record by a date fragment in its meta", () => {
+    expect(pickerRows(recordOptions, "No linked order", "nov 10").map((r) => r.id)).toEqual(["so-1"]);
+  });
+
+  it("still finds records by name and number fragments in the label", () => {
+    expect(pickerRows(recordOptions, "No linked order", "tesda").map((r) => r.id)).toEqual(["so-1"]);
+    expect(pickerRows(recordOptions, "No linked order", "0004").map((r) => r.id)).toEqual(["so-2"]);
+  });
+
+  it("a query matching nothing yields no rows, not even the empty row", () => {
+    expect(pickerRows(recordOptions, "No linked order", "zzz")).toEqual([]);
+  });
+
+  it("options without meta still filter on the label alone", () => {
+    expect(pickerRows(options, "—", "metro").map((r) => r.id)).toEqual(["sup-b"]);
+  });
+});
+
+describe("wide panel for narrow anchors (finding 1408)", () => {
+  const src = readFileSync(path.join(process.cwd(), "src/components/SearchPicker.tsx"), "utf8");
+  const css = readFileSync(path.join(process.cwd(), "src/app/globals.css"), "utf8");
+  const docEditor = readFileSync(path.join(process.cwd(), "src/components/docs/DocumentEditor.tsx"), "utf8");
+
+  it("SearchPicker opts in via widePanel and only then adds the wide class", () => {
+    expect(src).toContain("widePanel?: boolean");
+    expect(src).toContain('`quote-picker${widePanel ? " quote-picker-wide" : ""}`');
+  });
+
+  it("the wide rule grows the anchored panel with a min-width and frees the right edge", () => {
+    const start = css.indexOf(".quote-picker.quote-picker-wide {");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const rule = css.slice(start, css.indexOf("}", start));
+    expect(rule).toContain("right: auto");
+    expect(rule).toContain("min-width: calc(260px * var(--ui-scale, 1))");
+    expect(rule).toContain("max-width: calc(100vw");
+  });
+
+  it("the shared .quote-picker rule itself is untouched (other pickers unchanged)", () => {
+    const start = css.indexOf(".quote-picker {");
+    const rule = css.slice(start, css.indexOf("}", start));
+    expect(rule).toContain("left: 0");
+    expect(rule).toContain("right: 0");
+    expect(rule).not.toContain("min-width");
+  });
+
+  it("only the document line supplier picker opts in", () => {
+    const cell = docEditor.slice(docEditor.indexOf('data-label="Supplier"'));
+    expect(cell.slice(0, 400)).toContain("widePanel");
+    expect(src.split("widePanel").length - 1).toBeGreaterThan(0);
+    expect(docEditor.match(/widePanel/g)?.length).toBe(1);
+  });
+});

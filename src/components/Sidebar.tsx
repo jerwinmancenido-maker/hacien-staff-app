@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { createContext, useContext, useEffect, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { BookIcon, BoxIcon, CartIcon, CoinIcon, FileIcon, GearIcon, HomeIcon, ListIcon, TruckIcon, UsersIcon } from "./Icons";
 import { FALLBACK_SHORT_NAME } from "@/lib/settings/identity";
@@ -18,11 +18,13 @@ type Item = {
   booksOnly?: boolean;
   cashOnly?: boolean;
   payablesOnly?: boolean;
+  approveOnly?: boolean;
 };
 
 const MAIN: Item[] = [
   { href: "/", label: "Home", icon: <HomeIcon /> },
   { href: "/customers", label: "Customers", icon: <UsersIcon /> },
+  { href: "/contacts", label: "Contacts", icon: <UsersIcon /> },
   { href: "/suppliers", label: "Suppliers", icon: <TruckIcon /> },
 ];
 
@@ -37,6 +39,7 @@ const LATER: Item[] = [
   { href: "/payables", label: "Payables", icon: <CoinIcon />, payablesOnly: true },
   { href: "/cash", label: "Cash", icon: <CoinIcon />, cashOnly: true },
   { href: "/books", label: "Books", icon: <BookIcon />, booksOnly: true },
+  { href: "/approvals", label: "Approvals", icon: <ListIcon />, approveOnly: true },
   { href: "/reminders", label: "Reminders", icon: <ListIcon /> },
 ];
 
@@ -53,6 +56,7 @@ type DealsNavFlags = {
   payablesEnabled?: boolean;
   booksEnabled?: boolean;
   canViewBooks?: boolean;
+  canApprove?: boolean;
 };
 
 /** Pure filter for Deals nav — unit-tested for CASH / PAYABLES / BOOKS feature gating. */
@@ -63,6 +67,7 @@ export function filterDealsNavItems<
     cashOnly?: boolean;
     payablesOnly?: boolean;
     booksOnly?: boolean;
+    approveOnly?: boolean;
   },
 >(items: readonly T[], flags: DealsNavFlags): T[] {
   const {
@@ -72,6 +77,7 @@ export function filterDealsNavItems<
     payablesEnabled = false,
     booksEnabled = false,
     canViewBooks = false,
+    canApprove = false,
   } = flags;
   return items.filter(
     (i) =>
@@ -79,7 +85,102 @@ export function filterDealsNavItems<
       (!i.editOnly || canEdit) &&
       (!i.cashOnly || cashEnabled) &&
       (!i.payablesOnly || payablesEnabled) &&
-      (!i.booksOnly || (booksEnabled && canViewBooks)),
+      (!i.booksOnly || (booksEnabled && canViewBooks)) &&
+      (!i.approveOnly || canApprove),
+  );
+}
+
+/**
+ * List query-state memory (finding 1362): a list's filters live in its URL
+ * (?q=, ?status=, ?page=), but the paths back from a record page — the
+ * sidebar item and the breadcrumb trail — are bare hrefs, so returning
+ * dropped the filters while browser Back kept them. The recorder remembers
+ * each path's last query string for the tab session; the sidebar items and
+ * the breadcrumb's section links then carry that query back. One mechanism
+ * for every list -> record -> return path in the app.
+ */
+export const LIST_QUERY_PREFIX = "hsa:list-query:";
+
+export function recordListQuery(path: string, search: string): void {
+  try {
+    if (search) sessionStorage.setItem(LIST_QUERY_PREFIX + path, search);
+    else sessionStorage.removeItem(LIST_QUERY_PREFIX + path);
+  } catch {
+    /* storage unavailable (SSR, privacy mode) — the memory is best-effort */
+  }
+}
+
+export function readListQueryMemory(): Record<string, string> {
+  const memory: Record<string, string> = {};
+  try {
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (key && key.startsWith(LIST_QUERY_PREFIX)) {
+        const value = sessionStorage.getItem(key);
+        if (value) memory[key.slice(LIST_QUERY_PREFIX.length)] = value;
+      }
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  return memory;
+}
+
+/** A nav/breadcrumb href with the path's remembered list query re-attached. */
+export function listQueryHref(href: string, memory: Record<string, string>): string {
+  const search = memory[href];
+  return search ? `${href}?${search}` : href;
+}
+
+/** Remembers the current URL's query string under its path (finding 1362). */
+export function ListQueryRecorder() {
+  const path = usePathname();
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    if (path) recordListQuery(path, searchParams.toString());
+  }, [path, searchParams]);
+  return null;
+}
+
+const listQuerySubscribe = () => () => undefined;
+const listQueryServerSnapshot = () => "{}";
+function listQueryClientSnapshot(): string {
+  const memory = readListQueryMemory();
+  const sorted = Object.fromEntries(Object.entries(memory).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return JSON.stringify(sorted);
+}
+
+/**
+ * Snapshot of the list-query memory (sessionStorage is the external store;
+ * useSyncExternalStore, the ModalPortal pattern, re-reads it on every render
+ * the router produces — navigations included — with a bare server snapshot,
+ * so first paint matches the server and links pick the memory up on the
+ * next navigation).
+ */
+function useListQueryMemory(): Record<string, string> {
+  const snapshot = useSyncExternalStore(listQuerySubscribe, listQueryClientSnapshot, listQueryServerSnapshot);
+  return useMemo(() => JSON.parse(snapshot) as Record<string, string>, [snapshot]);
+}
+
+/**
+ * A link back to a list that carries the list's remembered query with it
+ * (finding 1362) — for the in-page "← Back to …" returns on record and
+ * sub-pages, so they behave like the sidebar and breadcrumb returns.
+ */
+export function ListQueryLink({
+  href,
+  className,
+  children,
+}: {
+  href: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const memory = useListQueryMemory();
+  return (
+    <Link href={listQueryHref(href, memory)} className={className}>
+      {children}
+    </Link>
   );
 }
 
@@ -96,6 +197,7 @@ export function SidebarNav({
   booksEnabled = false,
   cashEnabled = false,
   payablesEnabled = false,
+  canApprove = false,
   storeOrdersPaidCount = 0,
 }: {
   isAdmin: boolean;
@@ -105,12 +207,14 @@ export function SidebarNav({
   booksEnabled?: boolean;
   cashEnabled?: boolean;
   payablesEnabled?: boolean;
+  canApprove?: boolean;
   storeOrdersPaidCount?: number;
 }) {
   const path = usePathname();
+  const memory = useListQueryMemory();
   const isActive = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
   const render = (i: Item) => (
-    <Link key={i.href} href={i.href} className={`nav-item${isActive(i.href) ? " active" : ""}${i.soon ? " soon" : ""}`} aria-current={isActive(i.href) ? "page" : undefined}>
+    <Link key={i.href} href={listQueryHref(i.href, memory)} className={`nav-item${isActive(i.href) ? " active" : ""}${i.soon ? " soon" : ""}`} aria-current={isActive(i.href) ? "page" : undefined}>
       {i.icon}
       <span>{i.label}</span>
       {i.soon && <span className="soon-tag" title="Coming soon">soon</span>}
@@ -130,6 +234,7 @@ export function SidebarNav({
         payablesEnabled,
         booksEnabled,
         canViewBooks,
+        canApprove,
       }).map(render)}
       {isAdmin && (
         <>
@@ -193,6 +298,7 @@ const CRUMB_LABELS: Record<string, string> = {
   items: "Items",
   dispatch: "Dispatch",
   reminders: "Reminders",
+  approvals: "Approvals",
   profit: "Monthly profit",
   new: "New",
   edit: "Edit",
@@ -264,18 +370,67 @@ export function RecordBreadcrumbLabel({ label }: { label: string }) {
   return null;
 }
 
+export type CrumbTrailEntry = { label: string; href: string };
+
+/**
+ * The breadcrumb trail as linkable entries: each kept segment's href is its
+ * cumulative path (the list or section it names), so the trail back from a
+ * record page can carry the list query the memory holds (finding 1362).
+ * Labels mirror breadcrumbLabelsForPath exactly — same special cases, same
+ * segment dropping, same "Record" de-duplication.
+ */
+export function breadcrumbTrailForPath(path: string, recordLabel?: string): CrumbTrailEntry[] {
+  const parts = path.split("/").filter(Boolean);
+  if (parts[0] === "books" && parts[1] === "tax" && parts[2] === "calendar") {
+    return [
+      { label: "Books", href: "/books" },
+      { label: "Tax calendar", href: "/books/tax/calendar" },
+    ];
+  }
+  if (parts[0] === "books" && parts[1] === "tax") {
+    const rest: CrumbTrailEntry[] = [];
+    parts.slice(2).forEach((segment, j) => {
+      const label = crumbLabel(segment, recordLabel);
+      if (label !== null) rest.push({ label, href: "/books/tax/" + parts.slice(2, j + 3).join("/") });
+    });
+    return [
+      { label: "Books", href: "/books" },
+      { label: "Tax worksheets", href: "/books/tax" },
+      ...rest.filter((e, i) => !(e.label === "Record" && rest[i - 1]?.label === "Record")),
+    ];
+  }
+  if (!parts.length) return [{ label: "Home", href: "/" }];
+  const entries: CrumbTrailEntry[] = [];
+  parts.forEach((segment, idx) => {
+    const label = crumbLabel(segment, recordLabel);
+    if (label !== null) entries.push({ label, href: "/" + parts.slice(0, idx + 1).join("/") });
+  });
+  return entries.filter((e, i) => !(e.label === "Record" && entries[i - 1]?.label === "Record"));
+}
+
 export function Breadcrumb({ rootLabel = FALLBACK_SHORT_NAME }: { rootLabel?: string }) {
   const path = usePathname();
   const { entry } = useContext(RecordCrumbContext);
+  const memory = useListQueryMemory();
   const recordLabel = entry && path && entry.path === path ? entry.label : undefined;
-  const labels = breadcrumbLabelsForPath(path, recordLabel);
-  const crumbs = [rootLabel, "Staff", ...labels];
+  const trail = breadcrumbTrailForPath(path ?? "", recordLabel);
+  const crumbs: { label: string; href: string | null }[] = [
+    { label: rootLabel, href: null },
+    { label: "Staff", href: null },
+    ...trail.map((t) => ({ label: t.label, href: t.href as string | null })),
+  ];
   return (
     <div className="crumbs">
       {crumbs.map((c, i) => (
         <span key={i}>
           {i > 0 && " / "}
-          {i === crumbs.length - 1 ? <b>{c}</b> : c}
+          {i === crumbs.length - 1 ? (
+            <b>{c.label}</b>
+          ) : c.href ? (
+            <Link href={listQueryHref(c.href, memory)}>{c.label}</Link>
+          ) : (
+            c.label
+          )}
         </span>
       ))}
     </div>

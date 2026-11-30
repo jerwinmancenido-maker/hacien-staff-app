@@ -1,5 +1,7 @@
-// Home Sales section against MySQL (TEST_DATABASE_URL). Gross sales match the
-// Non-VAT meter; voids excluded; Staff without manage_billing sees no Sales.
+// Home Sales section against MySQL (TEST_DATABASE_URL). Sales counts
+// confirmed SOs (OPEN/CLOSED, own-company) by SO date; the Billed figures
+// keep matching the Non-VAT meter; voids excluded; Staff without
+// manage_billing sees no Sales.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -12,7 +14,7 @@ const env = vi.hoisted(() => {
 import { db } from "@/lib/db";
 import { loadHomeDashboard } from "@/lib/home/dashboard";
 import { loadHomeSales } from "@/lib/home/sales-data";
-import { manilaMonthKey, shiftMonthKey } from "@/lib/home/sales";
+import { billedOfConfirmedSalesLabel, manilaMonthKey, shiftMonthKey } from "@/lib/home/sales";
 import { getSettingsSnapshot } from "@/lib/settings";
 import { getGrossSalesYtd, getNonVatMeter } from "@/lib/services/non-vat";
 import { recordBilling, voidBilling } from "@/lib/services/billings";
@@ -60,6 +62,31 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
         // version race
       }
     }
+  }
+
+  async function setTaxYear(year: number) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const snap = await getSettingsSnapshot();
+      if (snap.settings.taxYear.year === year) return;
+      const latest = await db.settingsVersion.findFirstOrThrow({ orderBy: { version: "desc" } });
+      const next = { ...snap.settings.taxYear, year };
+      try {
+        await db.settingsVersion.create({
+          data: {
+            version: latest.version + 1,
+            data: { ...snap.settings, taxYear: next } as never,
+            changedKey: "taxYear",
+            before: snap.settings.taxYear,
+            after: next,
+            createdById: admin.id,
+          },
+        });
+        return;
+      } catch {
+        // version race
+      }
+    }
+    throw new Error("setTaxYear: could not write a new settings version");
   }
 
   async function openSo(year: number, unitPrice: string, customerName?: string) {
@@ -148,7 +175,7 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     expect(dashAdmin.header.newQuoteHref).toBe("/quotes/new");
   });
 
-  it("excludes voided billings from months, year total and top customers", async () => {
+  it("Sales counts the confirmed SO by SO date; Billed (Year) still matches Non-VAT; voids excluded from billed", async () => {
     const snap = await getSettingsSnapshot();
     const taxYear = snap.settings.taxYear.year;
     const now = new Date(Date.UTC(taxYear, 9, 15)); // mid-Oct of tax year
@@ -157,6 +184,7 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     const invoiceDate = new Date(Date.UTC(y, m - 1, 10));
 
     const t = tag();
+    // openSo dates the SO Mar 2 of the tax year; contract price = unitPrice.
     const { customer, so } = await openSo(taxYear, "9999999.00", `Sales Void Cust ${t}`);
     const keep = await bill(so.id, "250000.00", invoiceDate);
     const gone = await bill(so.id, "8000.00", invoiceDate);
@@ -165,46 +193,51 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     const sales = await loadHomeSales(admin, { now });
     const meter = await getNonVatMeter(snap.settings.taxYear, now);
     expect(sales).not.toBeNull();
-    // Year total matches Non-VAT (both exclude voids).
-    expect(Number(sales!.thisYear)).toBe(meter.used);
+    // Sales is SO-based now: the March bar carries the order's gross total,
+    // and the SO YTD total includes it — neither follows the billing meter.
+    const marKey = `${taxYear}-03`;
+    const mar = sales!.months.find((row) => row.key === marKey);
+    expect(Number(mar!.amount)).toBeGreaterThanOrEqual(9_999_999);
+    expect(Number(sales!.thisYear)).toBeGreaterThanOrEqual(9_999_999);
+    // Top customers are SO-based: our customer's total is the order gross.
+    const ours = sales!.topCustomers.find((c) => c.customerId === customer.id);
+    if (ours) expect(Number(ours.amount)).toBe(9_999_999);
+
+    // The Non-VAT lockstep now applies ONLY to Billed (Year) on the KPI strip.
+    const dash = await loadHomeDashboard(admin, { now });
+    expect(Number(dash.kpis!.billedThisYear.amount)).toBe(meter.used);
+    expect(Number(sales!.billedThisYear)).toBe(meter.used);
     expect(await getGrossSalesYtd(taxYear, now)).toBe(meter.used);
+    // Billed (Mon) counts the kept October billing; the voided ₱8k is out.
+    expect(Number(sales!.billedThisMonth)).toBeGreaterThanOrEqual(250_000);
 
-    const bar = sales!.months.find((row) => row.key === monthKey);
-    expect(Number(bar!.amount)).toBeGreaterThanOrEqual(250_000);
-
-    // Customer YTD from non-void rows only — voided ₱8k must not count.
     const kept = await db.billing.aggregate({
       where: { customerId: customer.id, status: { not: "VOID" } },
       _sum: { amount: true },
     });
     expect(Number(kept._sum.amount ?? 0)).toBe(250_000);
     expect(keep.status).not.toBe("VOID");
-    // If they make the top-3 cut on this shared DB, their amount is the kept total only.
-    const ours = sales!.topCustomers.find((c) => c.customerId === customer.id);
-    if (ours) expect(Number(ours.amount)).toBe(250_000);
   });
 
-  it("counts a billing on the last calendar day of the month (11:30 PM PHT still that month)", async () => {
-    // invoiceDate is @db.Date — calendar day. 11:30 PM PHT on the last day is still
+  it("counts a confirmed SO in its SO-date month (11:30 PM PHT on the last day still that month)", async () => {
+    // SO date is @db.Date — calendar day. 11:30 PM PHT on the last day is still
     // that Manila calendar day; the DATE column stores that day at 00:00 UTC.
     const snap = await getSettingsSnapshot();
     const taxYear = snap.settings.taxYear.year;
-    // Use March (31 days) of the tax year.
-    const lastDay = new Date(Date.UTC(taxYear, 2, 31)); // Mar 31 DATE
+    // Use March (31 days) of the tax year; openSo dates the SO Mar 2.
     const now = new Date(Date.UTC(taxYear, 2, 31, 15, 30, 0)); // Mar 31 23:30 PHT
     expect(manilaMonthKey(now)).toBe(`${taxYear}-03`);
 
-    const { so } = await openSo(taxYear, "50000.00");
-    await bill(so.id, "777.00", lastDay);
+    await openSo(taxYear, "50000.00");
 
     const sales = await loadHomeSales(admin, { now });
     const mar = sales!.months.find((m) => m.key === `${taxYear}-03`);
-    expect(Number(mar!.amount)).toBeGreaterThanOrEqual(777);
+    expect(Number(mar!.amount)).toBeGreaterThanOrEqual(50_000);
     expect(mar!.isCurrent).toBe(true);
     expect(mar!.isPartial).toBe(true);
   });
 
-  it("year total equals the Non-VAT meter; change % when last month is 0", async () => {
+  it("Billed (Year) equals the Non-VAT meter; Sales year total is the SO total", async () => {
     const snap = await getSettingsSnapshot();
     const taxYear = snap.settings.taxYear.year;
     const now = new Date(Date.UTC(taxYear, 5, 20)); // June
@@ -214,18 +247,14 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     const [ly, lm] = lastKey.split("-").map(Number) as [number, number];
 
     const { so } = await openSo(taxYear, "200000.00");
-    // Bill only this month — last month stays whatever the shared DB has; we
-    // assert the change helper path when lastMonth amount for our isolated
-    // check uses salesChange via a synthetic empty last month by comparing
-    // that year total tracks the meter after our billing.
     await bill(so.id, "1500.00", new Date(Date.UTC(ty, tm - 1, 5)));
-    // Ensure last month also has a known row so change is defined for that key
-    // on a quiet DB slice — optional; at minimum year === meter.
     await bill(so.id, "500.00", new Date(Date.UTC(ly, lm - 1, 5)));
 
     const sales = await loadHomeSales(admin, { now });
     const meter = await getNonVatMeter(snap.settings.taxYear, now);
-    expect(Number(sales!.thisYear)).toBe(meter.used);
+    // Billed (Year) keeps the lockstep; Sales YTD counts the order itself.
+    expect(Number(sales!.billedThisYear)).toBe(meter.used);
+    expect(Number(sales!.thisYear)).toBeGreaterThanOrEqual(200_000);
     expect(sales!.change.label === "—" || /%/.test(sales!.change.label)).toBe(true);
   });
 
@@ -246,7 +275,8 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
 
     const sales = await loadHomeSales(admin, { now });
     const ours = sales!.topCustomers.filter((c) => c.name.includes(t));
-    // Shared DB may already have larger customers; at least our largest should rank if amounts dominate.
+    // Top customers are SO-based now: each of our four orders is ₱500,000
+    // gross regardless of the billed amounts above (₱9k/₱7k/₱5k/₱1k).
     // Assert shape: at most 3, hrefs point at customer pages, amounts descending.
     expect(sales!.topCustomers.length).toBeLessThanOrEqual(3);
     for (let i = 1; i < sales!.topCustomers.length; i++) {
@@ -257,14 +287,17 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     for (const row of sales!.topCustomers) {
       expect(row.href).toBe(`/customers/${row.customerId}`);
     }
-    // Our four customers alone would top as A,B,C — if the global top includes them, order holds.
+    for (const row of ours) {
+      expect(Number(row.amount)).toBe(500_000);
+    }
+    // Equal SO totals tie-break by name: TopA before TopB before TopC.
     if (ours.length >= 3) {
       expect(ours[0]!.name).toContain("TopA");
     }
     expect(a.customer.id).toBeTruthy();
   });
 
-  it("empty chart when no billings fall in the 12-month window", async () => {
+  it("empty chart when no confirmed SOs fall in the 12-month window", async () => {
     // Far-future now: chart months are all zero → empty UI (rows hidden).
     // Top customers / year still follow the settings tax year (Non-VAT window).
     const far = new Date(Date.UTC(2800, 5, 15));
@@ -292,6 +325,88 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     if (dash.kpis!.owedByCustomers.overdueChip) {
       expect(dash.kpis!.owedByCustomers.overdueChip.tone).toBe("overdue");
       expect(dash.kpis!.owedByCustomers.overdueChip.label).toMatch(/^(All overdue|\d+ overdue)$/);
+    }
+  });
+
+  it("Sales YTD follows the calendar year even when the settings tax year lags a year behind", async () => {
+    const snap = await getSettingsSnapshot();
+    const originalYear = snap.settings.taxYear.year;
+    // Fixed "now" in mid-October of the current calendar year, so the
+    // March SO below sits inside both the YTD window and the chart.
+    const calYear = Number(manilaMonthKey(new Date()).slice(0, 4));
+    const fixedNow = new Date(Date.UTC(calYear, 9, 15));
+    expect(manilaMonthKey(fixedNow)).toBe(`${calYear}-10`);
+
+    const t = tag();
+    // openSo dates the SO Mar 2 of the given (calendar) year.
+    const { customer } = await openSo(calYear, "777777.00", `CalYear Cust ${t}`);
+
+    try {
+      // The settings tax year lags one year behind the calendar year --
+      // the state the app sits in every January until someone rolls the
+      // setting over. Sales must not follow it (only Billed (Year) does).
+      await setTaxYear(calYear - 1);
+
+      const sales = await loadHomeSales(admin, { now: fixedNow });
+      expect(sales).not.toBeNull();
+      expect(Number(sales!.thisYear)).toBeGreaterThanOrEqual(777_777);
+      const mar = sales!.months.find((row) => row.key === `${calYear}-03`);
+      expect(mar).toBeDefined();
+      expect(Number(mar!.amount)).toBeGreaterThanOrEqual(777_777);
+      const ours = sales!.topCustomers.find((c) => c.customerId === customer.id);
+      if (ours) expect(Number(ours.amount)).toBe(777_777);
+    } finally {
+      await setTaxYear(originalYear);
+    }
+  });
+
+  it("Billed (Year) percent uses the tax-year window on BOTH sides when the setting lags", async () => {
+    const snap = await getSettingsSnapshot();
+    const originalYear = snap.settings.taxYear.year;
+    const calYear = Number(manilaMonthKey(new Date()).slice(0, 4));
+    const taxYear = calYear - 1;
+    // Mid-October of the calendar year: the lagged tax year is fully past,
+    // so its totals can only move by the rows this test adds.
+    const fixedNow = new Date(Date.UTC(calYear, 9, 15));
+    expect(manilaMonthKey(fixedNow)).toBe(`${calYear}-10`);
+
+    try {
+      await setTaxYear(taxYear);
+      const base = await loadHomeSales(admin, { now: fixedNow });
+      expect(base).not.toBeNull();
+      const baseTaxSales = Number(base!.salesYtdTaxYear);
+      const baseBilled = Number(base!.billedThisYear);
+
+      const t = tag();
+      // Order + billing fully inside the lagged tax year (March).
+      const taxSide = await openSo(taxYear, "400000.00", `TaxWin Cust ${t}`);
+      await bill(taxSide.so.id, "100000.00", new Date(Date.UTC(taxYear, 2, 10)));
+      // A calendar-year order: Sales card YTD material, never part of the
+      // Billed (Year) compare while the setting lags.
+      await openSo(calYear, "900000.00", `CalWin Cust ${t}`);
+
+      const sales = await loadHomeSales(admin, { now: fixedNow });
+      expect(sales).not.toBeNull();
+      // Denominator moved by the tax-year order ONLY (exact delta) — the
+      // calendar-year order did not leak into the tax-year window.
+      expect(Number(sales!.salesYtdTaxYear)).toBe(baseTaxSales + 400_000);
+      // Numerator is the Non-VAT meter figure for the tax year.
+      expect(Number(sales!.billedThisYear)).toBe(baseBilled + 100_000);
+      expect(Number(sales!.billedThisYear)).toBe(await getGrossSalesYtd(taxYear, fixedNow));
+      // The Sales card still counts the calendar year (PR #396 behaviour).
+      expect(Number(sales!.thisYear)).toBeGreaterThanOrEqual(900_000);
+
+      // The composed card line describes ONE period: the tax year.
+      const dash = await loadHomeDashboard(admin, { now: fixedNow });
+      const expected = billedOfConfirmedSalesLabel(sales!.billedThisYear, sales!.salesYtdTaxYear);
+      expect(dash.kpis!.billedThisYear.amount).toBe(sales!.billedThisYear);
+      expect(dash.kpis!.billedThisYear.ofSalesLabel).toBe(expected);
+      // …and it is NOT the old mixed-window label (calendar denominator).
+      expect(dash.kpis!.billedThisYear.ofSalesLabel).not.toBe(
+        billedOfConfirmedSalesLabel(sales!.billedThisYear, sales!.thisYear),
+      );
+    } finally {
+      await setTaxYear(originalYear);
     }
   });
 });

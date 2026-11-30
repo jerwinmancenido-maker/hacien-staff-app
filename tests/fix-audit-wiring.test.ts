@@ -45,12 +45,30 @@ describe("audit fix: collection cash take reserves room for prefilled withholdin
     // Regression: the page mounts with amountReceived "", so a mount-only
     // allocation always computed take 0 and wiped the prefilled split before
     // staff typed anything. The split must follow the typed amount, and rows
-    // staff edited by hand must keep their values.
+    // whose cash staff typed by hand must keep their values.
     const f = src("src/components/billing/CollectionForm.tsx");
     expect(f).toContain("onAmountChange");
-    expect(f).toContain("computeAlloc(openBillings, Number(value) || 0)");
+    // The recompute lives in refreshAllocs (shared with deduction-row
+    // edits, which also move the settlement-only reserve) — the typed
+    // amount still drives it, never the mount-time amount.
+    expect(f).toContain("refreshAllocs(value, dedRows)");
+    expect(f).toContain("computeAlloc(openBillings, Number(amountValue) || 0, staffCodes, settlementOnlyOf(deds))");
     expect(f).toContain("touched.has(i) ? row : fresh[i]!");
     expect(f).toContain("markTouched(i)");
+  });
+
+  it("certificate-first entry keeps the split (finding 1409)", () => {
+    // Regression: editing a billing's 2307 lines marked the WHOLE row as
+    // hand-edited, so when staff typed the certificate first and the amount
+    // second, the amount-driven auto-fill skipped the row and its cash stayed
+    // blank — the settlement could never balance. The 2307 editor now marks
+    // only the codes; the entered lines ride into the recompute as
+    // staffCodes, their withholding reserves room, and the cash follows the
+    // typed amount exactly as in the amount-first order.
+    const f = src("src/components/billing/CollectionForm.tsx");
+    expect(f).toContain("markCodesTouched");
+    expect(f).toContain("codesTouched.has(i) ? row.codes : undefined");
+    expect(f).toContain("staffCodes: (AllocState[\"codes\"] | undefined)[] = []");
   });
 });
 

@@ -72,7 +72,12 @@
   --divider: var(--grey-200);
   --text: var(--ink);
   --text-2: var(--grey-600);
-  --text-3: var(--grey-400);
+  /* Finding 1358: --text-3 was var(--grey-400) #a3a3a3 = 2.52:1 on white,
+     below the 4.5:1 AA bar. #707070 is the closest neutral grey that clears
+     4.5:1 on every light surface this text sits on (white 4.95, page #fafafa
+     4.74, fill #f5f5f5 4.54, booklet paper #f7f7f4 4.61). Dark mode pins its
+     own --text-3 in the dark block below, unchanged. */
+  --text-3: #707070;
   --fill: var(--grey-100);
   --hover: var(--grey-50);
   --green: var(--success);
@@ -468,6 +473,9 @@ a.tracker-card:hover {
 .crumbs b {
   color: var(--text);
   font-weight: 600;
+}
+.crumbs a:hover {
+  text-decoration: underline;
 }
 .topbar .right {
   margin-left: auto;
@@ -1241,20 +1249,22 @@ table.list td[data-col="record"] > div:first-child {
 table.list td[data-col="record"] > div + div {
   overflow-wrap: break-word;
 }
-/* Design term 14: list rows reveal with a 30ms stagger. Opacity only —
-   no transform on table rows — and reduced motion renders the final
-   state with no movement. */
+/* Design term 14: list rows reveal with a short stagger. Opacity only —
+   no transform on table rows. Never start at opacity 0 (ghost rows on
+   slow devices when fill-mode: both held the from-state during delay /
+   main-thread lag). Stagger only the first few rows; reduced motion
+   skips the animation entirely. */
 @keyframes list-row-in {
   from {
-    opacity: 0;
+    opacity: 0.55;
   }
   to {
     opacity: 1;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  table.list tbody tr,
-  .record-list-cards > * {
+  table.list tbody tr:nth-child(-n+4),
+  .record-list-cards > *:nth-child(-n+4) {
     animation: list-row-in 0.18s ease-out both;
   }
   table.list tbody tr:nth-child(2),
@@ -1268,30 +1278,6 @@ table.list td[data-col="record"] > div + div {
   table.list tbody tr:nth-child(4),
   .record-list-cards > *:nth-child(4) {
     animation-delay: 0.09s;
-  }
-  table.list tbody tr:nth-child(5),
-  .record-list-cards > *:nth-child(5) {
-    animation-delay: 0.12s;
-  }
-  table.list tbody tr:nth-child(6),
-  .record-list-cards > *:nth-child(6) {
-    animation-delay: 0.15s;
-  }
-  table.list tbody tr:nth-child(7),
-  .record-list-cards > *:nth-child(7) {
-    animation-delay: 0.18s;
-  }
-  table.list tbody tr:nth-child(8),
-  .record-list-cards > *:nth-child(8) {
-    animation-delay: 0.21s;
-  }
-  table.list tbody tr:nth-child(9),
-  .record-list-cards > *:nth-child(9) {
-    animation-delay: 0.24s;
-  }
-  table.list tbody tr:nth-child(10),
-  .record-list-cards > *:nth-child(10) {
-    animation-delay: 0.27s;
   }
 }
 /* 2307 list ATC on narrow phones — wrap instead of blowing the table. */
@@ -2550,6 +2536,25 @@ pre.json {
     overflow: visible;
   }
 }
+/* Phone and tablet widths: wrap the rail instead of sideways-scrolling
+   it. With a non-first tab active the scrolled first tab rested cut
+   mid-word under the edge fade (finding 1352). Fades are off at this
+   width; the desktop scroll behaviour above 768px is unchanged. */
+@media (max-width: 768px) {
+  .pill-tabs-track {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .pill-tabs-wrap.has-overflow.fade-left .pill-tabs-track,
+  .pill-tabs-wrap.has-overflow.fade-right .pill-tabs-track,
+  .pill-tabs-wrap.has-overflow.fade-left.fade-right .pill-tabs-track {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .toolbar .pill-tabs-track {
+    height: auto;
+  }
+}
 .pill-tab-count {
   font-size: calc(11px * var(--ui-scale, 1));
   font-weight: 600;
@@ -3556,6 +3561,35 @@ pre.json {
   background: rgba(10, 10, 10, 0.4);
 }
 
+/* Desktop sidebar toggle (ERP adoption item 2): one button in the topbar
+   hides the sidebar completely — no icon rail — and the content takes the
+   full width. The choice is the user's own and is remembered (persisted on
+   the user record). At <=768px the sidebar is the off-canvas drawer: this
+   button steps aside and .nav-toggle / .nav-open govern, whatever the saved
+   desktop choice is. */
+.sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(36px * var(--ui-scale, 1));
+  height: calc(36px * var(--ui-scale, 1));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+@media (min-width: 769px) {
+  .frame.sidebar-hidden {
+    grid-template-columns: 1fr;
+  }
+  .frame.sidebar-hidden .sidebar {
+    display: none;
+  }
+}
+
 /* ---------- Mobile Responsiveness (down to 375px) ---------- */
 @media (max-width: 768px) {
   .frame {
@@ -3567,6 +3601,9 @@ pre.json {
   }
   .nav-toggle {
     display: inline-flex;
+  }
+  .sidebar-toggle {
+    display: none;
   }
   .nav-backdrop {
     display: block;
@@ -4677,6 +4714,72 @@ table.list.collections-table td {
 .qty-bar span.full {
   background: var(--blue);
 }
+/* Order lists (ERP adoption item 7): per-document progress — labelled
+   mini-bars (Delivered/Billed/Paid, Received/Billed/Paid) in one cell.
+   Same track/fill language as .qty-bar. On phones the track hides and the
+   label + percent text stay, so the numbers survive at 390px. */
+.prog {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--ui-scale, 1));
+  min-width: calc(132px * var(--ui-scale, 1));
+}
+.prog-row {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale, 1));
+}
+.prog-label {
+  flex: 0 0 calc(54px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-scale, 1));
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.prog-bar {
+  flex: 1 1 auto;
+  height: calc(6px * var(--ui-scale, 1));
+  border-radius: calc(999px * var(--ui-scale, 1));
+  background: var(--fill);
+  overflow: hidden;
+}
+.prog-bar span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  border-radius: calc(999px * var(--ui-scale, 1));
+}
+.prog-bar span.full {
+  background: var(--blue);
+}
+.prog-pct {
+  flex: 0 0 auto;
+  min-width: calc(36px * var(--ui-scale, 1));
+  text-align: right;
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .prog {
+    min-width: 0;
+  }
+  .prog-bar {
+    display: none;
+  }
+  .prog-label {
+    flex-basis: auto;
+  }
+}
+/* Order lists (ERP adoption item 15): the derived stage as one quiet line
+   under the status chip — same muted register as .prog-label. No wrap:
+   the line sizes the status cell, and the table wrapper scrolls on
+   narrow screens exactly as it does for the progress cell. */
+.stage-line {
+  display: block;
+  margin-top: calc(3px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  color: var(--text-2);
+  white-space: nowrap;
+}
 .attach-list {
   list-style: none;
   margin: 0;
@@ -5737,6 +5840,29 @@ button.contact-card-add {
   border-top: 1px solid var(--pp-rule);
   padding-top: calc(6px * var(--ui-scale, 1));
 }
+/* Item 14: the billing statement's payment-schedule table, printed
+   under the terms (Remarks) row for COD / 50-50 / Net 30 only. */
+.pp-schedule {
+  margin-top: calc(6px * var(--ui-scale, 1));
+}
+.pp-schedule-table {
+  border-collapse: collapse;
+  font-size: 9.5pt;
+}
+.pp-schedule-table th,
+.pp-schedule-table td {
+  text-align: left;
+  font-weight: 400;
+  padding: calc(2px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1)) calc(2px * var(--ui-scale, 1)) 0;
+}
+.pp-schedule-table th {
+  font-weight: 500;
+  color: #333;
+}
+.pp-schedule-table .num {
+  text-align: right;
+  padding-right: 0;
+}
 .pp-terms-block {
   font-size: 7pt;
   line-height: 1.35;
@@ -6093,7 +6219,7 @@ button.contact-card-add {
      unreadable. */
   --text: #0a0a0a;
   --text-2: #525252;
-  --text-3: #a3a3a3;
+  --text-3: #707070;
   color: var(--text);
   font-size: calc(13px * var(--ui-scale, 1));
   max-width: calc(420px * var(--ui-scale, 1));
@@ -6755,13 +6881,13 @@ button.contact-card-add {
 
 .home-kps {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: calc(12px * var(--ui-scale, 1));
   align-items: stretch;
   width: 100%;
   min-width: 0;
 }
-/* Defeat global `.card + .card { margin-top }` so all four share one top + height. */
+/* Defeat global `.card + .card { margin-top }` so all five share one top + height. */
 .home-kps > .card,
 .home-kps > .home-kp {
   margin-top: 0;
@@ -6773,7 +6899,8 @@ button.contact-card-add {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: calc(14px * var(--ui-scale, 1));
+  /* Design Guidelines v1.5: 16px card padding. */
+  padding: calc(16px * var(--ui-scale, 1));
   text-align: left;
 }
 .home-kl {
@@ -6784,7 +6911,10 @@ button.contact-card-add {
   font-weight: 600;
   font-size: calc(12px * var(--ui-scale, 1));
   text-align: left;
-  white-space: nowrap;
+  /* Five-col strip: allow “Owed by customers” to wrap instead of clipping. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 .home-kv {
   font-size: calc(22px * var(--ui-scale, 1));
@@ -6798,6 +6928,17 @@ button.contact-card-add {
 .home-kv.num {
   text-align: left;
 }
+/* Sales “N orders” / YTD and Billed % sit under the amount — not a footer
+   (.home-ks has margin-top:auto). */
+.home-kpi-sub {
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  color: #737373;
+  line-height: 1.25;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-top: calc(-2px * var(--ui-scale, 1));
+}
 .home-ks {
   font-size: calc(11.5px * var(--ui-scale, 1));
   color: #737373;
@@ -6806,11 +6947,16 @@ button.contact-card-add {
   justify-content: flex-start;
   gap: calc(6px * var(--ui-scale, 1));
   min-height: calc(18px * var(--ui-scale, 1));
-  flex-wrap: nowrap;
+  /* Wrap instead of clip: at the five-across breakpoint the sub-lines are
+     wider than the card (finding 1359) — the same wrap the phone block
+     already applies at <=640px. */
+  flex-wrap: wrap;
   text-align: left;
   margin-top: auto;
-  white-space: nowrap;
-  overflow: hidden;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.3;
+  row-gap: calc(2px * var(--ui-scale, 1));
 }
 .home-ks.home-ks-paid {
   flex-direction: column;
@@ -6874,6 +7020,33 @@ button.contact-card-add {
   color: #b91c1c;
 }
 
+/* Count + balance strip (ERP adoption item 9): the KPI cards' language,
+   auto-fitting columns so 2 count cards + N account cards wrap without
+   squeezing any value. */
+.home-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(200px * var(--ui-scale, 1))), 1fr));
+  gap: calc(12px * var(--ui-scale, 1));
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+.home-counts > .card {
+  margin-top: 0; /* defeat global `.card + .card { margin-top }` */
+  height: 100%;
+  align-self: stretch;
+  box-sizing: border-box;
+}
+a.home-count {
+  text-decoration: none;
+  color: inherit;
+}
+/* Account names run longer than KPI labels — wrap, never clip. */
+.home-count .home-kl {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 .home-mid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, calc(300px * var(--ui-scale, 1)));
@@ -6920,6 +7093,9 @@ button.contact-card-add {
   white-space: nowrap;
 }
 .home-lk {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   white-space: nowrap;
   color: var(--blue);
   font-weight: 600;
@@ -6960,9 +7136,10 @@ button.contact-card-add {
   height: calc(28px * var(--ui-scale, 1));
   max-height: calc(28px * var(--ui-scale, 1));
 }
+/* Anchored to .home-sales-chw (plot), not .home-sales-chart (legend + plot). */
 .home-sales-yl {
   position: absolute;
-  left: calc(12px * var(--ui-scale, 1));
+  left: calc(4px * var(--ui-scale, 1));
   top: calc(6px * var(--ui-scale, 1));
   height: calc(114px * var(--ui-scale, 1));
   display: flex;
@@ -6986,9 +7163,38 @@ button.contact-card-add {
   stroke-width: 1;
   stroke-dasharray: 3 4;
 }
+.home-sales-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(12px * var(--ui-scale, 1));
+  align-items: center;
+  padding: 0 calc(14px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-scale, 1));
+  color: #525252;
+  font-weight: 600;
+}
+.home-sales-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale, 1));
+}
+.home-sales-legend-swatch {
+  display: inline-block;
+  width: calc(14px * var(--ui-scale, 1));
+  height: calc(3px * var(--ui-scale, 1));
+  border-radius: 1px;
+  background: var(--blue);
+}
+.home-sales-legend-swatch.is-billed {
+  background: var(--ink, #0a0a0a);
+}
 .home-sales-line {
   stroke: var(--blue);
   fill: none;
+}
+.home-sales-line-billed {
+  stroke: var(--ink, #0a0a0a);
+  opacity: 0.72;
 }
 /* Dashed last segment into the in-progress month (not a crash). */
 .home-sales-line-partial {
@@ -6999,6 +7205,9 @@ button.contact-card-add {
   fill: #fff;
   stroke: var(--blue);
   stroke-width: 2;
+}
+.home-sales-dot-billed {
+  stroke: var(--ink, #0a0a0a);
 }
 .home-sales-current-guide {
   stroke: var(--blue);
@@ -7013,11 +7222,19 @@ button.contact-card-add {
   stroke: #fff;
   stroke-width: 2;
 }
+.home-sales-current-dot-billed {
+  fill: var(--ink, #0a0a0a);
+  stroke: #fff;
+  stroke-width: 2;
+}
 /* Hollow current-month point: white fill, blue ring (brand only). */
 .home-sales-current-dot-partial {
   fill: #fff;
   stroke: var(--blue);
   stroke-width: 2.5;
+}
+.home-sales-current-dot-billed.home-sales-current-dot-partial {
+  stroke: var(--ink, #0a0a0a);
 }
 .home-sales-tip {
   position: absolute;
@@ -7478,12 +7695,36 @@ button.contact-card-add {
 }
 
 @media (max-width: 900px) {
-  .home-kps {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
   .home-mid,
   .home-bot {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* KPI strip drops to two columns at <=999px: in the 901-999 sliver the
+   five-across boxes (~90-103px) are narrower than at 1024 and cut every
+   value worse (finding 1407). The two-column layout is the settled
+   <=900px design, extended over the sliver. */
+@media (max-width: 999px) {
+  .home-kps {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* KPI band 1000-1279px (finding 1407): five across is kept, but the 22px
+   values (122-157px wide) overflow the ~106px boxes at 1024. A tighter
+   gap + side padding and a 15px value size give every box >= ~114px
+   against a ~107px longest value. >=1280 and phone are untouched.
+   Scoped to the KPI strip (.home-kps) only. */
+@media (min-width: 1000px) and (max-width: 1279px) {
+  .home-kps {
+    gap: calc(8px * var(--ui-scale, 1));
+  }
+  .home-kps .home-kp {
+    padding: calc(14px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
+  }
+  .home-kps .home-kv {
+    font-size: calc(15px * var(--ui-scale, 1));
   }
 }
 
@@ -7554,6 +7795,11 @@ button.contact-card-add {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: calc(8px * var(--ui-scale, 1));
   }
+  .home-counts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: calc(8px * var(--ui-scale, 1));
+  }
+
   /* Phone Pipeline: 2 KPI-sized tiles right after the KPI strip. */
   .home-pipeline-phone {
     display: grid !important;
@@ -7591,7 +7837,7 @@ button.contact-card-add {
     font-size: calc(13px * var(--ui-scale, 1));
     font-weight: 800;
     margin: calc(2px * var(--ui-scale, 1)) 0 0;
-    line-height: 1.25;
+    line-height: 1.35;
     white-space: normal;
     overflow: visible;
     text-overflow: unset;
@@ -7671,6 +7917,13 @@ button.contact-card-add {
   /* Chart ~120px, no Y-axis, every-other month, trim chrome. */
   .home-sales-sub {
     display: none; /* range still in desktop; phone saves a line */
+  }
+  /* The definitional caption is spec-locked text (finding 1361): it stays
+     visible on phone, stacked under the Sales header. Only the range
+     label above stays hidden. Wording is byte-unchanged in the JSX. */
+  .home-sales-def {
+    display: block;
+    white-space: normal;
   }
   .home-sales-chart {
     margin: 0; /* no empty band above/below the plot */
@@ -7949,12 +8202,14 @@ button.contact-card-add {
   border: 1px solid var(--border);
   border-radius: calc(10px * var(--ui-scale, 1));
   padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
-  background: #fff;
+  /* Finding 1489: token so dark mode is not white-on-white (#fff ≡ --white). */
+  background: var(--white);
 }
 .quote-int2 {
   width: calc(300px * var(--ui-scale, 1));
   max-width: 100%;
-  background: #f5f5f5;
+  /* Cost panel: --fill is #f5f5f5 in light, charcoal in dark. */
+  background: var(--fill);
   border-radius: calc(10px * var(--ui-scale, 1));
   padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
 }
@@ -8292,6 +8547,17 @@ button.contact-card-add {
   max-height: calc(248px * var(--ui-scale, 1));
   overflow-y: auto;
 }
+/* Wide-panel variant (finding 1408): a SearchPicker anchored to a narrow
+   field — the document line supplier cell is 88px wide — grows its panel
+   to a usable width instead of squeezing the results into the anchor.
+   Same escape as the account menu and row menus: the anchored panel
+   carries a min-width. Opt-in per usage via the widePanel prop; every
+   other picker's panel keeps the anchor's exact width. */
+.quote-picker.quote-picker-wide {
+  right: auto;
+  min-width: calc(260px * var(--ui-scale, 1));
+  max-width: calc(100vw - calc(24px * var(--ui-scale, 1)));
+}
 .search-picker-empty {
   font-weight: 400;
   color: var(--text-2);
@@ -8436,8 +8702,9 @@ button.contact-card-add {
    override and the internal cost fields live here, collapsed by default. */
 .quote-ln-more {
   margin: calc(8px * var(--ui-scale, 1)) 0 calc(2px * var(--ui-scale, 1)) calc(28px * var(--ui-scale, 1));
-  background: #f8fafc;
-  border: 1px solid #eef1f4;
+  /* Cost / More panel: flipping tokens (light stays near the old slate fill). */
+  background: var(--fill);
+  border: 1px solid var(--border);
   border-radius: calc(8px * var(--ui-scale, 1));
   padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
   display: flex;
@@ -8488,7 +8755,7 @@ button.contact-card-add {
   font: inherit;
   font-size: calc(12.5px * var(--ui-scale, 1));
   max-width: calc(132px * var(--ui-scale, 1));
-  background: #fff;
+  background: var(--white);
 }
 .quote-ln-comp-hint {
   line-height: 1.5;
@@ -8535,19 +8802,19 @@ button.contact-card-add {
   color: var(--red);
 }
 .quote-tg-cost {
-  background: #f8fafc;
-  border-color: #e2e8f0;
-  color: #64748b;
+  background: var(--fill);
+  border-color: var(--border);
+  color: var(--text-2);
 }
 .quote-tg-cost.ok {
-  background: #f0fdf4;
-  border-color: #bbf7d0;
-  color: #15803d;
+  background: var(--success-bg);
+  border-color: var(--success);
+  color: var(--success);
 }
 .quote-tg-cost.neg {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #b91c1c;
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .quote-items-mobile {
   display: none;
@@ -8606,7 +8873,7 @@ button.contact-card-add {
   gap: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
   padding: calc(6px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
   border-radius: calc(6px * var(--ui-scale, 1));
-  background: #f5f5f5;
+  background: var(--fill);
   color: var(--text-2);
   font-size: calc(12px * var(--ui-scale, 1));
 }
@@ -9451,6 +9718,9 @@ button.contact-card-add {
     --grey-100: #1c2331;
     --grey-200: #232b3b;
     --grey-400: #6b7690;
+    /* Finding 1358: dark faint keeps the exact value it has always resolved
+       to via --grey-400, so the light-theme fix does not move dark mode. */
+    --text-3: #6b7690;
     --grey-600: #99a3b8;
     --grey-700: #c3cbdb;
     --blue-tint: #1d3a7a;
@@ -9693,4 +9963,25 @@ button.contact-card-add {
 }
 .so-picker-controls input {
   border-radius: var(--radius-sm);
+}
+
+/* Finding 1355: app-level banner for the session-expired save refusal.
+   Fixed at the top so it stays visible above dialogs as well. */
+.session-expired-banner {
+  position: fixed;
+  top: calc(10px * var(--ui-scale, 1));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+  max-width: min(92vw, calc(760px * var(--ui-scale, 1)));
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius);
+  padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-scale, 1));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }

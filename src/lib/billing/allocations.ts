@@ -18,11 +18,13 @@ export type BillingForAlloc = {
   /** Already applied from *other* posted collections (exclude the one being edited). */
   alreadyCash: string;
   alreadyWithholding: string;
+  /** Already settled without cash by settlement-only deduction rows on other posted collections. */
+  alreadySettled?: string;
 };
 
 /**
  * Validate a set of allocations against open billings and the cash received.
- * - Per billing: existing + new cash + withholding ≤ billing.amount
+ * - Per billing: existing (incl. settled-without-cash) + new cash + withholding ≤ billing.amount
  * - Sum of cashApplied ≤ amountReceived (remainder = customer credit)
  * - Each applied amount ≥ 0; at least one of cash/withholding > 0 per row
  * - No duplicate billing ids
@@ -54,6 +56,7 @@ export function validateAllocations(
       billingBalance(billing.amount, {
         cashApplied: billing.alreadyCash,
         withholdingApplied: billing.alreadyWithholding,
+        settledApplied: billing.alreadySettled ?? "0.00",
       }),
       2,
     );
@@ -89,7 +92,11 @@ export function autoAllocateOldestFirst(
   for (const b of sorted) {
     if (left <= 0n) break;
     const rem = toScaled(
-      billingBalance(b.amount, { cashApplied: b.alreadyCash, withholdingApplied: b.alreadyWithholding }),
+      billingBalance(b.amount, {
+        cashApplied: b.alreadyCash,
+        withholdingApplied: b.alreadyWithholding,
+        settledApplied: b.alreadySettled ?? "0.00",
+      }),
       2,
     );
     if (rem <= 0n) continue;
@@ -150,4 +157,53 @@ export function minMoney(a: string, b: string): string {
   const aa = toScaled(a, 2);
   const bb = toScaled(b, 2);
   return fromScaled(aa < bb ? aa : bb, 2);
+}
+
+/**
+ * Cash for an allocation row after staff edit its 2307 code lines (the
+ * collection form's setCodes). The take is re-derived with the auto-fill's
+ * own arithmetic (computeAlloc) for the NEW certificate total: the
+ * billing's balance, less the new withholding, less this billing's
+ * reserved settlement-only share (`settledShare`), capped by the cash
+ * still unallocated from the amount received (the other rows' cash is the
+ * caller's `otherCash`). Returns "" when nothing is left for cash,
+ * matching the form's blank-for-zero convention.
+ *
+ * Why the take is recomputed instead of holding the old applied total:
+ * holding it made the certificate eat the cash. Typing ₱5,000 received on
+ * a ₱10,000 billing and then a ₱600 certificate re-derived the cash to
+ * ₱4,400 and stranded the ₱600 difference as unapplied credit, while the
+ * certificate-first order posted cash ₱5,000 + withholding ₱600 (Errands
+ * R2 verdict, item 2). Recomputing the take keeps the cash whenever
+ * cash + withholding (+ the reserved share) fits the balance — the
+ * certificate adds on top and the remaining balance shrinks — and trims
+ * the cash only by the excess when the pair genuinely passes the
+ * balance, so the two entry orders post the same record. A
+ * full-settlement row stays a full settlement: clearing or shrinking its
+ * certificate gives the room back to cash, exactly as the auto-fill
+ * would take it with the new lines.
+ *
+ * Plain Number arithmetic, mirroring the form's own: the inputs are raw
+ * form text (possibly mid-typing), which must never throw here. Rows
+ * whose cash staff typed by hand never pass through this helper — that
+ * asymmetry is deliberate (finding 1409). The previous split (prevCash /
+ * prevWithholding) stays in the input shape the form passes but no
+ * longer feeds the result: the take is recomputed from the caps alone,
+ * which is what makes the two entry orders agree.
+ */
+export function rederivedCashAfterCodesEdit(args: {
+  prevCash: string;
+  prevWithholding: string;
+  newWithholding: string;
+  balance: string;
+  amountReceived: string;
+  otherCash: string;
+  /** This billing's settlement-only share, reserved by the auto-fill under the new lines. */
+  settledShare?: string;
+}): string {
+  const cents = (v: string) => Math.round((Number(v) || 0) * 100);
+  let next = cents(args.balance) - cents(args.newWithholding) - cents(args.settledShare ?? "0");
+  next = Math.min(next, cents(args.amountReceived) - cents(args.otherCash));
+  if (next <= 0) return "";
+  return (next / 100).toFixed(2);
 }

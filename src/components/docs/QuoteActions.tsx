@@ -17,9 +17,13 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ActionsMenu, type MenuItem } from "./ActionsMenu";
+import { BusinessReclassifyForm } from "@/app/(app)/sales-orders/[id]/BusinessReclassifyForm";
+import { RemindMeForm } from "@/components/RemindMeForm";
+import { GapReasonForm } from "./GapReasonForm";
 import { ConvertDialog, DeleteDialog, EmailDialog, Modal, VoidDialog, type AddressOption, type EmailDraftView, type NewAddressFields } from "./Dialogs";
 import type { EditorAddressOption } from "./DocumentEditor";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { signalSessionExpired } from "@/components/useFormAction";
 import { COST_NOT_SET_LABEL } from "@/lib/quotes/calc";
 import { quoteMarkSentGate, quoteNotApprovedError, type QuoteApprovalStatus } from "@/lib/quotes/approval";
 import {
@@ -62,6 +66,10 @@ type Props = {
   hasAcceptance?: boolean;
   /** E15: the business this quote is tagged to, if any (Convert dialog note). */
   businessName?: string;
+  /** REQ-REMIND-ACTIONS-001: the page passes its own edit_data gate; the
+   * menu item shows exactly when the old page-body RemindMeForm card did. */
+  canRemind?: boolean;
+  reminderAction?: (state: FormState, form: FormData) => Promise<FormState>;
   actions: {
     markSent: (id: string, confirmedWarnings?: boolean) => Promise<FormState>;
     /** Saves explicit none then marks sent (Yes, none). */
@@ -104,10 +112,12 @@ export function QuoteActions({
   costMissing = false,
   hasAcceptance = false,
   businessName,
+  canRemind = false,
+  reminderAction,
   actions,
 }: Props) {
   const router = useRouter();
-  const [dialog, setDialog] = useState<"void" | "delete" | "convert" | "lost" | "wh-none" | "cost" | "reject" | "approval" | null>(null);
+  const [dialog, setDialog] = useState<"void" | "delete" | "convert" | "lost" | "wh-none" | "cost" | "reject" | "approval" | "remind" | null>(null);
   /** Which send waits behind the approval prompt (F5). */
   const [pendingSend, setPendingSend] = useState<"mark" | "none" | "email" | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -125,6 +135,7 @@ export function QuoteActions({
   const runAndGo = (fn: () => Promise<FormState & { newQuoteId?: string }>) =>
     startTransition(async () => {
       const res = await fn();
+      signalSessionExpired(res);
       setMessage(res.ok ? null : (res.message ?? "Something went wrong."));
       setOkMessage(res.ok ? (res.message ?? null) : null);
       if (res.ok && res.newQuoteId) router.push(`/quotes/${res.newQuoteId}/edit`);
@@ -133,6 +144,7 @@ export function QuoteActions({
   const run = (fn: () => Promise<FormState & { draft?: EmailDraftView }>) =>
     startTransition(async () => {
       const res = await fn();
+      signalSessionExpired(res);
       setMessage(res.ok ? null : (res.message ?? res.fieldErrors?.reason ?? "Something went wrong."));
       setOkMessage(res.ok ? (res.message ?? null) : null);
       if (res.draft) setDraft(res.draft);
@@ -174,6 +186,9 @@ export function QuoteActions({
     });
   }
   items.push({ key: "print", label: "Print / Save PDF", href: `/print/quotes/${id}`, newTab: true });
+  // REQ-REMIND-ACTIONS-001: the Remind-me card moved off the page body
+  // into this menu; the dialog holds the existing form unchanged.
+  if (canRemind && reminderAction) items.push({ key: "remind", label: "Set a reminder…", onSelect: () => setDialog("remind") });
   if (canRefreshCompany) {
     items.push({
       key: "refresh-company",
@@ -389,6 +404,16 @@ export function QuoteActions({
           </div>
         </Modal>
       )}
+      {dialog === "remind" && reminderAction && (
+        <Modal title="Set a reminder" onClose={() => setDialog(null)} labelId="quote-remind-title">
+          <RemindMeForm entityType="QUOTE" entityId={id} action={reminderAction} />
+          <div className="modal-actions">
+            <button type="button" className="btn secondary" onClick={() => setDialog(null)}>
+              Close
+            </button>
+          </div>
+        </Modal>
+      )}
       {draft && <EmailDialog draft={draft} onClose={() => setDraft(null)} />}
     </>
   );
@@ -408,16 +433,32 @@ type SoProps = {
   billings?: { id: string; number: string }[];
 };
 
-export function SalesOrderActions({ id, number, status, canEdit, canVoid, canDelete, voidAction, deleteAction, billings = [], canBill = false, canCreatePos = false, canCollect = false, customerId }: SoProps & { canBill?: boolean; canCreatePos?: boolean; canCollect?: boolean; customerId?: string }) {
+export function SalesOrderActions({ id, number, status, canEdit, canVoid, canDelete, voidAction, deleteAction, billings = [], canBill = false, canCreatePos = false, canCollect = false, canRecordDelivery = false, customerId, isAdmin = false, ownCompanyName, currentBusinessId = null, businesses = [], reclassifyBusinessAction, showGapNote = false, gapPartial = false, gapReasonCode = null, currentGapNote = null, setGapReasonAction, canRemind = false, reminderAction }: SoProps & { canBill?: boolean; canCreatePos?: boolean; canCollect?: boolean; canRecordDelivery?: boolean; customerId?: string; isAdmin?: boolean; ownCompanyName?: string; currentBusinessId?: string | null; businesses?: { id: string; name: string; active: boolean }[]; reclassifyBusinessAction?: (state: FormState, form: FormData) => Promise<FormState>; showGapNote?: boolean; gapPartial?: boolean; gapReasonCode?: string | null; currentGapNote?: string | null; setGapReasonAction?: (state: FormState, form: FormData) => Promise<FormState>; canRemind?: boolean; reminderAction?: (state: FormState, form: FormData) => Promise<FormState> }) {
   const [voiding, setVoiding] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [businessOpen, setBusinessOpen] = useState(false);
+  const [gapNoteOpen, setGapNoteOpen] = useState(false);
+  const [remindOpen, setRemindOpen] = useState(false);
   const items: MenuItem[] = [];
   if (canEdit && status === "OPEN") items.push({ key: "edit", label: "Edit", href: `/sales-orders/${id}/edit` });
   // S-66: Record billing and Create POs used to sit beside the menu as
   // separate buttons on the SO page; they are menu items now.
   if (canBill) items.push({ key: "record-billing", label: "Record billing", href: `/billing/billings/new?salesOrderId=${id}` });
   if (canCollect && customerId) items.push({ key: "record-collection", label: "Record collection", href: `/billing/collections/new?customerId=${customerId}` });
+  // Adoption item 12: Record delivery deep-links into the Deliveries tab
+  // with the existing delivery form open — never a second form. The page
+  // shows it only while a delivery can actually be recorded (OPEN order,
+  // edit_data, qty still remaining), mirroring DeliverySection's own gate.
+  if (canRecordDelivery) items.push({ key: "record-delivery", label: "Record delivery", href: `/sales-orders/${id}?tab=deliveries&record=1` });
   if (canCreatePos) items.push({ key: "create-pos", label: "Create POs", href: `/sales-orders/${id}/purchase-orders` });
+  // REQ-SO-ACTIONS-MOVE-001: the Business card and the billing gap-note
+  // card moved off the page body into this menu; each item opens the
+  // existing form in a dialog, under the same conditions as the cards.
+  if (isAdmin && reclassifyBusinessAction) items.push({ key: "change-business", label: "Change business…", onSelect: () => setBusinessOpen(true) });
+  if (showGapNote && setGapReasonAction) items.push({ key: "billing-gap-note", label: "Billing gap note…", onSelect: () => setGapNoteOpen(true) });
+  // REQ-REMIND-ACTIONS-001: the Remind-me card moved off the page body
+  // into this menu; the dialog holds the existing form unchanged.
+  if (canRemind && reminderAction) items.push({ key: "set-reminder", label: "Set a reminder…", onSelect: () => setRemindOpen(true) });
   items.push({ key: "print", label: "Print / Save PDF", href: `/print/sales-orders/${id}`, newTab: true });
   // S-87: one "Print billing statement" entry per billing, opening the
   // existing billing-statement print (never a sales invoice — the official
@@ -449,6 +490,36 @@ export function SalesOrderActions({ id, number, status, canEdit, canVoid, canDel
           onClose={() => setDeleting(false)}
           onDelete={(reason) => deleteAction(id, reason)}
         />
+      )}
+      {businessOpen && reclassifyBusinessAction && ownCompanyName !== undefined && (
+        <Modal title="Change business" onClose={() => setBusinessOpen(false)} labelId="so-change-business-title">
+          <BusinessReclassifyForm ownCompanyName={ownCompanyName} currentBusinessId={currentBusinessId} businesses={businesses} action={reclassifyBusinessAction} />
+          <div className="modal-actions">
+            <button type="button" className="btn secondary" onClick={() => setBusinessOpen(false)}>
+              Close
+            </button>
+          </div>
+        </Modal>
+      )}
+      {gapNoteOpen && setGapReasonAction && (
+        <Modal title="Billing gap note" onClose={() => setGapNoteOpen(false)} labelId="so-gap-note-title">
+          <GapReasonForm kind="SO" currentCode={gapReasonCode} currentNote={currentGapNote} action={setGapReasonAction} partial={gapPartial} />
+          <div className="modal-actions">
+            <button type="button" className="btn secondary" onClick={() => setGapNoteOpen(false)}>
+              Close
+            </button>
+          </div>
+        </Modal>
+      )}
+      {remindOpen && reminderAction && (
+        <Modal title="Set a reminder" onClose={() => setRemindOpen(false)} labelId="so-remind-title">
+          <RemindMeForm entityType="SALES_ORDER" entityId={id} action={reminderAction} />
+          <div className="modal-actions">
+            <button type="button" className="btn secondary" onClick={() => setRemindOpen(false)}>
+              Close
+            </button>
+          </div>
+        </Modal>
       )}
     </>
   );

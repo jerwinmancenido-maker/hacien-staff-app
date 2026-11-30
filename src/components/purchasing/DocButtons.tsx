@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DeleteDialog, Modal, VoidDialog } from "@/components/docs/Dialogs";
+import { signalSessionExpired } from "@/components/useFormAction";
 import type { FormState } from "@/lib/validation/forms";
 
 export function VoidButton({ label, docLabel, body, onVoid }: { label: string; docLabel: string; body: string; onVoid: (reason: string) => Promise<FormState> }) {
@@ -81,6 +82,7 @@ export function CloseDialog({ number, needsReason, onClose, onConfirm }: { numbe
           e.preventDefault();
           setPending(true);
           const res = await onConfirm(reason);
+          signalSessionExpired(res);
           setPending(false);
           if (res.ok) onClose();
           else setState(res);

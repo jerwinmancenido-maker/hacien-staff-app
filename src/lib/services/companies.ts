@@ -9,7 +9,8 @@ import { requireMatchingUpdatedAt, STALE_EDIT_MESSAGE_CUSTOMER } from "../docume
 import { ForbiddenError } from "../permissions";
 import { getSettingsSnapshot } from "../settings";
 import type { CustomerInput, SupplierInput } from "../validation/companies";
-import { isNameLikeCustomerQuery, rankCustomerNameSuggestions } from "../search/suggest-customers";
+import { isNameLikeQuery, rankNameSuggestions } from "../search/suggest-customers";
+import { duplicateConfirmNote, type NameMatch } from "../duplicates";
 import { listWithholdingRates } from "./withholding";
 
 export class CompanyRuleError extends Error {
@@ -95,18 +96,36 @@ const SUGGESTION_CANDIDATE_CAP = 5000;
  * L25 Fix B: "Did you mean" suggestions for a misspelled customer name.
  * Fallback only — callers invoke this ONLY when the exact search came back
  * empty, and the hits render as labelled suggestion links, never as results.
- * Customer names only; the ranking itself lives in the pure, unit-tested
+ * The ranking itself lives in the pure, unit-tested
  * src/lib/search/suggest-customers.ts.
  */
 export async function suggestCustomersByName(q: string): Promise<{ id: string; name: string }[]> {
-  if (!isNameLikeCustomerQuery(q)) return [];
+  if (!isNameLikeQuery(q)) return [];
   const rows = await db.customer.findMany({
     where: { active: true },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
     take: SUGGESTION_CANDIDATE_CAP,
   });
-  return rankCustomerNameSuggestions(q, rows);
+  return rankNameSuggestions(q, rows);
+}
+
+/**
+ * Finding 1365 (fix plan F-7): the same "Did you mean" fallback for
+ * supplier names — the shared engine, the same fallback-only rules
+ * (callers invoke ONLY on an empty exact search; labelled links, never
+ * results). Before this, supplier search had no spelling tolerance at
+ * all while customer search did.
+ */
+export async function suggestSuppliersByName(q: string): Promise<{ id: string; name: string }[]> {
+  if (!isNameLikeQuery(q)) return [];
+  const rows = await db.supplier.findMany({
+    where: { active: true },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+    take: SUGGESTION_CANDIDATE_CAP,
+  });
+  return rankNameSuggestions(q, rows);
 }
 
 export function getCustomer(id: string) {
@@ -180,7 +199,12 @@ function withholdingPickEqual(a: unknown, b: unknown): boolean {
 
 export type CustomerSaveActor = { id: string; isAdmin?: boolean };
 
-export async function saveCustomer(id: string | null, input: CustomerInput, actor: CustomerSaveActor | string) {
+export async function saveCustomer(
+  id: string | null,
+  input: CustomerInput,
+  actor: CustomerSaveActor | string,
+  opts?: { duplicateNameWarningConfirmed?: readonly NameMatch[] | null },
+) {
   const actorId = typeof actor === "string" ? actor : actor.id;
   // Fail closed: string actor id alone is not Admin (callers must pass isAdmin).
   const isAdmin = typeof actor === "string" ? false : !!actor.isAdmin;
@@ -199,8 +223,19 @@ export async function saveCustomer(id: string | null, input: CustomerInput, acto
   try {
     return await db.$transaction(async (tx) => {
       if (!id) {
+        // Finding 1364: when the entry point's near-duplicate warning was
+        // confirmed, the matches are recorded on this create audit row.
+        // (The warn-and-confirm check itself lives at the entry points —
+        // actions / API — on the shared matcher in lib/duplicates.)
         const created = await tx.customer.create({ data });
-        await writeAudit(tx, { userId: actorId, entityType: "Customer", entityId: created.id, action: "create", after: created });
+        const dupeNote = duplicateConfirmNote(opts?.duplicateNameWarningConfirmed ?? []);
+        await writeAudit(tx, {
+          userId: actorId,
+          entityType: "Customer",
+          entityId: created.id,
+          action: "create",
+          after: dupeNote ? { ...created, duplicateNameWarningConfirmed: dupeNote } : created,
+        });
         await settleApiWrite(tx, created);
         return created;
       }
@@ -343,7 +378,12 @@ export function getSupplier(id: string) {
 
 export type SupplierSaveActor = { id: string; isAdmin?: boolean };
 
-export async function saveSupplier(id: string | null, input: SupplierInput, actor: SupplierSaveActor | string) {
+export async function saveSupplier(
+  id: string | null,
+  input: SupplierInput,
+  actor: SupplierSaveActor | string,
+  opts?: { duplicateNameWarningConfirmed?: readonly NameMatch[] | null },
+) {
   const actorId = typeof actor === "string" ? actor : actor.id;
   const isAdmin = typeof actor === "string" ? false : !!actor.isAdmin;
   await assertTinFree(supplierTinOwner, input.tin, id);
@@ -353,12 +393,16 @@ export async function saveSupplier(id: string | null, input: SupplierInput, acto
         if (!isAdmin && (input.bankName || input.bankAccountName || input.bankAccountNumber || input.bankBranch || input.bankNotes)) {
           throw new CompanyRuleError("Only an Admin can add or edit bank details.", "bankAccountNumber");
         }
+        // Finding 1364: a confirmed near-duplicate warning is recorded on
+        // the create audit row (check lives at the entry points).
         const created = await tx.supplier.create({
           data: { ...input, bankAccountNumber: resolveBankAccountNumber(input.bankAccountNumber, null) },
         });
+        const dupeNote = duplicateConfirmNote(opts?.duplicateNameWarningConfirmed ?? []);
         const auditAfter = {
           ...created,
           bankAccountNumber: maskBankAccountNumber(created.bankAccountNumber),
+          ...(dupeNote ? { duplicateNameWarningConfirmed: dupeNote } : {}),
         };
         await writeAudit(tx, { userId: actorId, entityType: "Supplier", entityId: created.id, action: "create", after: auditAfter });
         return created;

@@ -11,6 +11,7 @@ import {
   type CreatedInlineContact,
 } from "@/app/(app)/contacts/actions";
 import type { ContactOwner } from "@/lib/services/contacts";
+import { signalSessionExpired } from "@/components/useFormAction";
 
 type Props = {
   open: boolean;
@@ -72,6 +73,7 @@ export function AddContactDialog({ open, onClose, owner, ownerName, roles, onSav
     if (v.isMain) fd.set("isMain", "on");
     startTransition(async () => {
       const res = await createInlineContactAction(owner, {}, fd);
+      signalSessionExpired(res);
       setState(res);
       if (res.ok && res.contact) {
         onSaved(res.contact);

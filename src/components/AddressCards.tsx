@@ -17,7 +17,7 @@ import { Chip } from "./ui";
 import { PlusIcon } from "./Icons";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { Modal } from "./docs/Dialogs";
-import { useFormAction } from "./useFormAction";
+import { signalSessionExpired, useFormAction } from "./useFormAction";
 
 export type AddressCardsProps = {
   addresses: Address[];
@@ -40,8 +40,9 @@ export function AddressCards({ addresses, ownerKind, ownerId, canEdit }: Address
   const run = (fn: () => Promise<FormState>) =>
     startTransition(async () => {
       const res = await fn();
+      signalSessionExpired(res);
       setError(res.ok ? null : (res.message ?? "Something went wrong."));
-      router.refresh();
+      if (!res.sessionExpired) router.refresh();
     });
 
   const card = (a: Address) => {

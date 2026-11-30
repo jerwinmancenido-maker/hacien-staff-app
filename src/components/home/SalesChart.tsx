@@ -38,10 +38,34 @@ function buildSmoothSegment(p0: { x: number; y: number }, p1: { x: number; y: nu
   return `M${p0.x},${p0.y} C${mx},${p0.y} ${mx},${p1.y} ${p1.x},${p1.y}`;
 }
 
+type SeriesPoint = {
+  x: number;
+  y: number;
+  value: number;
+  month: HomeSalesMonth;
+  i: number;
+};
+
+function seriesPaths(
+  points: SeriesPoint[],
+  empty: boolean,
+): { solidPath: string; dashedPath: string; current: SeriesPoint | null; currentIsPartial: boolean } {
+  const current = points.find((p) => p.month.isCurrent || p.month.isPartial) ?? points[points.length - 1] ?? null;
+  const currentIsPartial = Boolean(current?.month.isPartial ?? current?.month.isCurrent);
+  const solidPoints =
+    !empty && currentIsPartial && points.length >= 2 ? points.slice(0, -1) : points;
+  const solidPath = buildSmoothPath(solidPoints.map((p) => ({ x: p.x, y: p.y })));
+  const dashedPath =
+    !empty && currentIsPartial && points.length >= 2
+      ? buildSmoothSegment(points[points.length - 2]!, points[points.length - 1]!)
+      : "";
+  return { solidPath, dashedPath, current, currentIsPartial };
+}
+
 /**
- * Plain SVG line + soft blue area chart for Home Sales.
- * Current (partial) month: hollow dot, dashed last segment, “so far” label.
- * Empty: flat baseline, no ₱ axis.
+ * Plain SVG dual-line chart for Home Sales: confirmed SO value (blue) and
+ * non-void billings (ink). Current (partial) month: hollow dot, dashed last
+ * segment. Empty: flat baseline, no ₱ axis.
  */
 export function SalesChart({
   months,
@@ -93,7 +117,7 @@ export function SalesChart({
     return () => ro.disconnect();
   }, [vbH]);
 
-  const points = useMemo(() => {
+  const salesPoints = useMemo(() => {
     return months.map((m, i) => {
       const value = Number(m.amount);
       const x = n === 1 ? padL + innerW / 2 : padL + slot * i;
@@ -104,18 +128,26 @@ export function SalesChart({
     });
   }, [months, n, padL, padT, innerW, innerH, slot, empty, safeMax, emptyLineY]);
 
-  const current = points.find((p) => p.month.isCurrent || p.month.isPartial) ?? points[points.length - 1] ?? null;
-  const currentIsPartial = Boolean(current?.month.isPartial ?? current?.month.isCurrent);
-  const solidPoints =
-    !empty && currentIsPartial && points.length >= 2 ? points.slice(0, -1) : points;
-  const solidPath = buildSmoothPath(solidPoints.map((p) => ({ x: p.x, y: p.y })));
-  const dashedPath =
-    !empty && currentIsPartial && points.length >= 2
-      ? buildSmoothSegment(points[points.length - 2]!, points[points.length - 1]!)
-      : "";
+  const billedPoints = useMemo(() => {
+    return months.map((m, i) => {
+      const value = Number(m.billedAmount ?? 0);
+      const x = n === 1 ? padL + innerW / 2 : padL + slot * i;
+      const y = empty
+        ? emptyLineY
+        : padT + innerH * (1 - Math.max(0, value) / safeMax);
+      return { x, y, value, month: m, i };
+    });
+  }, [months, n, padL, padT, innerW, innerH, slot, empty, safeMax, emptyLineY]);
+
+  const salesSeries = seriesPaths(salesPoints, empty);
+  const billedSeries = seriesPaths(billedPoints, empty);
+  const current = salesSeries.current;
+  const currentIsPartial = salesSeries.currentIsPartial;
+  const currentBilled = billedSeries.current;
+
   const areaPath =
-    points.length > 0
-      ? `${buildSmoothPath(points.map((p) => ({ x: p.x, y: p.y })))} L${points[points.length - 1]!.x},${padT + innerH} L${points[0]!.x},${padT + innerH} Z`
+    salesPoints.length > 0
+      ? `${buildSmoothPath(salesPoints.map((p) => ({ x: p.x, y: p.y })))} L${salesPoints[salesPoints.length - 1]!.x},${padT + innerH} L${salesPoints[0]!.x},${padT + innerH} Z`
       : "";
 
   // Deduplicate while keeping top→bottom order for the left axis.
@@ -125,21 +157,35 @@ export function SalesChart({
 
   return (
     <div className={`home-sales-chart${empty ? " is-empty" : ""}`}>
-      {showAxis ? (
-        <div className="home-sales-yl" aria-hidden="true">
-          {axisLabels.map((t) => (
-            <span key={t}>{formatSalesAxisPeso(t)}</span>
-          ))}
+      {!empty ? (
+        <div className="home-sales-legend" aria-label="Chart legend">
+          <span className="home-sales-legend-item">
+            <i className="home-sales-legend-swatch is-sales" aria-hidden />
+            Sales
+          </span>
+          <span className="home-sales-legend-item">
+            <i className="home-sales-legend-swatch is-billed" aria-hidden />
+            Billed
+          </span>
         </div>
       ) : null}
+      {/* Y-axis lives inside .home-sales-chw so absolute top lines up with the
+          SVG plot — not the legend above it (Bugbot: axis/legend overlap). */}
       <div className="home-sales-chw">
+        {showAxis ? (
+          <div className="home-sales-yl" aria-hidden="true">
+            {axisLabels.map((t) => (
+              <span key={t}>{formatSalesAxisPeso(t)}</span>
+            ))}
+          </div>
+        ) : null}
         <svg
           ref={svgRef}
           className="home-sales-svg"
           viewBox={`0 0 ${vbW} ${vbH}`}
           preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="Billed sales for the last 12 months"
+          aria-label="Sales and billed for the last 12 months"
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -173,17 +219,36 @@ export function SalesChart({
             )}
 
           {!empty && areaPath ? <path d={areaPath} fill={`url(#${gradId})`} /> : null}
-          {solidPath ? (
+
+          {/* Billed (ink) under Sales so the blue sales line stays on top. */}
+          {billedSeries.solidPath ? (
             <path
-              d={solidPath}
+              d={billedSeries.solidPath}
+              fill="none"
+              className="home-sales-line home-sales-line-billed"
+              strokeWidth={2 / scale}
+            />
+          ) : null}
+          {billedSeries.dashedPath ? (
+            <path
+              d={billedSeries.dashedPath}
+              fill="none"
+              className="home-sales-line home-sales-line-billed home-sales-line-partial"
+              strokeWidth={2 / scale}
+            />
+          ) : null}
+
+          {salesSeries.solidPath ? (
+            <path
+              d={salesSeries.solidPath}
               fill="none"
               className="home-sales-line"
               strokeWidth={2.5 / scale}
             />
           ) : null}
-          {dashedPath ? (
+          {salesSeries.dashedPath ? (
             <path
-              d={dashedPath}
+              d={salesSeries.dashedPath}
               fill="none"
               className="home-sales-line home-sales-line-partial"
               strokeWidth={2.5 / scale}
@@ -191,14 +256,28 @@ export function SalesChart({
           ) : null}
 
           {!empty
-            ? points.map((p) =>
+            ? salesPoints.map((p) =>
                 p.month.isCurrent || p.month.isPartial ? null : (
                   <circle
-                    key={p.month.key}
+                    key={`s-${p.month.key}`}
                     cx={p.x}
                     cy={p.y}
                     r={3 / scale}
                     className="home-sales-dot"
+                  />
+                ),
+              )
+            : null}
+
+          {!empty
+            ? billedPoints.map((p) =>
+                p.month.isCurrent || p.month.isPartial || p.value <= 0 ? null : (
+                  <circle
+                    key={`b-${p.month.key}`}
+                    cx={p.x}
+                    cy={p.y}
+                    r={2.5 / scale}
+                    className="home-sales-dot home-sales-dot-billed"
                   />
                 ),
               )
@@ -209,7 +288,7 @@ export function SalesChart({
               <line
                 x1={current.x}
                 x2={current.x}
-                y1={current.y}
+                y1={Math.min(current.y, currentBilled?.y ?? current.y)}
                 y2={padT + innerH}
                 className="home-sales-current-guide"
               />
@@ -230,17 +309,30 @@ export function SalesChart({
                 }
                 data-partial={currentIsPartial ? "1" : undefined}
               />
+              {currentBilled && currentBilled.value > 0 ? (
+                <circle
+                  cx={currentBilled.x}
+                  cy={currentBilled.y}
+                  r={3.5 / scale}
+                  className={
+                    currentIsPartial
+                      ? "home-sales-current-dot-billed home-sales-current-dot-partial"
+                      : "home-sales-current-dot-billed"
+                  }
+                />
+              ) : null}
             </>
           ) : null}
         </svg>
 
-        {!empty && current && current.value > 0 ? (
+        {!empty && current && (current.value > 0 || (currentBilled?.value ?? 0) > 0) ? (
           <div id={tipId} className="home-sales-tip" role="status">
             <span>
               {current.month.shortLabel} {current.month.key.slice(0, 4)}
               {currentIsPartial ? " · so far" : ""}
             </span>
-            <b className="num">{formatPeso(current.month.amount)}</b>
+            <b className="num">Sales {formatPeso(current.month.amount)}</b>
+            <b className="num">Billed {formatPeso(current.month.billedAmount ?? "0.00")}</b>
           </div>
         ) : null}
       </div>

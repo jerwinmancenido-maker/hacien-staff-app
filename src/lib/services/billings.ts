@@ -1,7 +1,7 @@
 // Customer billings: record a hand-written booklet invoice against an OPEN SO.
 // Internal number BL-YYYY-####. The app never titles or prints this as an Invoice.
 
-import type { BillingStatus, Prisma } from "@prisma/client";
+import { Prisma, type BillingStatus } from "@prisma/client";
 import { db, isUniqueViolation, type Tx } from "../db";
 import { writeAudit } from "../audit";
 import { assertCan, assertCanMarkAdminCheck, staffNeedsAdminCheck, type PermissionUser } from "../permissions";
@@ -171,7 +171,12 @@ export async function recordBilling(input: BillingInput, actor: BillingActor, fi
         }
         await claimBookletSerial(tx, "SI", input.invoiceNo);
 
-        const withholdingExpected = proRataWithholding(input.amount, so.contractPrice, so.withholdingTotal);
+        // Forecast retired (ERP payment-entry model, 2026-11-28): a new
+        // billing carries NO withholding forecast — withholding is typed
+        // from the Form 2307 at collection. Stored billings issued before
+        // this change keep their forecast untouched (updateBilling still
+        // rescales from the stored figure); a stored 0 stays 0.
+        const withholdingExpected = "0.00";
         const net = netExpected(input.amount, withholdingExpected);
         const number = await allocateDocNumber(tx, "BILLING", year, format);
 
@@ -185,7 +190,7 @@ export async function recordBilling(input: BillingInput, actor: BillingActor, fi
             dueDate: input.dueDate,
             amount: input.amount,
             withholdingExpected,
-            withholdingBreakdown: await captureWithholdingBreakdown(tx, so.id, so.withholding),
+            withholdingBreakdown: Prisma.DbNull,
             netExpected: net,
             status: "OPEN",
             notes: input.notes,
@@ -496,7 +501,10 @@ export async function markBillingChecked(id: string, actor: BillingActor) {
   });
 }
 
-/** Recompute and persist a billing's status from its posted allocations. */
+/**
+ * Recompute and persist a billing's status from its posted allocations
+ * plus any settlement-only deduction amounts placed on it.
+ */
 export async function recomputeBillingStatus(tx: Tx, billingId: string, actorId: string) {
   const billing = await tx.billing.findUniqueOrThrow({ where: { id: billingId } });
   if (billing.status === "VOID") {
@@ -516,10 +524,21 @@ export async function recomputeBillingStatus(tx: Tx, billingId: string, actorId:
     allocs.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n) +
     creditApps.reduce((a, x) => a + toScaled(money(String(x.cashApplied)), 2), 0n);
   const wh = allocs.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n);
+  // Settlement-only deduction rows (OTHER, not cash-affecting) placed on
+  // this billing settle it without moving cash. They count toward the
+  // PAID / PARTIALLY_PAID decision ONLY — collected cash, 2307 and
+  // credit figures keep reading the allocations and credit applications
+  // above, never these rows. Only POSTED collections count, so voiding
+  // the collection un-settles its share on the next recompute.
+  const settledRows = await tx.collectionDeduction.findMany({
+    where: { billingId, kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+    select: { amount: true },
+  });
+  const settled = settledRows.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n);
   const amt = toScaled(money(billing.amount), 2);
   let status: BillingStatus = "OPEN";
-  if (cash + wh <= 0n) status = "OPEN";
-  else if (cash + wh >= amt) status = "PAID";
+  if (cash + wh + settled <= 0n) status = "OPEN";
+  else if (cash + wh + settled >= amt) status = "PAID";
   else status = "PARTIALLY_PAID";
   // Audit A: a collection change moves the SO money even when this billing's
   // own status does not change, so refresh the SO close state every time.
@@ -542,11 +561,20 @@ export async function soBillingSummary(salesOrderId: string) {
       // Audit D: return-credit applications count as cash collected.
       // Only POSTED returns count — a voided return un-applies its credit.
       creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+      // Settlement-only deduction shares placed on the billing (OTHER,
+      // not cash-affecting, POSTED collections — the recomputeBillingStatus
+      // definition). They settle without cash: they reduce the balance
+      // below, never the collected figures.
+      collectionDeductions: {
+        where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+        select: { amount: true },
+      },
     },
   });
   const billed = billings.reduce((a, b) => a + toScaled(money(b.amount), 2), 0n);
   let cash = 0n;
   let wh = 0n;
+  let settled = 0n;
   for (const b of billings) {
     for (const al of b.allocations) {
       cash += toScaled(money(al.cashApplied), 2);
@@ -554,6 +582,9 @@ export async function soBillingSummary(salesOrderId: string) {
     }
     for (const ca of b.creditApplications) {
       cash += toScaled(money(String(ca.cashApplied)), 2);
+    }
+    for (const d of b.collectionDeductions) {
+      settled += toScaled(money(d.amount), 2);
     }
   }
   const contract = toScaled(money(so.contractPrice), 2);
@@ -564,6 +595,8 @@ export async function soBillingSummary(salesOrderId: string) {
     collected: fromScaled(cash + wh, 2),
     cashCollected: fromScaled(cash, 2),
     withholdingCollected: fromScaled(wh, 2),
-    balance: fromScaled(billed - cash - wh, 2),
+    /** Settlement-only amounts placed on the SO's billings — settled without cash. */
+    settledApplied: fromScaled(settled, 2),
+    balance: fromScaled(billed - cash - wh - settled, 2),
   };
 }

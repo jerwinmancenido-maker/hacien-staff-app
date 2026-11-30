@@ -27,6 +27,15 @@ type Props = {
   emptyOptionLabel?: string;
   disabled?: boolean;
   onPick: (id: string) => void;
+  /**
+   * Grow the panel past the field's own width (finding 1408): set on
+   * pickers anchored to a narrow field — the document line supplier cell
+   * is 88px — so the results stay readable. The panel keeps its anchor;
+   * the .quote-picker-wide rule gives it the min-width the app's other
+   * narrow-trigger menus (account menu, row menus) already use. Every
+   * other picker's panel is unchanged.
+   */
+  widePanel?: boolean;
   /** Pinned create row label without the "+ " prefix (e.g. "Add customer"). */
   addLabel?: string;
   onAdd?: () => void;
@@ -36,12 +45,14 @@ type Row = { id: string; label: string; meta?: string; isEmpty?: boolean };
 
 /**
  * Panel rows for a query: the empty ("None") row first when it matches,
- * then the label-filtered options. Exported for tests — this is the exact
+ * then the options whose label OR meta matches (meta carries the amount
+ * and date on record pickers, so a record can be found by name, number,
+ * amount or date). Exported for tests — this is the exact
  * list Enter picks from.
  */
 export function pickerRows(options: SearchPickerOption[], emptyOptionLabel: string | undefined, queryText: string): Row[] {
   const t = queryText.trim().toLowerCase();
-  const filtered = t ? options.filter((o) => o.label.toLowerCase().includes(t)) : options;
+  const filtered = t ? options.filter((o) => `${o.label} ${o.meta ?? ""}`.toLowerCase().includes(t)) : options;
   return [
     ...(emptyOptionLabel && (!t || emptyOptionLabel.toLowerCase().includes(t)) ? [{ id: "", label: emptyOptionLabel, isEmpty: true }] : []),
     ...filtered,
@@ -58,7 +69,7 @@ export function pickerActiveIndex(rows: Row[], value: string): number {
   return ix >= 0 ? ix : 0;
 }
 
-export function SearchPicker({ id, ariaLabel, value, options, placeholder, emptyOptionLabel, disabled, onPick, addLabel, onAdd }: Props) {
+export function SearchPicker({ id, ariaLabel, value, options, placeholder, emptyOptionLabel, disabled, onPick, addLabel, onAdd, widePanel }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -154,7 +165,7 @@ export function SearchPicker({ id, ariaLabel, value, options, placeholder, empty
         ▾
       </span>
       {open && !disabled ? (
-        <div className="quote-picker" role="listbox" aria-label={ariaLabel}>
+        <div className={`quote-picker${widePanel ? " quote-picker-wide" : ""}`} role="listbox" aria-label={ariaLabel}>
           {rows.length === 0 ? (
             <div className="small muted">No match for “{query.trim()}”.</div>
           ) : (
