@@ -14,6 +14,7 @@ import { dateYmd } from "../billing/dates";
 import { fromScaled, toScaled } from "../quotes/calc";
 import {
   canShowHomeSales,
+  confirmedSalesTotalInWindow,
   isSalesEmpty,
   lastNMonthKeys,
   manilaDayOfMonth,
@@ -64,9 +65,13 @@ export async function loadHomeSales(
   // not rolled over in January, Sales must still show the current year.
   const salesYear = Number(currentKey.slice(0, 4));
   const yearFrom = taxYearStart(salesYear);
-  // One window covering both the 12-month chart and YTD top customers.
-  const from = chartFrom < yearFrom ? chartFrom : yearFrom;
-  const to = grossSalesYtdEnd(now, taxYearStart(salesYear + 1));
+  const taxYearFrom = taxYearStart(taxYear);
+  // One fetch window covering the 12-month chart, the calendar-year Sales
+  // total and the tax-year Sales total (salesYtdTaxYear below): the earliest
+  // of the three starts bounds the SO query, and each total then buckets
+  // its own window by SO date.
+  const from = [chartFrom, yearFrom, taxYearFrom].reduce((a, b) => (a < b ? a : b));
+  const to = grossSalesYtdEnd(now, taxYearStart(Math.max(salesYear, taxYear) + 1));
   const lastMonthKey = shiftMonthKey(currentKey, -1);
   const mtdDay = manilaDayOfMonth(now);
   const priorSameDaysEnd = sameDaysEndYmd(lastMonthKey, mtdDay);
@@ -129,6 +134,16 @@ export async function loadHomeSales(
     yearEndYmd: `${salesYear + 1}-01-01`,
   });
 
+  // Confirmed SO sales in the SETTINGS TAX-YEAR window — the denominator
+  // of the Billed (Year) "of ₱Y billed" line. The numerator is the tax-year
+  // meter figure (getGrossSalesYtd), so the percent compares sales of that
+  // same period, never the calendar-year total the Sales card shows.
+  const salesYtdTaxYear = confirmedSalesTotalInWindow(
+    soMapped,
+    `${taxYear}-01-01`,
+    `${taxYear + 1}-01-01`,
+  );
+
   const billingMapped = billingRows.map((r) => ({
     ymd: dateYmd(r.invoiceDate),
     amount: money(r.amount),
@@ -188,6 +203,7 @@ export async function loadHomeSales(
     change,
     mtdChip,
     thisYear: summary.thisYear,
+    salesYtdTaxYear,
     topCustomers: top.map((c) => ({
       customerId: c.customerId,
       name: c.name,
