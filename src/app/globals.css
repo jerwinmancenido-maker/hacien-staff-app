@@ -5113,6 +5113,70 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   }
 }
 
+/* Phase 1b G4 (B23), screen only: list skeletons. The wrapper fades in
+   only after 300ms; the bars pulse calmly (opacity only, no shimmer). */
+@keyframes skel-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes skel-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+.skel {
+  opacity: 0;
+  animation: skel-show var(--motion-fast) var(--motion-ease) 0.3s forwards;
+}
+.skel-head {
+  display: grid;
+  gap: calc(8px * var(--ui-scale, 1));
+  margin-bottom: calc(16px * var(--ui-scale, 1));
+}
+.skel-bar {
+  background: var(--border);
+  border-radius: var(--radius-sm);
+  height: calc(12px * var(--ui-scale, 1));
+}
+.skel-title {
+  width: 180px;
+  height: calc(20px * var(--ui-scale, 1));
+}
+.skel-sub {
+  width: 260px;
+}
+.skel-card {
+  padding: 0;
+  overflow: hidden;
+}
+.skel-row {
+  display: flex;
+  align-items: center;
+  gap: calc(16px * var(--ui-scale, 1));
+  height: calc(38px * var(--ui-scale, 1));
+  padding: 0 calc(14px * var(--ui-scale, 1));
+  border-bottom: 1px solid var(--divider);
+}
+.skel-row:last-child {
+  border-bottom: none;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .skel-bar {
+    animation: skel-pulse 1.6s ease-in-out 0.3s infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    opacity: 1;
+    animation: none;
+  }
+}
+
 /* Phase 1b G1 (B5/B6/B7), screen only — prints untouched.
    B7: a row with a ticked checkbox gets the soft blue wash (both themes
    via --blue-tint, which the dark block already overrides). */
