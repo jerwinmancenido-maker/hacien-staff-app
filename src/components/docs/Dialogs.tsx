@@ -342,6 +342,7 @@ export function EmailDialog({ draft, onClose }: { draft: EmailDraftView; onClose
   const copy = async () => {
     await navigator.clipboard.writeText(`To: ${draft.to ?? ""}\nSubject: ${draft.subject}\n\n${draft.body}`);
     setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   };
   return (
     <Modal title="Email draft" onClose={onClose} labelId="email-title">
@@ -361,7 +362,7 @@ export function EmailDialog({ draft, onClose }: { draft: EmailDraftView; onClose
           Close
         </button>
         <button type="button" className="btn btn-secondary" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
+          {copied ? "Copied ✓" : "Copy"}
         </button>
         <a className="btn" href={mailto}>
           Open in mail app

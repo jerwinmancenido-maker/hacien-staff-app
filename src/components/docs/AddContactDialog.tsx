@@ -145,7 +145,7 @@ export function AddContactDialog({ open, onClose, owner, ownerName, roles, onSav
             <button type="button" className="btn btn-secondary" disabled={pending} onClick={close}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" disabled={pending}>
+            <button type="submit" className="btn btn-primary" disabled={pending} aria-busy={pending || undefined}>
               {pending ? "Saving…" : "Save contact"}
             </button>
           </div>

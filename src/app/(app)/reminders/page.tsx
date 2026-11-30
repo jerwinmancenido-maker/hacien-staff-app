@@ -29,7 +29,7 @@ export default async function RemindersPage() {
       </td>
       <td className="num">{formatDate(new Date(`${r.remindAt}T00:00:00.000Z`))}</td>
       <td>
-        <ReminderDoneButton action={setReminderDoneAction.bind(null, r.id, !isDone)} isDone={isDone} />
+        <ReminderDoneButton action={setReminderDoneAction.bind(null, r.id, !isDone)} undoAction={setReminderDoneAction.bind(null, r.id, isDone)} isDone={isDone} />
       </td>
     </tr>
   );

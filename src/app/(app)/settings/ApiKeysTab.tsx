@@ -80,10 +80,10 @@ export function ApiKeysTab({ keys, pepperSet }: { keys: ApiKeyRow[]; pepperSet: 
               type="button"
               className="btn small"
               onClick={() => {
-                void navigator.clipboard.writeText(token).then(() => setCopied(true));
+                void navigator.clipboard.writeText(token).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 2000); });
               }}
             >
-              {copied ? "Copied" : "Copy key"}
+              {copied ? "Copied ✓" : "Copy key"}
             </button>{" "}
             <button
               type="button"

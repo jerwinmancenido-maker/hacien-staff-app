@@ -49,7 +49,7 @@ export function NumberingForm({
       >
         <div className="edit-topbar">
           <span className="small faint">Changes apply to new documents only.</span>
-          <button className="btn" type="submit" disabled={pending}>
+          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : "Save changes"}
           </button>
         </div>

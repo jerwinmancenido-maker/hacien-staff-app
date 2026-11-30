@@ -148,7 +148,7 @@ function SingleContactCard({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(field);
-      setTimeout(() => setCopiedField(null), 1500);
+      setTimeout(() => setCopiedField(null), 2000);
     } catch {
       // fallback
     }

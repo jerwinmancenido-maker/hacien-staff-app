@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useFormAction } from "@/components/useFormAction";
+import { SaveStatus } from "@/components/SaveStatus";
+import { FirstErrorFocus } from "@/components/FirstErrorFocus";
 import { NoIdUploadWarning } from "@/components/NoIdUploadWarning";
 import { CreditLimitWarning } from "@/components/billing/CreditLimitWarning";
 import { FileInput } from "@/components/FileInput";
@@ -48,7 +50,7 @@ export function BillingForm({
   deliveryWarning?: boolean;
   creditWarning?: string | null;
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, saveStatus, retry } = useFormAction(action, { savedMessage: "Billing saved" });
   const e = state.fieldErrors ?? {};
   const v = (name: keyof typeof defaults) => state.values?.[name] ?? defaults[name];
 
@@ -64,6 +66,7 @@ export function BillingForm({
         submit(ev.currentTarget);
       }}
     >
+      <FirstErrorFocus watch={state} />
       <CreditLimitWarning text={creditWarning} />
       {deliveryWarning && (
         <div className="alert warn" role="status">
@@ -78,9 +81,10 @@ export function BillingForm({
       )}
       <input type="hidden" name="salesOrderId" value={defaults.salesOrderId} />
       <div className="edit-topbar">
-        <button className="btn" type="submit" disabled={pending}>
+        <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? "Saving…" : submitLabel}
         </button>
+        <SaveStatus status={saveStatus} onRetry={retry} />
         <Link className="btn btn-secondary" href={cancelHref}>
           Cancel
         </Link>

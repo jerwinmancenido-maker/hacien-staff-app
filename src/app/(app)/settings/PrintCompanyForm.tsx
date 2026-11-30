@@ -129,7 +129,7 @@ export function PrintCompanyForm({
       >
         <div className="edit-topbar">
           <span className="small faint">Changes apply to new documents; current letterhead also feeds PO/statement prints.</span>
-          <button className="btn" type="submit" disabled={pending || !!fileError}>
+          <button className="btn" type="submit" disabled={pending || !!fileError} aria-busy={pending || undefined}>
             {pending ? "Saving…" : "Save changes"}
           </button>
         </div>

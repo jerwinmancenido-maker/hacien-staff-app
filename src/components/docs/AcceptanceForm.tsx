@@ -51,7 +51,7 @@ export function AcceptanceForm({
         {e.acceptedVia && <div className="error">{e.acceptedVia}</div>}
       </div>
       <div className="form-actions">
-        <button className="btn" type="submit" disabled={pending}>
+        <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Record acceptance"}
         </button>
       </div>

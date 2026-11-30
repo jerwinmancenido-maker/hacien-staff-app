@@ -48,7 +48,7 @@ export function ChangePasswordForm() {
       <PasswordField label="Current password" name="current" autoComplete="current-password" autoFocus error={state.fieldErrors?.current} />
       <PasswordField label="New password" name="password" autoComplete="new-password" error={state.fieldErrors?.password} />
       <PasswordField label="Type it again" name="confirm" autoComplete="new-password" error={state.fieldErrors?.confirm} />
-      <button className="btn" type="submit" disabled={pending}>
+      <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
         {pending ? "Saving…" : "Change password"}
       </button>
     </form>

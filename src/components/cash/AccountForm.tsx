@@ -121,7 +121,7 @@ export function AccountForm({
         </div>
       </div>
       <div className="form-actions">
-        <button className="btn" type="submit" disabled={pending}>
+        <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? "Saving…" : mode === "create" ? "Add account" : "Save changes"}
         </button>
         <Link className="btn btn-secondary" href="/cash/accounts">

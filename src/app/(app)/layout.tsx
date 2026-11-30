@@ -12,6 +12,7 @@ import { getNonVatMeter, NON_VAT_MESSAGES } from "@/lib/services/non-vat";
 import { currentSessionLimits } from "@/lib/auth/session";
 import { withConnectionRetry } from "@/lib/connection-retry";
 import { IdleSignOut } from "@/components/IdleSignOut";
+import { Toaster } from "@/components/Toaster";
 import { SessionExpiredBanner } from "@/components/SessionExpiredBanner";
 import { idleRemainingMs, signOut } from "../auth-actions";
 import { AccountMenu } from "@/components/AccountMenu";
@@ -143,6 +144,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       >
         <IdleSignOut idleMs={sessionLimits.idleMs} signOutAction={signOut} remainingMs={idleRemainingMs} />
         <SessionExpiredBanner />
+        <Toaster />
         <Suspense fallback={null}>
           <ListQueryRecorder />
         </Suspense>

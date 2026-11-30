@@ -79,7 +79,7 @@ export function MarkSpoiledForm({
               </div>
             </div>
             <div className="form-actions" style={{ marginTop: 16 }}>
-              <button className="btn" type="submit" disabled={pending}>
+              <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
                 {pending ? "Saving…" : "Mark spoiled"}
               </button>
               <button type="button" className="btn btn-secondary" onClick={() => setOpen(false)}>

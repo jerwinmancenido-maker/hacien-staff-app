@@ -54,7 +54,7 @@ export function BusinessReclassifyForm({
             ))}
           </select>
         </label>
-        <button className="btn" type="submit" disabled={pending}>
+        <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Change business"}
         </button>
       </div>

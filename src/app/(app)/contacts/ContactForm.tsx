@@ -109,7 +109,7 @@ export function ContactForm({
         </div>
         {canEdit && (!contact || contact.active) && (
           <div className="form-actions">
-            <button className="btn" type="submit" disabled={pending || !!blockedReason}>
+            <button className="btn" type="submit" disabled={pending || !!blockedReason} aria-busy={pending || undefined}>
               {pending ? "Saving…" : "Save"}
             </button>
             {blockedReason && <span className="small faint">{blockedReason}</span>}

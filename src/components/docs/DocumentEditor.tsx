@@ -14,6 +14,8 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { useFormAction } from "@/components/useFormAction";
+import { SaveStatus } from "@/components/SaveStatus";
+import { FirstErrorFocus } from "@/components/FirstErrorFocus";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { WithholdingPickField } from "@/components/WithholdingPickField";
 import {
@@ -343,7 +345,7 @@ function WhSummaryChips({ docRates }: { docRates: { code: string; label: string;
 }
 
 export function DocumentEditor({ mode, isNew, initial, customers: customersProp, rates: allRates, suppliers, termsOptions, termsPresets = [], contactRoles, action, cancelHref, priceLock, whFrozenSiNo, ownCompanyName = FALLBACK_SHORT_NAME }: Props) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: mode === "salesOrder" ? "Sales order saved" : "Quote saved" });
   const formRef = useRef<HTMLFormElement>(null);
   const skipCostWarn = useRef(false);
   const [costConfirmOpen, setCostConfirmOpen] = useState(false);
@@ -644,6 +646,7 @@ export function DocumentEditor({ mode, isNew, initial, customers: customersProp,
   return (
     <>
     <form ref={formRef} onSubmit={onSubmitMaybeWarn} noValidate>
+      <FirstErrorFocus watch={state} />
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
@@ -662,9 +665,11 @@ export function DocumentEditor({ mode, isNew, initial, customers: customersProp,
           className="btn"
           type="submit"
           disabled={pending || (mode === "quote" && !h.customerId) || Object.keys(whPctErrors).length > 0}
+          aria-busy={pending || undefined}
         >
           {pending ? "Saving…" : isNew ? "Create quote" : "Save changes"}
         </button>
+        <SaveStatus status={saveStatus} onRetry={retry} />
         <a className="btn btn-secondary" href={cancelHref}>
           Cancel
         </a>

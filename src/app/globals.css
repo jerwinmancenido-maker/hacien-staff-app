@@ -4986,6 +4986,133 @@ td.has-error input {
   transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease);
 }
 
+/* Phase 1b G3 (B15/B17/B18), screen only.
+   Toasts: above drawers and dialogs; tier colours reuse the alert tokens. */
+.toaster {
+  position: fixed;
+  right: calc(16px * var(--ui-scale, 1));
+  bottom: calc(16px * var(--ui-scale, 1));
+  z-index: 95;
+  display: grid;
+  gap: calc(8px * var(--ui-scale, 1));
+  max-width: min(92vw, calc(380px * var(--ui-scale, 1)));
+}
+.toaster-region {
+  display: grid;
+  gap: calc(8px * var(--ui-scale, 1));
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: calc(4px * var(--ui-scale, 1)) solid var(--success);
+  border-radius: var(--radius);
+  padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+  box-shadow: var(--shadow-overlay);
+  font-size: calc(13px * var(--ui-scale, 1));
+}
+.toast-error {
+  border-left-color: var(--danger);
+}
+.toast-info {
+  border-left-color: var(--blue);
+}
+.toast-msg {
+  flex: 1;
+}
+.toast-action {
+  background: none;
+  border: none;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+.toast-close {
+  background: none;
+  border: none;
+  color: var(--text-2);
+  font-size: calc(16px * var(--ui-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: pop-in var(--motion-base) var(--motion-ease);
+  }
+}
+/* B17: spinner inside a busy button. The "Saving..." text stays; under
+   reduced motion no spinner is drawn at all. */
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.btn[aria-busy="true"]::after {
+  content: "";
+  display: inline-block;
+  width: calc(12px * var(--ui-scale, 1));
+  height: calc(12px * var(--ui-scale, 1));
+  margin-left: calc(8px * var(--ui-scale, 1));
+  vertical-align: calc(-2px * var(--ui-scale, 1));
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: btn-spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn[aria-busy="true"]::after {
+    display: none;
+  }
+}
+html[data-motion="reduce"] .btn[aria-busy="true"]::after {
+  display: none;
+}
+/* B18: the first wrong field gets a soft highlight pulse. No shake. */
+@keyframes field-flash {
+  0% {
+    box-shadow: 0 0 0 calc(3px * var(--ui-scale, 1)) var(--blue-tint);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.field.field-flash {
+  animation: field-flash 1.2s var(--motion-ease);
+  border-radius: var(--radius);
+}
+
+/* B21: inline save status beside the Save button. */
+.save-status {
+  font-size: calc(12px * var(--ui-scale, 1));
+  color: var(--text-2);
+  align-self: center;
+}
+.save-status-ok {
+  color: var(--success);
+}
+.save-status-err {
+  color: var(--danger);
+}
+
+/* B22: reminder Done/Undo are small secondary pills, 30px tall with a
+   40px tap area on phone. */
+.reminder-btn {
+  height: calc(30px * var(--ui-scale, 1));
+  padding: 0 calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+@media (max-width: 640px) {
+  .reminder-btn {
+    min-height: 40px;
+  }
+}
+
 /* Phase 1b G1 (B5/B6/B7), screen only — prints untouched.
    B7: a row with a ticked checkbox gets the soft blue wash (both themes
    via --blue-tint, which the dark block already overrides). */

@@ -223,7 +223,7 @@ function IncomeTaxFilingRow({
               type="submit"
               className="btn btn-primary btn-sm"
               disabled={mark.pending}
-            >
+             aria-busy={mark.pending || undefined}>
               {mark.pending ? "Saving…" : "Mark as filed"}
             </button>
             <button

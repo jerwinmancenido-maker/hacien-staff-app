@@ -9,6 +9,8 @@ import { AddContactDialog } from "@/components/docs/AddContactDialog";
 import { SearchPicker } from "@/components/SearchPicker";
 import { AddSupplierDialog } from "./AddSupplierDialog";
 import { useFormAction } from "@/components/useFormAction";
+import { SaveStatus } from "@/components/SaveStatus";
+import { FirstErrorFocus } from "@/components/FirstErrorFocus";
 import { formatMoneyInput, formatPeso } from "@/lib/format";
 import { fromScaled, lineAmounts, toScaled, type ItemKind } from "@/lib/quotes/calc";
 import { overOrder, type SoPickerRow } from "@/lib/purchasing/picker";
@@ -166,7 +168,7 @@ export function PoEditor({
   canTagBusiness?: boolean;
   businessLockedLabel?: string | null;
 }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: "Purchase order saved" });
   const [h, setH] = useState(() => ({ ...initial }));
   const [items, setItems] = useState<Row[]>(() => (initial.items.length ? initial.items.map((i) => ({ ...i, key: newKey() })) : [blank()]));
   const [supplierList, setSupplierList] = useState(suppliers);
@@ -285,6 +287,7 @@ export function PoEditor({
   return (
     <div className="po-editor">
     <form onSubmit={onSubmit} noValidate>
+      <FirstErrorFocus watch={state} />
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
@@ -323,9 +326,10 @@ export function PoEditor({
         </div>
       )}
       <div className="edit-topbar">
-        <button className="btn" type="submit" disabled={pending || !h.supplierId}>
+        <button className="btn" type="submit" disabled={pending || !h.supplierId} aria-busy={pending || undefined}>
           {pending ? "Saving…" : isNew ? "Create PO" : "Save changes"}
         </button>
+        <SaveStatus status={saveStatus} onRetry={retry} />
         <a className="btn btn-secondary" href={cancelHref}>
           Cancel
         </a>
