@@ -5116,7 +5116,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   .reminder-btn {
     position: relative;
   }
-  .reminder-btn::after {
+  .reminder-btn:not([aria-busy="true"])::after {
     content: "";
     position: absolute;
     left: 0;
@@ -5156,7 +5156,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
      skeleton row lands where the first real row lands. */
   height: 199px;
 }
-.skel-tools {
+.skel .skel-tools {
   margin-top: auto;
   width: 100%;
   height: 44px;
@@ -5221,7 +5221,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   .skel[data-page="customers"] .skel-head {
     height: 249px;
   }
-  .skel-tools {
+  .skel .skel-tools {
     height: 108px;
   }
   .skel-thead {
