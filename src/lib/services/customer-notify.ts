@@ -310,6 +310,13 @@ export async function notifyCustomerCreditApplied(
           salesOrder: { select: { number: true } },
           allocations: { where: { collection: { status: "POSTED" } } },
           creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+          // Settlement-only shares placed on the billing settle it
+          // without cash — the balance the customer is told must
+          // exclude them (the collection-time email's reads).
+          collectionDeductions: {
+            where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+            select: { amount: true },
+          },
         },
       });
       if (!billing) continue;
@@ -318,7 +325,8 @@ export async function notifyCustomerCreditApplied(
       // The billing list's own balance math (the same reads as the
       // collection-time email): cash = POSTED collections' cash +
       // POSTED return-credit applications; withholding = POSTED
-      // collections' withholding only.
+      // collections' withholding only; settled = settlement-only
+      // shares placed on the billing.
       const appliedTotal = {
         cashApplied: fromScaled(
           billing.allocations.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n) +
@@ -327,6 +335,10 @@ export async function notifyCustomerCreditApplied(
         ),
         withholdingApplied: fromScaled(
           billing.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n),
+          2,
+        ),
+        settledApplied: fromScaled(
+          billing.collectionDeductions.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n),
           2,
         ),
       };
