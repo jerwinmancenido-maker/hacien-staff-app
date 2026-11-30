@@ -133,12 +133,77 @@ describe("certificate edits re-derive auto-filled cash (Fix B)", () => {
     ).toBe("10000.00");
   });
 
-  it("never goes negative — a certificate bigger than the applied total leaves cash blank", () => {
+  it("amount first, certificate second: the certificate no longer eats the cash (Errands R2 item 2)", () => {
+    // ₱5,000 received typed first on a ₱10,000 billing (auto-filled cash
+    // ₱5,000), then the ₱600 certificate is entered. The old applied-total
+    // rule re-derived the cash to ₱4,400 and stranded ₱600 as unapplied
+    // credit; the certificate-first order posts cash ₱5,000 + WHT ₱600.
+    const cash = rederivedCashAfterCodesEdit({
+      prevCash: "5000.00",
+      prevWithholding: "",
+      newWithholding: "600.00",
+      balance: "10000.00",
+      amountReceived: "5000.00",
+      otherCash: "0.00",
+    });
+    expect(cash).toBe("5000.00");
+    // Applied ₱5,600, remaining ₱4,400, and the cash still sums to the
+    // amount received — no unapplied credit is created.
+    expect(Number(cash) + 600).toBe(5600);
+    expect(10000 - (Number(cash) + 600)).toBe(4400);
+    expect(Number(cash)).toBe(5000);
+  });
+
+  it("amount first on a full payment: cash + certificate over the balance trims by the excess only", () => {
+    // ₱10,000 received typed first (auto-filled cash ₱10,000), then the
+    // ₱600 certificate: the pair passes the balance by ₱600, so the cash
+    // trims by exactly that excess — the same ₱9,400 the certificate-first
+    // auto-fill takes.
+    expect(
+      rederivedCashAfterCodesEdit({
+        prevCash: "10000.00",
+        prevWithholding: "",
+        newWithholding: "600.00",
+        balance: "10000.00",
+        amountReceived: "10000.00",
+        otherCash: "0.00",
+      }),
+    ).toBe("9400.00");
+  });
+
+  it("a small auto-filled take keeps its cash when a bigger certificate is typed against it", () => {
+    // This row took the last ₱100 of a ₱10,000 collection (earlier rows
+    // hold the other ₱9,900). The old rule zeroed its cash when a ₱600
+    // certificate was typed (100 + 0 − 600 < 0); the cash is real money
+    // received, so it stays and the certificate adds on top.
     expect(
       rederivedCashAfterCodesEdit({
         prevCash: "100.00",
         prevWithholding: "0.00",
         newWithholding: "600.00",
+        balance: "10000.00",
+        amountReceived: "10000.00",
+        otherCash: "9900.00",
+      }),
+    ).toBe("100.00");
+  });
+
+  it("never goes negative — a certificate that takes the whole balance leaves cash blank", () => {
+    expect(
+      rederivedCashAfterCodesEdit({
+        prevCash: "9400.00",
+        prevWithholding: "600.00",
+        newWithholding: "10000.00",
+        balance: "10000.00",
+        amountReceived: "10000.00",
+        otherCash: "0.00",
+      }),
+    ).toBe("");
+    expect(
+      rederivedCashAfterCodesEdit({
+        prevCash: "9400.00",
+        prevWithholding: "600.00",
+        newWithholding: "12000.00",
         balance: "10000.00",
         amountReceived: "10000.00",
         otherCash: "0.00",
@@ -184,6 +249,11 @@ describe("Fix 6 wiring in the form", () => {
     expect(src).toContain("? row.cash");
   });
 
+  it("setCodes passes the billing's reserved settlement share to the re-derivation", () => {
+    expect(src).toContain("settledShare: settledShare > 0 ? settledShare.toFixed(2)");
+    expect(src).toContain("settlementOnlyOf(dedRows)");
+  });
+
   it("an over-applied row blocks submit on the form's error surface", () => {
     expect(src).toContain("overAllocError");
     expect(src).toContain("disabled={pending || !!dedError || !!overAllocError}");
@@ -201,10 +271,11 @@ describe("Fix 6 wiring in the form", () => {
 // settlement-only deduction row, then its 2307 certificate is corrected.
 // The two fixes meet in this row: #398's computeAlloc reserved the
 // settlement share out of the cash take, and #392's setCodes re-derivation
-// holds the row's cash + withholding constant — so the share must still
-// fit exactly afterwards and the live proof must still balance to the
-// billing's balance. Pinned through the same exported helpers the form
-// calls, in the form's own order.
+// (recomputed as the auto-fill's take, with the reserved share passed in)
+// must leave that share its room — so the share must still fit exactly
+// afterwards and the live proof must still balance to the billing's
+// balance. Pinned through the same exported helpers the form calls, in
+// the form's own order.
 describe("settlement-only share survives a certificate edit (combined)", () => {
   it("cash re-derives against the corrected certificate and the placed share still settles the billing in full", () => {
     const rows = normaliseDeductions({
@@ -229,7 +300,9 @@ describe("settlement-only share survives a certificate edit (combined)", () => {
     ).toBe("10000.00");
 
     // Certificate corrected 600 -> 800: the auto-filled cash re-derives
-    // holding cash + withholding constant (8400 + 600 - 800).
+    // as the auto-fill's take under the new lines — balance 10000, less
+    // the corrected certificate 800, less the reserved share 1000 —
+    // capped by the ₱8,400 received: 8200.
     const cash = rederivedCashAfterCodesEdit({
       prevCash: "8400.00",
       prevWithholding: "600.00",
@@ -237,6 +310,7 @@ describe("settlement-only share survives a certificate edit (combined)", () => {
       balance: "10000.00",
       amountReceived: "8400.00",
       otherCash: "0.00",
+      settledShare: "1000.00",
     });
     expect(cash).toBe("8200.00");
 
