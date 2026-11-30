@@ -36,7 +36,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
   return (
     <>
       <PageHeader
-        title="Supplier POs"
+        title="Purchase Orders"
         subtitle="Purchase orders to suppliers. Create them from a sales order, or a standalone PO."
         actions={
           user.isAdmin && withCosts && (
@@ -113,7 +113,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
         </div>
       ) : (
         <DataTable
-          label="Supplier POs"
+          label="Purchase Orders"
           columns={[
             { key: "number", label: "PO no." },
             { key: "supplier", label: "Supplier" },
@@ -122,7 +122,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
             ...(withCosts ? [{ key: "total", label: "Total", numeric: true } as const] : []),
             { key: "status", label: "Status" },
             { key: "date", label: "Date", className: "col-phone-hide col-tab-hide" },
-            { key: "expected", label: "Expected", className: "col-phone-hide col-tab-hide" },
+            { key: "expected", label: "Expected", className: "col-phone-hide col-tab-hide col-laptop-hide" },
             { key: "progress", label: "Progress", sortable: false },
           ]}
           rows={pos.map((o) => ({

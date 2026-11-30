@@ -36,9 +36,9 @@ describe("purchasing visible to non-cost users", () => {
     expect(src).toContain("canSeeCosts: withCosts");
   });
 
-  it("the sidebar shows Supplier POs to every viewer", () => {
+  it("the sidebar shows Purchase Orders to every viewer", () => {
     const src = read("src/components/Sidebar.tsx");
-    expect(src).toContain('{ href: "/purchase-orders", label: "Supplier POs", icon: <BoxIcon /> }');
+    expect(src).toContain('{ href: "/purchase-orders", label: "Purchase Orders", icon: <BoxIcon /> }');
     expect(src).not.toContain("costsOnly: true");
   });
 

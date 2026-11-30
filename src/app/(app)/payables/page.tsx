@@ -129,7 +129,7 @@ export default async function PayablesHomePage({
             {canRecord && (
               <div className="empty-actions">
                 <Link className="btn btn-secondary" href="/purchase-orders">
-                  Go to supplier POs
+                  Go to Purchase Orders
                 </Link>
                 <Link className="btn" href="/payables/payments/new">
                   Record payment

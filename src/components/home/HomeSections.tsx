@@ -492,8 +492,8 @@ export function HomeNonVat({ meter }: { meter: HomeDashboard["nonVat"] }) {
         <h2>Non-VAT sales limit ({formatPesoLimit(meter.limit)})</h2>
       </div>
       <div className="home-nonvat-figures">
-        <span className="num strong">{formatPeso(meter.used)}</span>
-        <span className="faint small">of {formatPesoLimit(meter.limit)}</span>
+        <span className="num strong">{formatPeso(meter.used)}</span>{" "}
+        <span className="faint small">of {formatPesoLimit(meter.limit)}</span>{" "}
         <span className="num home-nonvat-pct">{meter.pctLabel}</span>
       </div>
     </section>

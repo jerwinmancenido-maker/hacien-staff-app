@@ -338,10 +338,12 @@ export function PrintCompanyForm({
                     type="button"
                     className="btn btn-secondary"
                     disabled={bankRows.length >= 5}
+                    title={bankRows.length >= 5 ? "Maximum of 5 bank accounts" : undefined}
                     onClick={() => setBankRows((r) => [...r, { ...emptyBank }])}
                   >
                     Add bank
                   </button>
+                  {bankRows.length >= 5 && <div className="hint">Maximum of 5 — remove one to add another.</div>}
                 </div>
                 {walletRows.map((row, i) => (
                   <div key={`wallet-${i}`} style={{ display: "contents" }}>
@@ -408,10 +410,12 @@ export function PrintCompanyForm({
                     type="button"
                     className="btn btn-secondary"
                     disabled={walletRows.length >= 5}
+                    title={walletRows.length >= 5 ? "Maximum of 5 e-wallets" : undefined}
                     onClick={() => setWalletRows((r) => [...r, { ...emptyWallet }])}
                   >
                     Add e-wallet
                   </button>
+                  {walletRows.length >= 5 && <div className="hint">Maximum of 5 — remove one to add another.</div>}
                 </div>
               </div>
             </CollapsibleSection>

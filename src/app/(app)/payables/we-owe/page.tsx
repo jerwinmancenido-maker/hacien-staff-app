@@ -49,7 +49,7 @@ export default async function WeOwePage() {
             {canRecord && (
               <p style={{ marginTop: 12 }}>
                 <Link className="btn" href="/purchase-orders">
-                  Go to supplier POs
+                  Go to Purchase Orders
                 </Link>
               </p>
             )}
