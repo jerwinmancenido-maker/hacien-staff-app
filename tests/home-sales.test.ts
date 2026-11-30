@@ -120,17 +120,35 @@ describe("home sales change vs last month (Up/Down/Same chip)", () => {
   });
 
   it("says Up N% when this month is higher", () => {
-    expect(salesChangeVsLastMonth(188, 100)).toEqual({ label: "Up 88%", tone: "up" });
-    expect(salesChangeVsLastMonth(150, 100)).toEqual({ label: "Up 50%", tone: "up" });
+    expect(salesChangeVsLastMonth(188_000, 100_000)).toEqual({ label: "Up 88%", tone: "up" });
+    expect(salesChangeVsLastMonth(150_000, 100_000)).toEqual({ label: "Up 50%", tone: "up" });
   });
 
   it("says Down N% when this month is lower", () => {
-    expect(salesChangeVsLastMonth(88, 100)).toEqual({ label: "Down 12%", tone: "down" });
-    expect(salesChangeVsLastMonth(50, 100)).toEqual({ label: "Down 50%", tone: "down" });
+    expect(salesChangeVsLastMonth(88_000, 100_000)).toEqual({ label: "Down 12%", tone: "down" });
+    expect(salesChangeVsLastMonth(50_000, 100_000)).toEqual({ label: "Down 50%", tone: "down" });
   });
 
   it("says Same when equal", () => {
-    expect(salesChangeVsLastMonth(100, 100)).toEqual({ label: "Same", tone: "flat" });
+    expect(salesChangeVsLastMonth(100_000, 100_000)).toEqual({ label: "Same", tone: "flat" });
+  });
+
+  it("hides the % chip when the prior period was under ₱10,000", () => {
+    expect(salesChangeVsLastMonth(50_000, 9_999)).toEqual({ label: "—", tone: "none" });
+    expect(salesChangeVsLastMonth(20_000, 1)).toEqual({ label: "—", tone: "none" });
+  });
+
+  it("hides the % chip when the absolute change is over 999%", () => {
+    // ₱10,000 → ₱1,320,000 is Up 13100% (the original Home KPI blow-up).
+    expect(salesChangeVsLastMonth(1_320_000, 10_000)).toEqual({ label: "—", tone: "none" });
+    // Exactly 1000% also hides (|%| > 999).
+    expect(salesChangeVsLastMonth(110_000, 10_000)).toEqual({ label: "—", tone: "none" });
+  });
+
+  it("still shows a normal Up/Down % when the prior is ≥ ₱10,000 and |%| ≤ 999", () => {
+    expect(salesChangeVsLastMonth(15_000, 10_000)).toEqual({ label: "Up 50%", tone: "up" });
+    expect(salesChangeVsLastMonth(5_000, 10_000)).toEqual({ label: "Down 50%", tone: "down" });
+    expect(salesChangeVsLastMonth(109_900, 10_000)).toEqual({ label: "Up 999%", tone: "up" });
   });
 
   it("builds the vs caption for the KPI chip row", () => {
