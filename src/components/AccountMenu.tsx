@@ -33,17 +33,35 @@ export function AccountMenu({
   // (localStorage only — no database change). The CSS half is the
   // html[data-motion="reduce"] rule in globals.css. State is read through
   // useSyncExternalStore so no setState runs inside an effect.
+  // Storage can be hard-blocked (privacy modes, webviews): reads then
+  // throw. The switch must never take the menu down with it — a blocked
+  // read means "full motion", a blocked write just doesn't persist.
+  function readMotionPref(): boolean {
+    try {
+      return window.localStorage.getItem("hacien-motion") === "reduce";
+    } catch {
+      return false;
+    }
+  }
+  function writeMotionPref(v: "full" | "reduce") {
+    try {
+      window.localStorage.setItem("hacien-motion", v);
+    } catch {
+      // Not persisted; the dataset + change event still apply it now.
+    }
+  }
+
   const reduceMotion = useSyncExternalStore(
     (cb) => {
       window.addEventListener("hacien-motion-change", cb);
       return () => window.removeEventListener("hacien-motion-change", cb);
     },
-    () => window.localStorage.getItem("hacien-motion") === "reduce",
+    readMotionPref,
     () => false,
   );
 
   useEffect(() => {
-    if (window.localStorage.getItem("hacien-motion") === "reduce") {
+    if (readMotionPref()) {
       document.documentElement.dataset.motion = "reduce";
     }
   }, []);
@@ -51,10 +69,10 @@ export function AccountMenu({
   function toggleReduceMotion() {
     if (reduceMotion) {
       delete document.documentElement.dataset.motion;
-      window.localStorage.setItem("hacien-motion", "full");
+      writeMotionPref("full");
     } else {
       document.documentElement.dataset.motion = "reduce";
-      window.localStorage.setItem("hacien-motion", "reduce");
+      writeMotionPref("reduce");
     }
     window.dispatchEvent(new Event("hacien-motion-change"));
   }

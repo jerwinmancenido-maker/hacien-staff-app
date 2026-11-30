@@ -22,11 +22,12 @@ export function Toaster() {
       const id = nextId.current++;
       setToasts((cur) => {
         const next = [...cur, { ...req, id }];
-        // Cap at 3, but errors stay until closed by contract: evict the
-        // oldest non-error first; an error is evicted only when all
-        // three slots already hold errors.
+        // Cap at 3, but errors stay until closed by contract, and a
+        // toast carrying an action (Undo) must live out its window:
+        // evict the oldest toast that is neither first; a protected
+        // toast is evicted only when all three slots hold protected ones.
         while (next.length > 3) {
-          const idx = next.findIndex((t) => t.kind !== "error");
+          const idx = next.findIndex((t) => t.kind !== "error" && !t.actionLabel);
           next.splice(idx === -1 ? 0 : idx, 1);
         }
         return next;
