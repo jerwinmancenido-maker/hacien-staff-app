@@ -11,6 +11,15 @@
 // P4 Customer with no email on file -> no send; the skip is audited.
 // P5 Throwing mailer -> the collection still commits; audited failed.
 // P6 Deposit collection (no allocations) -> no email (nothing settled).
+// C1 Deposit held, then applied via applyCustomerCredit -> exactly ONE
+//    email at apply time naming the applied amount + remaining balance
+//    (and none at deposit time — the C-series is the follow-up fix for
+//    the "applied credit never emails" gap).
+// C2 One apply across two billings -> one email per billing.
+// C3 Toggle OFF -> the apply still records; no email, no audit row.
+// C4 Voided source -> no email: a direct notify for a voided deposit is
+//    skipped, and voiding after a successful apply sends no retraction.
+// C5 Return credit applied via applyCreditSimple -> one email.
 // D1 Partial delivery -> one email: DR number, lines + quantities this
 //    time, what remains. Completing delivery -> "completes your order".
 // D2 Toggle OFF (features.customerDeliveryEmailEnabled) -> no email.
@@ -34,7 +43,9 @@ import { money } from "@/lib/documents/common";
 import { getSettingsSnapshot, saveSettings } from "@/lib/settings";
 import { approveQuote, convertQuoteToSalesOrder, createQuote, type DocActor } from "@/lib/services/quotes";
 import { recordBilling } from "@/lib/services/billings";
-import { recordCollection } from "@/lib/services/collections";
+import { applyCreditSimple, applyCustomerCredit, recordCollection, voidCollection } from "@/lib/services/collections";
+import { notifyCustomerCreditApplied } from "@/lib/services/customer-notify";
+import { postCustomerReturn } from "@/lib/services/customer-returns";
 import { recordDelivery, voidDelivery } from "@/lib/services/deliveries";
 import { customerDeliveryAddressId, freshYear, makeCustomer, makeUser, quoteInput, tag } from "./fixtures";
 
@@ -396,6 +407,195 @@ describe.skipIf(!env.hasDb)("Adoption item 16 customer auto-emails (MySQL)", () 
       admin,
     );
     expect(paymentMails()).toHaveLength(0);
+  });
+
+  it("C1: a deposit emails when its credit is applied to a billing", async () => {
+    const year = await freshYear();
+    const customer = await makeCustomer();
+    const buyerEmail = customer.contacts[0]!.email!;
+    const { billing } = await makeBilling(customer, year, {
+      description: "CustMail Credit Widget",
+      kind: "GOODS",
+      qty: "1",
+      unit: "pc",
+      unitPrice: "1000",
+    });
+    const deposit = await recordCollection(
+      collectionInput(customer.id, { amountReceived: "700.00", isDeposit: true, allocations: [] }),
+      admin,
+    );
+    // Held money announces nothing yet (P6's rule).
+    expect(paymentMails()).toHaveLength(0);
+
+    const res = await applyCustomerCredit(
+      {
+        customerId: customer.id,
+        allocations: [{ collectionId: deposit.id, billingId: billing.id, cashApplied: "700.00", withholdingApplied: "0" }],
+      },
+      admin,
+    );
+    expect(res.perBilling).toEqual([{ billingId: billing.id, cashApplied: "700.00" }]);
+
+    const mails = paymentMails();
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.to).toBe(buyerEmail);
+    expect(mails[0]!.subject).toBe(`Payment received — ${billing.number}`);
+    expect(mails[0]!.text).toContain("Amount applied to this billing: ₱700.00");
+    expect(mails[0]!.text).toContain("Remaining balance on this billing: ₱300.00");
+
+    const audit = await latestEmailAudit("Billing", billing.id);
+    const after = audit!.after as { customerEmail?: string; event?: string; source?: string };
+    expect(after.customerEmail).toBe("sent");
+    expect(after.event).toBe("customerPaymentReceived");
+    expect(after.source).toBe("creditApplied");
+  });
+
+  it("C2: one credit apply across two billings emails once per billing", async () => {
+    const year = await freshYear();
+    const customer = await makeCustomer();
+    const a = await makeBilling(customer, year, { description: "CustMail Credit A", kind: "GOODS", qty: "1", unit: "pc", unitPrice: "1000" });
+    const b = await makeBilling(customer, year, { description: "CustMail Credit B", kind: "GOODS", qty: "1", unit: "pc", unitPrice: "1000" });
+    const deposit = await recordCollection(
+      collectionInput(customer.id, { amountReceived: "1500.00", isDeposit: true, allocations: [] }),
+      admin,
+    );
+    await applyCustomerCredit(
+      {
+        customerId: customer.id,
+        allocations: [
+          { collectionId: deposit.id, billingId: a.billing.id, cashApplied: "1000.00", withholdingApplied: "0" },
+          { collectionId: deposit.id, billingId: b.billing.id, cashApplied: "500.00", withholdingApplied: "0" },
+        ],
+      },
+      admin,
+    );
+    const mails = paymentMails();
+    expect(mails).toHaveLength(2);
+    const mailA = mails.find((m) => m.subject === `Payment received — ${a.billing.number}`)!;
+    expect(mailA.text).toContain("Amount applied to this billing: ₱1,000.00");
+    expect(mailA.text).toContain("This billing is now paid in full.");
+    const mailB = mails.find((m) => m.subject === `Payment received — ${b.billing.number}`)!;
+    expect(mailB.text).toContain("Amount applied to this billing: ₱500.00");
+    expect(mailB.text).toContain("Remaining balance on this billing: ₱500.00");
+  });
+
+  it("C3: toggle OFF — the credit apply records, no email and no audit row", async () => {
+    const year = await freshYear();
+    const customer = await makeCustomer();
+    const { billing } = await makeBilling(customer, year, {
+      description: "CustMail Credit Toggle",
+      kind: "GOODS",
+      qty: "1",
+      unit: "pc",
+      unitPrice: "500",
+    });
+    const deposit = await recordCollection(
+      collectionInput(customer.id, { amountReceived: "500.00", isDeposit: true, allocations: [] }),
+      admin,
+    );
+    await setFeature(admin, "customerPaymentEmailEnabled", false);
+    try {
+      const res = await applyCustomerCredit(
+        {
+          customerId: customer.id,
+          allocations: [{ collectionId: deposit.id, billingId: billing.id, cashApplied: "500.00", withholdingApplied: "0" }],
+        },
+        admin,
+      );
+      expect(res.applied).toBe(1);
+      expect(paymentMails()).toHaveLength(0);
+      expect(await latestEmailAudit("Billing", billing.id)).toBeNull();
+      const after = await db.billing.findUniqueOrThrow({ where: { id: billing.id } });
+      expect(after.status).toBe("PAID");
+    } finally {
+      await setFeature(admin, "customerPaymentEmailEnabled", true);
+    }
+  });
+
+  it("C4: a voided source collection announces nothing", async () => {
+    const year = await freshYear();
+    const customer = await makeCustomer();
+    const { billing } = await makeBilling(customer, year, {
+      description: "CustMail Credit Void",
+      kind: "GOODS",
+      qty: "1",
+      unit: "pc",
+      unitPrice: "1000",
+    });
+    const deposit = await recordCollection(
+      collectionInput(customer.id, { amountReceived: "400.00", isDeposit: true, allocations: [] }),
+      admin,
+    );
+    await voidCollection(deposit.id, "Test void of deposit", admin);
+    // Even if a notify is attempted for the voided deposit's money, the
+    // POSTED-source guard skips it — nothing was applied, nothing sends.
+    const res = await notifyCustomerCreditApplied(
+      customer.id,
+      [{ billingId: billing.id, cashApplied: "400.00" }],
+      admin.id,
+    );
+    expect(res.status).toBe("skipped");
+    expect(res.perBilling[0]!.status).toBe("skipped");
+    expect(paymentMails()).toHaveLength(0);
+
+    // And voiding AFTER a successful apply sends no retraction either.
+    const deposit2 = await recordCollection(
+      collectionInput(customer.id, { amountReceived: "400.00", isDeposit: true, allocations: [] }),
+      admin,
+    );
+    await applyCustomerCredit(
+      {
+        customerId: customer.id,
+        allocations: [{ collectionId: deposit2.id, billingId: billing.id, cashApplied: "400.00", withholdingApplied: "0" }],
+      },
+      admin,
+    );
+    expect(paymentMails()).toHaveLength(1);
+    await voidCollection(deposit2.id, "Test void after apply", admin);
+    expect(paymentMails()).toHaveLength(1);
+  });
+
+  it("C5: return credit applied via applyCreditSimple emails the customer", async () => {
+    const year = await freshYear();
+    const customer = await makeCustomer();
+    const buyerEmail = customer.contacts[0]!.email!;
+    const q = await createQuote(
+      quoteInput(customer.id, year, {
+        items: [
+          { id: null, description: "CustMail Return Widget", kind: "GOODS", qty: "2", unit: "pc", supplierId: null, supplierUnitCost: "0", unitPrice: "500" },
+        ],
+      }),
+      admin,
+    );
+    await approveQuote(q.id, admin);
+    const deliveryAddressId = await customerDeliveryAddressId(customer.id);
+    const so = await convertQuoteToSalesOrder(q.id, { buyerPoNo: "PO-16C", deliveryAddressId }, admin);
+    const withItems = await db.salesOrder.findUniqueOrThrow({ where: { id: so.id }, include: { items: true } });
+    const itemId = withItems.items[0]!.id;
+    await recordDelivery(
+      so.id,
+      { drNumber: nextDr(), deliveryDate: new Date(), idSightChecked: false, items: [{ salesOrderItemId: itemId, qty: "2.00" }] },
+      admin,
+    );
+    const billing = await recordBilling(
+      { salesOrderId: so.id, amount: "1000.00", invoiceNo: await nextInvoice(), invoiceDate: new Date(), dueDate: new Date(), notes: null },
+      admin,
+    );
+    await postCustomerReturn(
+      so.id,
+      { returnDate: new Date(), reason: "Defective", lines: [{ lineId: itemId, qty: "1" }] },
+      admin,
+    );
+    sent.length = 0; // ignore the delivery email; watch payment emails only
+    const res = await applyCreditSimple(customer.id, billing.id, "500.00", admin);
+    expect(res.perBilling).toEqual([{ billingId: billing.id, cashApplied: "500.00" }]);
+
+    const mails = paymentMails();
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.to).toBe(buyerEmail);
+    expect(mails[0]!.subject).toBe(`Payment received — ${billing.number}`);
+    expect(mails[0]!.text).toContain("Amount applied to this billing: ₱500.00");
+    expect(mails[0]!.text).toContain("Remaining balance on this billing: ₱500.00");
   });
 
   async function makeDeliverableSo(
