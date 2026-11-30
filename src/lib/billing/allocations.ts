@@ -161,19 +161,35 @@ export function minMoney(a: string, b: string): string {
 
 /**
  * Cash for an allocation row after staff edit its 2307 code lines (the
- * collection form's setCodes). The row's applied total (cash + withholding)
- * is held constant: when the certificate total moves, an auto-filled cash
- * take moves the other way, so correcting a certificate after the auto-fill
- * never strands the row over its billing's balance. The result is clamped
- * to the balance and to the cash still unallocated from the amount
- * received (the other rows' cash is the caller's `otherCash`). Returns ""
- * when nothing is left for cash, matching the form's blank-for-zero
- * convention.
+ * collection form's setCodes). The take is re-derived with the auto-fill's
+ * own arithmetic (computeAlloc) for the NEW certificate total: the
+ * billing's balance, less the new withholding, less this billing's
+ * reserved settlement-only share (`settledShare`), capped by the cash
+ * still unallocated from the amount received (the other rows' cash is the
+ * caller's `otherCash`). Returns "" when nothing is left for cash,
+ * matching the form's blank-for-zero convention.
+ *
+ * Why the take is recomputed instead of holding the old applied total:
+ * holding it made the certificate eat the cash. Typing ₱5,000 received on
+ * a ₱10,000 billing and then a ₱600 certificate re-derived the cash to
+ * ₱4,400 and stranded the ₱600 difference as unapplied credit, while the
+ * certificate-first order posted cash ₱5,000 + withholding ₱600 (Errands
+ * R2 verdict, item 2). Recomputing the take keeps the cash whenever
+ * cash + withholding (+ the reserved share) fits the balance — the
+ * certificate adds on top and the remaining balance shrinks — and trims
+ * the cash only by the excess when the pair genuinely passes the
+ * balance, so the two entry orders post the same record. A
+ * full-settlement row stays a full settlement: clearing or shrinking its
+ * certificate gives the room back to cash, exactly as the auto-fill
+ * would take it with the new lines.
  *
  * Plain Number arithmetic, mirroring the form's own: the inputs are raw
- * form text (possibly mid-typing), which must never throw here. Rows whose
- * cash staff typed by hand never pass through this helper — that asymmetry
- * is deliberate (finding 1409).
+ * form text (possibly mid-typing), which must never throw here. Rows
+ * whose cash staff typed by hand never pass through this helper — that
+ * asymmetry is deliberate (finding 1409). The previous split (prevCash /
+ * prevWithholding) stays in the input shape the form passes but no
+ * longer feeds the result: the take is recomputed from the caps alone,
+ * which is what makes the two entry orders agree.
  */
 export function rederivedCashAfterCodesEdit(args: {
   prevCash: string;
@@ -182,10 +198,11 @@ export function rederivedCashAfterCodesEdit(args: {
   balance: string;
   amountReceived: string;
   otherCash: string;
+  /** This billing's settlement-only share, reserved by the auto-fill under the new lines. */
+  settledShare?: string;
 }): string {
   const cents = (v: string) => Math.round((Number(v) || 0) * 100);
-  let next = cents(args.prevCash) + cents(args.prevWithholding) - cents(args.newWithholding);
-  next = Math.min(next, cents(args.balance));
+  let next = cents(args.balance) - cents(args.newWithholding) - cents(args.settledShare ?? "0");
   next = Math.min(next, cents(args.amountReceived) - cents(args.otherCash));
   if (next <= 0) return "";
   return (next / 100).toFixed(2);

@@ -441,4 +441,163 @@ describe.skipIf(!env.hasDb)("supplier payment requests (MySQL)", () => {
     expect(restored.status).toBe("PENDING");
     expect(restored.supplierPaymentId).toBeNull();
   });
+  it("a void does NOT restore a request that no longer fits the bill's remaining cap", async () => {
+    const year = await freshYear();
+    const { supplier, bill } = await openBill(year, "13500.00");
+    const req = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "10000.00", dueDate: due(year) },
+      staff,
+    );
+    await approvePaymentRequest(req.id, admin);
+    // An unlinked payment of 4,000.00 leaves 9,500.00 owed: the
+    // 10,000.00 request no longer fits and is cancelled by it.
+    const p1 = await recordSupplierPayment(
+      {
+        supplierId: supplier.id,
+        date: new Date(Date.UTC(year, 2, 12)),
+        method: "BANK_TRANSFER",
+        reference: "REF-TEST",
+        cashAccountId: null,
+        amountPaid: "4000.00",
+        allocations: [{ supplierBillId: bill.id, cashApplied: "4000.00", withholdingApplied: "0.00", withholdingRate: "0.0000" }],
+      },
+      admin,
+      paymentProof,
+    );
+    const stuck = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: req.id } });
+    expect(stuck.status).toBe("CANCELLED");
+    expect(stuck.supplierPaymentId).toBe(p1.id);
+    // Meanwhile another unlinked payment leaves only 2,000.00 owed,
+    // and a fresh request takes that last 2,000.00 of cap room.
+    await recordSupplierPayment(
+      {
+        supplierId: supplier.id,
+        date: new Date(Date.UTC(year, 2, 13)),
+        method: "BANK_TRANSFER",
+        reference: "REF-TEST",
+        cashAccountId: null,
+        amountPaid: "7500.00",
+        allocations: [{ supplierBillId: bill.id, cashApplied: "7500.00", withholdingApplied: "0.00", withholdingRate: "0.0000" }],
+      },
+      admin,
+      paymentProof,
+    );
+    const small = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "2000.00", dueDate: due(year) },
+      staff,
+    );
+    expect(small.status).toBe("PENDING");
+    // Voiding the first payment raises what is owed to 6,000.00 — but
+    // 2,000.00 of that is already covered by the open request, leaving
+    // 4,000.00 of room. The 10,000.00 request must stay cancelled:
+    // restoring it would reopen an unpayable request over the cap.
+    await voidSupplierPayment(p1.id, "Bank rejected the transfer", admin);
+    const after = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: req.id } });
+    expect(after.status).toBe("CANCELLED");
+    expect(after.decisionNote).toContain(p1.number);
+    expect(after.decisionNote).toContain("no longer fits");
+    // The audit trail explains the blocked restore, with the figures.
+    const audits = await db.auditLog.findMany({ where: { entityType: "SupplierPaymentRequest", entityId: req.id } });
+    const blockedAudit = audits.find((a) => {
+      const afterJson = a.after as unknown as { restoreBlocked?: boolean } | null;
+      return afterJson?.restoreBlocked === true;
+    });
+    expect(blockedAudit).toBeTruthy();
+    // Cap invariant, checked in SQL: open requests (2,000.00) never
+    // exceed what is still owed (13,500.00 − 7,500.00 posted = 6,000.00).
+    const rows = await db.$queryRaw<{ openTotal: string; paidTotal: string }[]>`
+      SELECT
+        (SELECT COALESCE(SUM(amount), 0) FROM SupplierPaymentRequest
+          WHERE supplierBillId = ${bill.id} AND status IN ('PENDING', 'APPROVED')) AS openTotal,
+        (SELECT COALESCE(SUM(a.cashApplied + a.withholdingApplied), 0) FROM SupplierPaymentAllocation a
+          JOIN SupplierPayment p ON p.id = a.supplierPaymentId
+          WHERE a.supplierBillId = ${bill.id} AND p.status = 'POSTED') AS paidTotal`;
+    const totals = rows[0];
+    if (!totals) throw new Error("cap invariant query returned no rows");
+    expect(Number(totals.openTotal)).toBe(2000);
+    expect(Number(totals.paidTotal)).toBe(7500);
+    expect(13500 - Number(totals.paidTotal)).toBeGreaterThanOrEqual(Number(totals.openTotal));
+    // The room that does exist is real: exactly 4,000.00 more fits.
+    const more = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "4000.00", dueDate: due(year) },
+      staff,
+    );
+    expect(more.status).toBe("PENDING");
+  });
+
+  it("one payment cancelling two requests: a void restores only the ones that still fit, oldest first", async () => {
+    const year = await freshYear();
+    const { supplier, bill } = await openBill(year, "10000.00");
+    const big = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "8000.00", dueDate: due(year) },
+      staff,
+    );
+    await approvePaymentRequest(big.id, admin);
+    const small = await createPaymentRequest(
+      { supplierBillId: bill.id, amount: "2000.00", dueDate: due(year) },
+      staff,
+    );
+    // Pin the creation order: same-millisecond createdAt values must
+    // not decide which request is restored first.
+    await db.supplierPaymentRequest.update({ where: { id: big.id }, data: { createdAt: new Date(Date.UTC(year, 2, 6)) } });
+    await db.supplierPaymentRequest.update({ where: { id: small.id }, data: { createdAt: new Date(Date.UTC(year, 2, 7)) } });
+    // One unlinked payment of 9,000.00 leaves 1,000.00 owed: BOTH
+    // requests are cancelled by it.
+    const p1 = await recordSupplierPayment(
+      {
+        supplierId: supplier.id,
+        date: new Date(Date.UTC(year, 2, 12)),
+        method: "BANK_TRANSFER",
+        reference: "REF-TEST",
+        cashAccountId: null,
+        amountPaid: "9000.00",
+        allocations: [{ supplierBillId: bill.id, cashApplied: "9000.00", withholdingApplied: "0.00", withholdingRate: "0.0000" }],
+      },
+      admin,
+      paymentProof,
+    );
+    for (const r of [big, small]) {
+      const row = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: r.id } });
+      expect(row.status).toBe("CANCELLED");
+      expect(row.supplierPaymentId).toBe(p1.id);
+    }
+    // Another payment takes the last 1,000.00 owed.
+    await recordSupplierPayment(
+      {
+        supplierId: supplier.id,
+        date: new Date(Date.UTC(year, 2, 13)),
+        method: "BANK_TRANSFER",
+        reference: "REF-TEST",
+        cashAccountId: null,
+        amountPaid: "1000.00",
+        allocations: [{ supplierBillId: bill.id, cashApplied: "1000.00", withholdingApplied: "0.00", withholdingRate: "0.0000" }],
+      },
+      admin,
+      paymentProof,
+    );
+    // Voiding the 9,000.00 payment leaves 9,000.00 owed. Oldest first:
+    // the 8,000.00 request fits again; restoring the 2,000.00 one too
+    // would take the open total to 10,000.00 — more than is owed — so
+    // it stays cancelled.
+    await voidSupplierPayment(p1.id, "Bank rejected the transfer", admin);
+    const bigAfter = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: big.id } });
+    expect(bigAfter.status).toBe("APPROVED");
+    expect(bigAfter.supplierPaymentId).toBeNull();
+    expect(bigAfter.decisionNote).toBeNull();
+    const smallAfter = await db.supplierPaymentRequest.findUniqueOrThrow({ where: { id: small.id } });
+    expect(smallAfter.status).toBe("CANCELLED");
+    expect(smallAfter.decisionNote).toContain("no longer fits");
+    const rows = await db.$queryRaw<{ openTotal: string; paidTotal: string }[]>`
+      SELECT
+        (SELECT COALESCE(SUM(amount), 0) FROM SupplierPaymentRequest
+          WHERE supplierBillId = ${bill.id} AND status IN ('PENDING', 'APPROVED')) AS openTotal,
+        (SELECT COALESCE(SUM(a.cashApplied + a.withholdingApplied), 0) FROM SupplierPaymentAllocation a
+          JOIN SupplierPayment p ON p.id = a.supplierPaymentId
+          WHERE a.supplierBillId = ${bill.id} AND p.status = 'POSTED') AS paidTotal`;
+    const totals2 = rows[0];
+    if (!totals2) throw new Error("cap invariant query returned no rows");
+    expect(Number(totals2.openTotal)).toBe(8000);
+    expect(10000 - Number(totals2.paidTotal)).toBeGreaterThanOrEqual(Number(totals2.openTotal));
+  });
+
 });

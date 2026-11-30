@@ -42,15 +42,15 @@ describe("customer email toggles (features)", () => {
     expect(DEFAULT_SETTINGS.features.customerDeliveryEmailEnabled).toBe(false);
   });
 
-  it("an old features value without the new keys parses with both ON (no data migration)", () => {
+  it("an old features value without the new keys parses with both OFF (no data migration)", () => {
     const old = { ...DEFAULT_SETTINGS.features } as Record<string, unknown>;
     delete old.customerPaymentEmailEnabled;
     delete old.customerDeliveryEmailEnabled;
     const parsed = settingsSections.features.safeParse(old);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.customerPaymentEmailEnabled).toBe(true);
-      expect(parsed.data.customerDeliveryEmailEnabled).toBe(true);
+      expect(parsed.data.customerPaymentEmailEnabled).toBe(false);
+      expect(parsed.data.customerDeliveryEmailEnabled).toBe(false);
     }
   });
 

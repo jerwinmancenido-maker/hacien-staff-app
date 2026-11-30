@@ -26,6 +26,7 @@ import {
   formatWholePeso,
   isConfirmedSalesOrderStatus,
   summarizeConfirmedSales,
+  confirmedSalesTotalInWindow,
   unbilledConfirmedTotal,
   salesOrderCountLabel,
   salesYtdCaption,
@@ -648,6 +649,11 @@ describe("home sales — confirmed sales orders (SO-based)", () => {
     expect(dash).toMatch(/in confirmed orders not yet billed/);
     expect(dash).toMatch(/label: "Owed by customers"/);
     expect(dash).toMatch(/billedOfConfirmedSalesLabel/);
+    // The Billed (Year) percent compares against the tax-year Sales total,
+    // never the calendar-year one — the two windows must not mix.
+    expect(dash).toMatch(
+      /billedOfConfirmedSalesLabel\(sales\.billedThisYear, sales\.salesYtdTaxYear\)/,
+    );
     expect(dash).toMatch(/salesYtdCaption/);
     expect(dash).toMatch(/salesOrderCountLabel/);
     // Sales card renders before the Billed card.
@@ -703,6 +709,18 @@ describe("home sales — confirmed sales orders (SO-based)", () => {
     expect(billedOfConfirmedSalesLabel("99.00", "200.00")).toBe(
       "₱99 of ₱200 billed (49%)",
     );
+  });
+
+  it("confirmed sales total in one YMD window — bounds are [start, end)", () => {
+    const rows = [
+      { ymd: "2024-12-31", amount: "700.00" }, // before the window
+      { ymd: "2025-01-01", amount: "100.00" }, // first day counts
+      { ymd: "2025-06-15", amount: "250.50" },
+      { ymd: "2025-12-31", amount: "49.50" }, // last day counts
+      { ymd: "2026-01-01", amount: "900.00" }, // end is exclusive
+    ];
+    expect(confirmedSalesTotalInWindow(rows, "2025-01-01", "2026-01-01")).toBe("400.00");
+    expect(confirmedSalesTotalInWindow([], "2025-01-01", "2026-01-01")).toBe("0.00");
   });
 
   it("chart series: billed buckets by Manila month; axis max uses both lines", () => {

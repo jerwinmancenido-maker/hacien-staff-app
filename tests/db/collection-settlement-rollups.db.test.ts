@@ -33,7 +33,7 @@ import { setMailer, type Mail } from "@/lib/mailer";
 import { getSettingsSnapshot, saveSettings } from "@/lib/settings";
 import { approveQuote, convertQuoteToSalesOrder, createQuote, type DocActor } from "@/lib/services/quotes";
 import { recordBilling, soBillingSummary } from "@/lib/services/billings";
-import { applyCreditSimple, recordCollection } from "@/lib/services/collections";
+import { applyCreditSimple, applyCustomerCredit, customerCreditBalance, recordCollection } from "@/lib/services/collections";
 import { recordDelivery } from "@/lib/services/deliveries";
 import { cashAccountBalance, createCashAccount } from "@/lib/services/cash-accounts";
 import { arAgingSummary, customerArSnapshot, getBillingView, getStatement, listBillings } from "@/lib/billing/views";
@@ -515,5 +515,122 @@ describe.skipIf(!env.hasDb)("settlement-only shares in the balance rollups (MySQ
     expect(summary?.cashCollected).toBe("7000.00");
     expect(summary?.collected).toBe("7000.00");
     expect(summary?.settledApplied).toBe("3000.00");
+  });
+
+  it("applyCustomerCredit cannot apply past the settled-aware balance", async () => {
+    const year = await freshYear();
+    const { customer, so, billing } = await makeOpenBilling(year, "10000.00");
+    const account = await makeAccount();
+
+    // ₱5,000 cash + ₱1,000 settlement-only share on a ₱10,000 billing:
+    // the true remaining room for credit is ₱4,000, not ₱5,000.
+    await recordCollection(
+      collectionInput(customer.id, {
+        cashAccountId: account.id,
+        amountReceived: "5000.00",
+        allocations: [{ billingId: billing.id, cashApplied: "5000.00", withholdingApplied: "0.00" }],
+        deductions: [
+          { kind: "OTHER", label: "Short payment — damaged box", amount: "1000.00", cashAffecting: false },
+        ],
+      }),
+      admin,
+    );
+    expect((await db.billing.findUniqueOrThrow({ where: { id: billing.id } })).status).toBe("PARTIALLY_PAID");
+
+    // A ₱9,000 deposit gives the customer plenty of unapplied credit, so
+    // the billing-room guard — not the credit guard — is what must refuse.
+    const deposit = await recordCollection(
+      collectionInput(customer.id, {
+        cashAccountId: account.id,
+        amountReceived: "9000.00",
+        isDeposit: true,
+        allocations: [],
+      }),
+      admin,
+    );
+    const accountBefore = await cashAccountBalance(account.id);
+    expect(accountBefore).toBe("14000.00");
+
+    // ₱5,000 of credit exceeds the ₱4,000 truly still owed — refused,
+    // and the refusal consumes no credit.
+    await expect(
+      applyCustomerCredit(
+        {
+          customerId: customer.id,
+          allocations: [{ collectionId: deposit.id, billingId: billing.id, cashApplied: "5000.00", withholdingApplied: "0.00" }],
+        },
+        admin,
+      ),
+    ).rejects.toThrow(/remaining balance on a billing \(\u20b14000\.00 left\)/);
+    expect(await customerCreditBalance(customer.id)).toBe("9000.00");
+    expect((await db.billing.findUniqueOrThrow({ where: { id: billing.id } })).status).toBe("PARTIALLY_PAID");
+
+    // Exactly the remaining ₱4,000 applies and turns the billing PAID.
+    await applyCustomerCredit(
+      {
+        customerId: customer.id,
+        allocations: [{ collectionId: deposit.id, billingId: billing.id, cashApplied: "4000.00", withholdingApplied: "0.00" }],
+      },
+      admin,
+    );
+    expect((await db.billing.findUniqueOrThrow({ where: { id: billing.id } })).status).toBe("PAID");
+    expect(await customerCreditBalance(customer.id)).toBe("5000.00");
+
+    const summary = await soBillingSummary(so.id);
+    expect(summary?.balance).toBe("0.00");
+    // Collected cash is the ₱5,000 collection + ₱4,000 applied credit;
+    // the settled ₱1,000 is still not cash, and the credit apply moved
+    // no money on the cash account.
+    expect(summary?.cashCollected).toBe("9000.00");
+    expect(summary?.collected).toBe("9000.00");
+    expect(summary?.settledApplied).toBe("1000.00");
+    expect(await cashAccountBalance(account.id)).toBe(accountBefore);
+  });
+
+  it("applyCustomerCredit without settlement shares: the ordinary room applies in full (control)", async () => {
+    const year = await freshYear();
+    const { customer, so, billing } = await makeOpenBilling(year, "10000.00");
+    const account = await makeAccount();
+
+    await recordCollection(
+      collectionInput(customer.id, {
+        cashAccountId: account.id,
+        amountReceived: "5000.00",
+        allocations: [{ billingId: billing.id, cashApplied: "5000.00", withholdingApplied: "0.00" }],
+      }),
+      admin,
+    );
+    const deposit = await recordCollection(
+      collectionInput(customer.id, {
+        cashAccountId: account.id,
+        amountReceived: "9000.00",
+        isDeposit: true,
+        allocations: [],
+      }),
+      admin,
+    );
+
+    // No settled share: the room is the full ₱5,000, as before the fix.
+    await expect(
+      applyCustomerCredit(
+        {
+          customerId: customer.id,
+          allocations: [{ collectionId: deposit.id, billingId: billing.id, cashApplied: "5000.01", withholdingApplied: "0.00" }],
+        },
+        admin,
+      ),
+    ).rejects.toThrow(/remaining balance/);
+    await applyCustomerCredit(
+      {
+        customerId: customer.id,
+        allocations: [{ collectionId: deposit.id, billingId: billing.id, cashApplied: "5000.00", withholdingApplied: "0.00" }],
+      },
+      admin,
+    );
+    expect((await db.billing.findUniqueOrThrow({ where: { id: billing.id } })).status).toBe("PAID");
+    const summary = await soBillingSummary(so.id);
+    expect(summary?.balance).toBe("0.00");
+    expect(summary?.cashCollected).toBe("10000.00");
+    expect(summary?.settledApplied).toBe("0.00");
   });
 });
