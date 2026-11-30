@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState, useTransition } from "reac
 import { API_SCOPES } from "@/lib/api/scopes";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { createApiKeyAction, revokeApiKeyAction, type CreateApiKeyState } from "./actions";
+import { signalSessionExpired, useSessionExpiredSignal } from "@/components/useFormAction";
 
 export type ApiKeyRow = {
   id: string;
@@ -21,6 +22,7 @@ const initial: CreateApiKeyState = {};
 
 export function ApiKeysTab({ keys, pepperSet }: { keys: ApiKeyRow[]; pepperSet: boolean }) {
   const [state, formAction, pending] = useActionState(createApiKeyAction, initial);
+  useSessionExpiredSignal(state);
   const [showOnce, setShowOnce] = useState(true);
   const [copied, setCopied] = useState(false);
   // A fresh create must always surface its key, even if the previous one was
@@ -43,6 +45,7 @@ export function ApiKeysTab({ keys, pepperSet }: { keys: ApiKeyRow[]; pepperSet: 
   function revoke(id: string) {
     startTransition(async () => {
       const res = await revokeApiKeyAction(id);
+      signalSessionExpired(res);
       setRevokeMsg(res.message ?? null);
       setConfirmId(null);
     });

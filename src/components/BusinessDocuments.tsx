@@ -18,7 +18,7 @@ import { Field } from "./Field";
 import { NoIdUploadWarning } from "./NoIdUploadWarning";
 import { Chip, EmptyState, type ChipTone } from "./ui";
 import { PlusIcon } from "./Icons";
-import { useFormAction } from "./useFormAction";
+import { signalSessionExpired, useFormAction } from "./useFormAction";
 
 export type BusinessDocRow = {
   id: string;
@@ -65,6 +65,7 @@ export function BusinessDocuments({
   const run = (fn: () => Promise<FormState>) =>
     startTransition(async () => {
       const res = await fn();
+      signalSessionExpired(res);
       setError(res.ok ? null : (res.message ?? "Something went wrong."));
       router.refresh();
     });

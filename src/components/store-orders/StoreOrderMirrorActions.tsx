@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Modal } from "@/components/docs/Dialogs";
 import type { FormState } from "@/lib/validation/forms";
 import { markStoreOrderProvisioningAction, refundStoreOrderAction } from "@/app/(app)/store-orders/actions";
+import { signalSessionExpired } from "@/components/useFormAction";
 import type { StoreOrderRefundKind } from "@/lib/store-orders/refund";
 
 /**
@@ -23,6 +24,7 @@ export function MarkProvisioningButton({ orderId }: { orderId: string }) {
   async function onClick() {
     setPending(true);
     const res = await markStoreOrderProvisioningAction(orderId);
+    signalSessionExpired(res);
     setPending(false);
     if (res.ok) router.refresh();
     else setState(res);
@@ -112,6 +114,7 @@ function RefundStoreOrderDialog({
     }
     setPending(true);
     const res = await refundStoreOrderAction(orderId, { kind, reason: reason.trim() });
+    signalSessionExpired(res);
     setPending(false);
     if (res.ok) {
       onClose();

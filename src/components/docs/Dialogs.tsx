@@ -131,6 +131,7 @@ export function DeleteDialog({
           e.preventDefault();
           setPending(true);
           const res = await onDelete(reason);
+          signalSessionExpired(res);
           setPending(false);
           if (res.ok) onClose();
           else setState(res);
@@ -231,6 +232,7 @@ export function ConvertDialog({
             deliveryAddress: selectedOption?.text ?? "",
             confirmedWarnings: (approvalWarning?.length ?? 0) > 0,
           });
+          signalSessionExpired(res);
           setPending(false);
           if (!res.ok) setState(res);
         }}
@@ -389,6 +391,7 @@ export function AddAddressDialog({
     setMessage(null);
     try {
       const res = await action(fields);
+      signalSessionExpired(res);
       if (res.address) {
         onSaved(res.address);
         return;
