@@ -51,7 +51,7 @@ export function Mark2307Form({ id }: { id: string }) {
               </div>
             </div>
             <div className="form-actions">
-              <button className="btn" type="submit" disabled={pending}>
+              <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
                 {pending ? "Saving…" : "Mark received"}
               </button>
               <button type="button" className="btn btn-secondary" onClick={() => setOpen(false)}>

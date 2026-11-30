@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { MenuIcon, CloseIcon, PanelLeftIcon } from "@/components/Icons";
+import { showToast } from "@/lib/toast";
 
 /**
  * App chrome: sidebar + topbar + content.
@@ -39,6 +40,18 @@ export function AppFrame({
     const next = !sidebarHidden;
     setSidebarHidden(next);
     void onSidebarHiddenChange?.(next);
+    // Phase 1b B20: hiding the sidebar offers an 8-second Undo.
+    if (next) {
+      showToast({
+        message: "Sidebar hidden",
+        actionLabel: "Undo",
+        durationMs: 8000,
+        onAction: () => {
+          setSidebarHidden(false);
+          void onSidebarHiddenChange?.(false);
+        },
+      });
+    }
   };
 
   useEffect(() => {

@@ -21,7 +21,7 @@ export function UserForm({ user, action }: { user: User | null; action: (s: Form
   return (
     <form onSubmit={onSubmit} noValidate>
         <div className="edit-topbar">
-          <button className="btn" type="submit" disabled={pending}>
+          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : user ? "Save" : "Add user and send invite"}
           </button>
         </div>

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
+import { SaveStatus } from "@/components/SaveStatus";
+import { FirstErrorFocus } from "@/components/FirstErrorFocus";
 import { NoIdUploadWarning } from "@/components/NoIdUploadWarning";
 import type { FormState } from "@/lib/validation/forms";
 import { COLLECTION_METHODS, COLLECTION_METHOD_LABELS } from "@/lib/validation/billing";
@@ -177,7 +179,7 @@ export function CollectionForm({
   /** The ATC catalogue for the 2307 line editor (staff pick from the certificate). */
   atcOptions?: { atc: string; rate: string; label: string }[];
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, saveStatus, retry } = useFormAction(action, { savedMessage: "Collection recorded" });
   const e = state.fieldErrors ?? {};
   const [method, setMethod] = useState(defaults.method || "CASH");
   const [amount, setAmount] = useState(defaults.amountReceived);
@@ -401,6 +403,7 @@ export function CollectionForm({
         submit(ev.currentTarget);
       }}
     >
+      <FirstErrorFocus watch={state} />
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
           {state.message}
@@ -782,9 +785,10 @@ export function CollectionForm({
         </div>
       )}
       <div className="form-actions">
-        <button className="btn" type="submit" disabled={pending || !!dedError || !!overAllocError}>
+        <button className="btn" type="submit" disabled={pending || !!dedError || !!overAllocError} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Record collection"}
         </button>
+        <SaveStatus status={saveStatus} onRetry={retry} />
         <Link className="btn btn-secondary" href="/billing/collections">
           Cancel
         </Link>

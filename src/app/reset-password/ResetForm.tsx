@@ -20,7 +20,7 @@ export function ResetForm({ token }: { token: string }) {
       <Field label="Type it again" name="confirm" error={state.fieldErrors?.confirm}>
         <input id="confirm" name="confirm" type="password" autoComplete="new-password" />
       </Field>
-      <button className="btn" type="submit" disabled={pending}>
+      <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
         {pending ? "Saving…" : "Save password"}
       </button>
     </form>

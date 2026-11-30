@@ -57,7 +57,7 @@ export function GapReasonForm({
           <input name="gapNote" type="text" defaultValue={currentNote ?? ""} maxLength={2000} autoComplete="off" />
           {e.gapNote && <div className="error">{e.gapNote}</div>}
         </label>
-        <button className="btn" type="submit" disabled={pending}>
+        <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Save note"}
         </button>
       </div>

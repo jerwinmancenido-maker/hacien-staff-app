@@ -218,7 +218,7 @@ function AddressFormModal({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn" disabled={pending}>
+          <button type="submit" className="btn" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : "Save address"}
           </button>
         </div>

@@ -313,7 +313,7 @@ export function AddCustomerDialog({ open, onClose, onSaved, rates, terms }: Prop
             <button type="button" className="btn btn-secondary" disabled={pending} onClick={close}>
               Cancel
             </button>
-            <button type="submit" className="btn" disabled={pending || !v.name.trim() || !v.withholdingType || !v.defaultTerms.trim()}>
+            <button type="submit" className="btn" disabled={pending || !v.name.trim() || !v.withholdingType || !v.defaultTerms.trim()} aria-busy={pending || undefined}>
               {pending ? "Saving…" : "Save customer"}
             </button>
           </div>

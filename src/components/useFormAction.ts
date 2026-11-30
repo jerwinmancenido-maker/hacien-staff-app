@@ -1,6 +1,7 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, type FormEvent } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from "react";
+import { showToast } from "@/lib/toast";
 import type { FormState } from "@/lib/validation/forms";
 
 /** Fired when a form save comes back session-expired; SessionExpiredBanner listens. */
@@ -39,13 +40,56 @@ export function signalSessionExpired(state: FormState) {
  * React resets a form after an `action` submit, which wipes what the user typed
  * when the server returns a validation error; this keeps the inputs as they are.
  */
-export function useFormAction(action: (state: FormState, form: FormData) => Promise<FormState>) {
+export type SaveStatus = "idle" | "saving" | "saved" | "failed";
+
+export function useFormAction(
+  action: (state: FormState, form: FormData) => Promise<FormState>,
+  opts?: { savedMessage?: string },
+) {
   const [state, dispatch, pending] = useActionState(action, {});
   useSessionExpiredSignal(state);
-  const submit = (form: HTMLFormElement) => startTransition(() => dispatch(new FormData(form)));
+  const [submitted, setSubmitted] = useState(false);
+  const lastForm = useRef<HTMLFormElement | null>(null);
+  const toasted = useRef<FormState | null>(null);
+
+  // Phase 1b B15: when a form that opted in (savedMessage) finishes a save,
+  // toast the outcome once per result. Errors stay up until closed.
+  useEffect(() => {
+    if (!opts?.savedMessage || toasted.current === state) return;
+    toasted.current = state;
+    if (state.ok) {
+      showToast({ message: opts.savedMessage, kind: "ok" });
+    } else if (state.fieldErrors && Object.keys(state.fieldErrors).length > 0) {
+      showToast({ message: "Not saved. Fix the marked fields and try again.", kind: "error" });
+    } else if (state.message) {
+      // A server-only failure: show its plain message plus a next step.
+      const msg = state.message.trim();
+      showToast({ message: /try again/i.test(msg) ? msg : `${msg} Try again.`, kind: "error" });
+    }
+  }, [state, opts?.savedMessage]);
+
+  const submit = (form: HTMLFormElement) => {
+    lastForm.current = form;
+    setSubmitted(true);
+    startTransition(() => dispatch(new FormData(form)));
+  };
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     submit(e.currentTarget);
   };
-  return { state, pending, onSubmit, submit };
+  const retry = () => {
+    if (lastForm.current) submit(lastForm.current);
+  };
+  // B21: the inline save status is derived, never stored — pending wins,
+  // then the latest result once something was submitted.
+  const saveStatus: SaveStatus = pending
+    ? "saving"
+    : !submitted
+      ? "idle"
+      : state.ok
+        ? "saved"
+        : state.message || state.fieldErrors
+          ? "failed"
+          : "idle";
+  return { state, pending, onSubmit, submit, saveStatus, retry };
 }

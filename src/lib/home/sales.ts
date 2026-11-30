@@ -7,7 +7,7 @@
 // credit from unapplied collections does not reduce billed sales.
 
 import { formatCompactPesoLimit } from "./nonVatCopy";
-import { isoDate, manilaToday } from "../format";
+import { formatPesoWhole, isoDate, manilaToday } from "../format";
 import { fromScaled, toScaled } from "../quotes/calc";
 import { can, type PermissionUser } from "../permissions";
 
@@ -64,10 +64,17 @@ export function salesMonthLabel(key: MonthKey, prevKey: MonthKey | null): { shor
   return { short, showYear: prevYear !== null && prevYear !== year, year };
 }
 
+/** Phase 1b B25: the percent cap for the small-prior chip — a single
+ * constant so the wording can change in one place. */
+export const PCT_CAP = 999;
+
 /**
  * Change vs a prior period (plain wording, no colour / arrows).
  * - prior is 0 or missing → "—" (caller may hide the chip entirely when both are 0)
- * - prior under ₱10,000 or |%| over 999 → "—" (hide noisy / huge % chips; amount stays)
+ * - prior under ₱10,000 (B25, Jerwin: "can both?") → BOTH the peso change
+ *   and the percent: "+₱26,224 · Up 262%"; the percent is capped at
+ *   PCT_CAP with a "+" ("Up 999%+") instead of a huge number
+ * - prior ₱10,000 or more and |%| over 999 → "—" (hide the noisy chip)
  * - equal → "Same"
  * - otherwise "Up N%" / "Down N%" (integer %, floored toward zero)
  */
@@ -79,8 +86,30 @@ export function salesChangeVsLastMonth(
   const prev = typeof lastMonth === "number" ? lastMonth : Number(lastMonth);
   if (!Number.isFinite(prev) || prev === 0) return { label: "—", tone: "none" };
   if (!Number.isFinite(cur)) return { label: "—", tone: "none" };
-  // Tiny prior baselines make "Up 13111%" chips; hide the % (amount still shows).
-  if (Math.abs(prev) < 10_000) return { label: "—", tone: "none" };
+  if (prev < 0) return { label: "—", tone: "none" };
+  // B25: a tiny prior baseline used to hide the chip (the "Up 13111%"
+  // problem). Jerwin asked for both figures instead: the peso change in
+  // full, and the percent capped at PCT_CAP.
+  if (Math.abs(prev) < 10_000) {
+    const diff = cur - prev;
+    if (diff === 0) return { label: "Same", tone: "flat" };
+    const pctSmall = (diff / prev) * 100;
+    const roundedSmall = pctSmall > 0 ? Math.floor(pctSmall) : Math.ceil(pctSmall);
+    const pesoPart = diff > 0 ? "+" + formatPesoWhole(diff) : formatPesoWhole(diff);
+    if (Math.abs(roundedSmall) > PCT_CAP) {
+      return { label: pesoPart + " · " + (diff > 0 ? "Up " : "Down ") + PCT_CAP + "%+", tone: diff > 0 ? "up" : "down" };
+    }
+    if (roundedSmall === 0) {
+      return {
+        label: pesoPart + " · " + (diff > 0 ? "Up under 1%" : "Down under 1%"),
+        tone: diff > 0 ? "up" : "down",
+      };
+    }
+    return {
+      label: pesoPart + " · " + (roundedSmall > 0 ? "Up " + roundedSmall + "%" : "Down " + Math.abs(roundedSmall) + "%"),
+      tone: roundedSmall > 0 ? "up" : "down",
+    };
+  }
   const pct = ((cur - prev) / prev) * 100;
   if (pct === 0) return { label: "Same", tone: "flat" };
   const rounded = pct > 0 ? Math.floor(pct) : Math.ceil(pct);

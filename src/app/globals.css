@@ -98,6 +98,13 @@
   --shadow-pill: none;
   /* Button sheet: keyboard focus = 2px surface ring + 3px Sky. */
   --focus-ring: 0 0 0 calc(2px * var(--ui-scale, 1)) #fff, 0 0 0 calc(5px * var(--ui-scale, 1)) var(--sky);
+  /* Phase 1b B1: shared motion tokens — every transition/animation in app
+     CSS uses these; no hard-coded durations. Base sits in the plan's
+     150-200ms band at the value the existing row/picker fades already use. */
+  --motion-fast: 100ms;
+  --motion-base: 180ms;
+  --motion-slow: 250ms;
+  --motion-ease: ease-out;
 
   /* Self-hosted @font-face (print-pro) supplies Inter + Archivo Black; these
      names match what Home expects from next/font CSS variables. */
@@ -661,7 +668,7 @@ a.tracker-card:hover {
   .btn,
   .pill-tab,
   .filter-chip {
-    transition: transform 0.1s ease-out;
+    transition: transform var(--motion-fast) var(--motion-ease);
   }
   .btn:active,
   .pill-tab:active,
@@ -1275,7 +1282,7 @@ table.list td[data-col="record"] > div + div {
 @media (prefers-reduced-motion: no-preference) {
   table.list tbody tr:nth-child(-n+4),
   .record-list-cards > *:nth-child(-n+4) {
-    animation: list-row-in 0.18s ease-out both;
+    animation: list-row-in var(--motion-base) var(--motion-ease) both;
   }
   table.list tbody tr:nth-child(2),
   .record-list-cards > *:nth-child(2) {
@@ -1288,6 +1295,19 @@ table.list td[data-col="record"] > div + div {
   table.list tbody tr:nth-child(4),
   .record-list-cards > *:nth-child(4) {
     animation-delay: 0.09s;
+  }
+}
+/* Phase 1b B2: the in-app reduce-motion switch sets data-motion="reduce"
+   on <html>; all motion becomes instant and shows its final state, same as
+   the OS setting. Screen only — print routes never animate. */
+@media screen {
+  html[data-motion="reduce"] *,
+  html[data-motion="reduce"] *::before,
+  html[data-motion="reduce"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 /* 2307 list ATC on narrow phones — wrap instead of blowing the table. */
@@ -2206,7 +2226,7 @@ tr.inactive .cell-primary .sub {
   border-bottom: calc(5px * var(--ui-scale, 1)) solid transparent;
   border-left: calc(6px * var(--ui-scale, 1)) solid var(--text-2);
   flex: 0 0 auto;
-  transition: transform 0.12s ease;
+  transition: transform var(--motion-fast) var(--motion-ease);
 }
 .print-collapse-chevron.is-open {
   transform: rotate(90deg);
@@ -2521,7 +2541,7 @@ pre.json {
   cursor: pointer;
   white-space: nowrap;
   flex: 0 0 auto;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
   user-select: none;
 }
 .pill-tabs-track.track-sm .pill-tab {
@@ -2640,7 +2660,7 @@ pre.json {
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
 }
 .row-menu-btn:hover {
   background: var(--fill);
@@ -2675,7 +2695,7 @@ pre.json {
   border-radius: calc(8px * var(--ui-scale, 1));
   cursor: pointer;
   text-align: left;
-  transition: background 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease);
   white-space: nowrap;
 }
 .row-menu-item:hover,
@@ -2740,7 +2760,7 @@ pre.json {
   background: var(--card);
   color: var(--text-2);
   cursor: pointer;
-  transition: color 0.12s ease, background 0.12s ease;
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
 }
 .topbar-icon-btn:hover {
   color: var(--text);
@@ -2868,7 +2888,7 @@ pre.json {
   padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   border-radius: calc(999px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: color 0.12s ease, border-color 0.12s ease;
+  transition: color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
 }
 .sort-chip:hover {
   color: var(--text);
@@ -2901,7 +2921,7 @@ pre.json {
   font-weight: 500;
   border-radius: calc(7px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 .view-toggle-btn:hover {
   color: var(--text);
@@ -2928,7 +2948,7 @@ pre.json {
   border-radius: calc(14px * var(--ui-scale, 1));
   padding: calc(12px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
 }
 .record-card-row.clickable {
   cursor: pointer;
@@ -3004,7 +3024,7 @@ pre.json {
   gap: calc(12px * var(--ui-scale, 1));
   padding: calc(10px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
   border-top: 1px solid var(--divider);
-  transition: background 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease);
   min-height: calc(48px * var(--ui-scale, 1));
 }
 .record-compact-row:first-child {
@@ -3075,7 +3095,7 @@ pre.json {
   border-radius: var(--radius-card);
   padding: calc(18px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
   min-height: calc(175px * var(--ui-scale, 1));
 }
 .record-tile-card.clickable {
@@ -3176,7 +3196,7 @@ pre.json {
   border-radius: var(--radius-card);
   padding: calc(16px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: border-color 0.12s ease;
+  transition: border-color var(--motion-fast) var(--motion-ease);
 }
 .contact-card.inactive {
   opacity: 0.6;
@@ -3272,7 +3292,7 @@ pre.json {
   font-weight: 600;
   font-size: calc(13px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
 .contact-card-add:hover {
   background: var(--hover);
@@ -3629,7 +3649,7 @@ pre.json {
     z-index: 35;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.18s ease;
+    transition: opacity var(--motion-base) var(--motion-ease);
   }
   .frame.nav-open .nav-backdrop {
     opacity: 1;
@@ -3648,7 +3668,7 @@ pre.json {
     background: var(--white);
     overflow-y: auto;
     transform: translateX(-105%);
-    transition: transform 0.2s ease;
+    transition: transform var(--motion-base) var(--motion-ease);
     box-shadow: none;
   }
   .frame.nav-open .sidebar {
@@ -4869,6 +4889,393 @@ td.has-error input {
 .print-shell-letter {
   page: letter;
 }
+/* Phase 1b G2 (B8/B9/B10), screen only: dialogs, menus and the bell panel
+   ease open with the shared tokens, growing via the repo's existing
+   picker-in keyframes (the motion spec's sanctioned 0.95 grow — the
+   phone-scale pin allows exactly that keyframes block); tab panels fade.
+   No bounce, slide or shimmer; reduce-motion makes all of it instant via
+   the G1 rule and the no-preference gate below. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .modal-backdrop {
+    animation: fade-in var(--motion-base) var(--motion-ease);
+  }
+  .modal {
+    animation: picker-in var(--motion-slow) var(--motion-ease);
+  }
+  .menu,
+  .account-menu-panel,
+  .notif-panel {
+    transform-origin: top center;
+    animation: picker-in var(--motion-base) var(--motion-ease);
+  }
+  [role="tabpanel"] {
+    animation: fade-in var(--motion-base) var(--motion-ease);
+  }
+  /* Record and section tabs (PillTabs / ui Tabs) navigate by link, so
+     there is no tabpanel to fade: the content after the tab bar fades in
+     on arrival instead. Inside the no-preference gate, so reduced motion
+     (OS or the B2 switch) gets no fade. */
+  :not(.toolbar) > .pill-tabs-wrap ~ *,
+  :not(.toolbar) > .tabs ~ * {
+    animation: fade-in var(--motion-base) var(--motion-ease);
+  }
+}
+/* B13: a reminder being marked Done fades with a pale wash before the
+   form submits (the client button adds .reminder-fading for one beat). */
+@media screen {
+  table.list tbody tr:has(.reminder-fading) {
+    /* animation: none — the list-row-in entrance animation (fill both)
+       otherwise overrides this opacity and the row never visibly fades. */
+    animation: none;
+    opacity: 0.35;
+    background: var(--grey-100);
+    transition: opacity var(--motion-base) var(--motion-ease), background var(--motion-base) var(--motion-ease);
+  }
+}
+/* B14: the won tick, drawn once on arrival at the new sales order. */
+.won-tick {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.won-tick-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: calc(20px * var(--ui-scale, 1)) calc(26px * var(--ui-scale, 1));
+  display: grid;
+  justify-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
+  color: var(--success);
+  font-weight: 600;
+}
+.won-tick.won-tick-show {
+  opacity: 1;
+}
+.won-tick-path {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .won-tick.won-tick-show .won-tick-path {
+    animation: won-draw 0.5s var(--motion-ease) forwards;
+  }
+}
+@keyframes won-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .won-tick-path {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* B10: the active pill-tab highlight crossfades instead of snapping. */
+.pill-tab {
+  transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease);
+}
+
+/* Phase 1b G3 (B15/B17/B18), screen only.
+   Toasts: above drawers and dialogs; tier colours reuse the alert tokens. */
+.toaster {
+  position: fixed;
+  right: calc(16px * var(--ui-scale, 1));
+  bottom: calc(16px * var(--ui-scale, 1));
+  z-index: 95;
+  display: grid;
+  gap: calc(8px * var(--ui-scale, 1));
+  max-width: min(92vw, calc(380px * var(--ui-scale, 1)));
+}
+.toaster-region {
+  display: grid;
+  gap: calc(8px * var(--ui-scale, 1));
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: calc(4px * var(--ui-scale, 1)) solid var(--success);
+  border-radius: var(--radius);
+  padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+  box-shadow: var(--shadow-overlay);
+  font-size: calc(13px * var(--ui-scale, 1));
+}
+.toast-error {
+  border-left-color: var(--danger);
+}
+.toast-info {
+  border-left-color: var(--blue);
+}
+.toast-msg {
+  flex: 1;
+}
+.toast-action {
+  background: none;
+  border: none;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+.toast-close {
+  background: none;
+  border: none;
+  color: var(--text-2);
+  font-size: calc(16px * var(--ui-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: picker-in var(--motion-base) var(--motion-ease);
+  }
+}
+/* B17: spinner inside a busy button. The "Saving..." text stays; under
+   reduced motion no spinner is drawn at all. */
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.btn[aria-busy="true"]::after {
+  content: "";
+  display: inline-block;
+  width: calc(12px * var(--ui-scale, 1));
+  height: calc(12px * var(--ui-scale, 1));
+  margin-left: calc(8px * var(--ui-scale, 1));
+  vertical-align: calc(-2px * var(--ui-scale, 1));
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: btn-spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn[aria-busy="true"]::after {
+    display: none;
+  }
+}
+html[data-motion="reduce"] .btn[aria-busy="true"]::after {
+  display: none;
+}
+/* B18: the first wrong field gets a soft highlight pulse. No shake. */
+@keyframes field-flash {
+  0% {
+    box-shadow: 0 0 0 calc(3px * var(--ui-scale, 1)) var(--blue-tint);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.field.field-flash {
+  animation: field-flash 1.2s var(--motion-ease);
+  border-radius: var(--radius);
+}
+
+/* B21: inline save status beside the Save button. */
+.save-status {
+  font-size: calc(12px * var(--ui-scale, 1));
+  color: var(--text-2);
+  align-self: center;
+}
+.save-status-ok {
+  color: var(--success);
+}
+.save-status-err {
+  color: var(--danger);
+}
+
+/* B22: reminder Done/Undo are small secondary pills, 30px tall with a
+   40px tap area on phone. */
+.reminder-btn {
+  height: calc(30px * var(--ui-scale, 1));
+  padding: 0 calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-scale, 1));
+}
+@media (max-width: 640px) {
+  /* The pill box stays ~30px (a later phone floor pins it at 32px);
+     the tap area reaches 40px through this invisible overlay. */
+  .reminder-btn {
+    position: relative;
+  }
+  .reminder-btn:not([aria-busy="true"])::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 40px;
+    transform: translateY(-50%);
+  }
+}
+
+/* Phase 1b G4 (B23), screen only: list skeletons. The wrapper fades in
+   only after 300ms; the bars pulse calmly (opacity only, no shimmer). */
+@keyframes skel-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes skel-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+.skel {
+  opacity: 0;
+  animation: skel-show var(--motion-fast) var(--motion-ease) 0.3s forwards;
+}
+.skel-head {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--ui-scale, 1));
+  /* Head-zone heights match the real pages (page header + toolbar +
+     filter rows), measured on main in the R2 fix round, so the first
+     skeleton row lands where the first real row lands. */
+  height: 199px;
+}
+.skel .skel-tools {
+  margin-top: auto;
+  width: 100%;
+  height: 44px;
+}
+.skel-thead {
+  height: 38px;
+  background: var(--surface-2, var(--border));
+  opacity: 0.55;
+  border-bottom: 1px solid var(--divider);
+}
+.skel[data-page="customers"] .skel-head {
+  height: 185px;
+}
+.skel-bar {
+  background: var(--border);
+  border-radius: var(--radius-sm);
+  height: calc(12px * var(--ui-scale, 1));
+}
+.skel-title {
+  width: 180px;
+  height: calc(20px * var(--ui-scale, 1));
+}
+.skel-sub {
+  width: 260px;
+}
+.skel .skel-card {
+  padding: 0;
+}
+.skel-card {
+  overflow: hidden;
+}
+.skel-row {
+  display: flex;
+  align-items: center;
+  gap: calc(16px * var(--ui-scale, 1));
+  /* Real list rows, re-measured on main (R2): 56-59px desktop,
+     56px phone. Raw px on purpose — the measured heights already
+     include the phone ui-scale. */
+  height: 57px;
+  padding: 0 calc(14px * var(--ui-scale, 1));
+  border-bottom: 1px solid var(--divider);
+}
+.skel-row:last-child {
+  border-bottom: none;
+}
+.skel-cards {
+  display: grid;
+  gap: calc(12px * var(--ui-scale, 1));
+}
+.skel-block {
+  /* Real customer cards, re-measured on main (R2): ~64px desktop,
+     ~142px phone. */
+  height: 64px;
+}
+@media (max-width: 640px) {
+  .skel-head {
+    height: 203px;
+  }
+  .skel[data-page="purchase-orders"] .skel-head {
+    height: 241px;
+  }
+  .skel[data-page="customers"] .skel-head {
+    height: 249px;
+  }
+  .skel .skel-tools {
+    height: 108px;
+  }
+  .skel-thead {
+    height: 48px;
+  }
+  .skel-row {
+    height: 56px;
+  }
+  /* Quotes rows stack tall on phone (real rows ~104px). */
+  .skel[data-page="quotes"] .skel-row {
+    height: 104px;
+  }
+  .skel-block {
+    height: 142px;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* One pulsing container, not every bar: per-bar pulses repainted two
+     dozen elements for the whole load (~200ms on a throttled phone). */
+  .skel-pulse {
+    animation: skel-pulse 1.6s ease-in-out 0.3s infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    opacity: 1;
+    animation: none;
+  }
+}
+
+/* Phase 1b G1 (B5/B6/B7), screen only — prints untouched.
+   B7: a row with a ticked checkbox gets the soft blue wash (both themes
+   via --blue-tint, which the dark block already overrides). */
+@media screen {
+  table.list tbody tr:has(input[type="checkbox"]:checked),
+  .record-list-cards > *:has(input[type="checkbox"]:checked) {
+    background: var(--blue-tint);
+  }
+  /* B6: the two search inputs suppress their own outline; the ring moves
+     to the pill/bar around them so keyboard focus stays visible. */
+  .search-pill:focus-within,
+  .topbar-search:focus-within {
+    box-shadow: var(--focus-ring);
+  }
+  /* B5: record totals panels and Books register totals in tabular digits
+     (print documents use the .pp-* classes and are not affected). */
+  .totals-box,
+  .po-total,
+  .books-period-total,
+  .books-register-table {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 @media print {
   html,
   body,
@@ -5007,7 +5414,7 @@ button.contact-card-add {
 .stat-link {
   color: inherit;
   text-decoration: none;
-  transition: border-color 0.12s ease;
+  transition: border-color var(--motion-fast) var(--motion-ease);
 }
 .stat-link:hover {
   border-color: #dcdcd7;
@@ -8522,7 +8929,7 @@ a.home-count {
 @media (prefers-reduced-motion: no-preference) {
   .quote-picker {
     transform-origin: top center;
-    animation: picker-in 0.18s ease-out;
+    animation: picker-in var(--motion-base) var(--motion-ease);
   }
 }
 .quote-picker-add {

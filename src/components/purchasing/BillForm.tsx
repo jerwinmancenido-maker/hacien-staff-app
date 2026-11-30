@@ -148,7 +148,7 @@ export function BillForm({ lines, defaultDate, action, cancelHref, maxMb }: { li
         </div>
       </div>
       <div className="form-actions">
-        <button className="btn" type="submit" disabled={pending}>
+        <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Record bill"}
         </button>
         <a className="btn btn-secondary" href={cancelHref}>

@@ -105,7 +105,7 @@ export function GovernmentDealBox({ so, canEdit }: GovDealProps) {
             </div>
           </div>
           <div className="form-actions" style={{ marginTop: "12px" }}>
-            <button className="btn" type="submit" disabled={pending}>
+            <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
               {pending ? "Saving…" : "Save government deal"}
             </button>
             <button

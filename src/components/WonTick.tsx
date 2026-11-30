@@ -1,0 +1,35 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+/**
+ * Phase 1b B14: the won moment. ConvertDialog sets a one-shot
+ * sessionStorage flag when the convert action redirects to the new sales
+ * order; this component (mounted on the SO page) draws the tick once and
+ * clears the flag. Display-only — it reads no order data. Under reduced
+ * motion the tick shows statically for the same beat.
+ */
+export function WonTick() {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (window.sessionStorage.getItem("hacien-won-tick") !== "1") return;
+    window.sessionStorage.removeItem("hacien-won-tick");
+    const el = ref.current;
+    if (!el) return;
+    el.classList.add("won-tick-show");
+    const t = window.setTimeout(() => el.classList.remove("won-tick-show"), 1100);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  return (
+    <div ref={ref} className="won-tick" aria-hidden="true">
+      <div className="won-tick-card">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path className="won-tick-path" d="M4 12.5 L9.5 18 L20 6.5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span>Sales order created</span>
+      </div>
+    </div>
+  );
+}

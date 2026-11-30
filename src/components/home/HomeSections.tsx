@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { formatPeso, formatPesoLimit } from "@/lib/format";
+import { CountUpPeso } from "@/components/home/CountUpPeso";
 import { formatHomeActionCount } from "@/lib/home/actionCount";
 import { collectedWholePesos } from "@/lib/home/money";
 import { HOME_RECENT_PHONE_ROWS } from "@/lib/home/activity";
@@ -121,7 +122,7 @@ export function HomeKpiCards({ kpis }: { kpis: HomeKpis }) {
           <CartIcon size={14} />
           {kpis.salesThisMonth.label}
         </div>
-        <div className="home-kv num">{formatPeso(kpis.salesThisMonth.amount)}</div>
+        <div className="home-kv num"><CountUpPeso amount={Number(kpis.salesThisMonth.amount)} /></div>
         <div className="home-kpi-sub">{kpis.salesThisMonth.orderCountLabel}</div>
         <div className="home-kpi-sub">{kpis.salesThisMonth.ytdLabel}</div>
         <KpiMtdFoot change={kpis.salesThisMonth.change} vsCaption={kpis.salesThisMonth.vsCaption} />
@@ -133,7 +134,7 @@ export function HomeKpiCards({ kpis }: { kpis: HomeKpis }) {
           <CoinIcon size={14} />
           {kpis.billedThisMonth.label}
         </div>
-        <div className="home-kv num">{formatPeso(kpis.billedThisMonth.amount)}</div>
+        <div className="home-kv num"><CountUpPeso amount={Number(kpis.billedThisMonth.amount)} /></div>
         <KpiMtdFoot change={kpis.billedThisMonth.change} vsCaption={kpis.billedThisMonth.vsCaption} />
       </div>
 
@@ -142,7 +143,7 @@ export function HomeKpiCards({ kpis }: { kpis: HomeKpis }) {
           <InboxIcon size={14} />
           {kpis.owedByCustomers.label}
         </div>
-        <div className="home-kv num">{formatPeso(kpis.owedByCustomers.amount)}</div>
+        <div className="home-kv num"><CountUpPeso amount={Number(kpis.owedByCustomers.amount)} /></div>
         <div className="home-ks">
           {kpis.owedByCustomers.overdueChip ? (
             <span className="home-chip home-chip-overdue">{kpis.owedByCustomers.overdueChip.label}</span>
@@ -156,7 +157,7 @@ export function HomeKpiCards({ kpis }: { kpis: HomeKpis }) {
           <CartIcon size={14} />
           {kpis.collectedThisMonth.label}
         </div>
-        <div className="home-kv num" aria-label="Total paid">{formatPeso(paid.total)}</div>
+        <div className="home-kv num" aria-label="Total paid"><CountUpPeso amount={Number(paid.total)} /></div>
         <div className="home-ks home-ks-paid" aria-label="Cash collected and 2307 received">
           <div>Cash collected <b className="num">{formatPeso(paid.cash)}</b></div>
           <div>2307 received <b className="num">{formatPeso(paid.received2307)}</b></div>
@@ -173,7 +174,7 @@ export function HomeKpiCards({ kpis }: { kpis: HomeKpis }) {
           <FileIcon size={14} />
           {kpis.billedThisYear.label}
         </div>
-        <div className="home-kv num">{formatPeso(kpis.billedThisYear.amount)}</div>
+        <div className="home-kv num"><CountUpPeso amount={Number(kpis.billedThisYear.amount)} /></div>
         <div className="home-kpi-sub">{kpis.billedThisYear.ofSalesLabel}</div>
         <div className="home-ks home-ks-bar">
           <span className="home-mini-bar home-desktop-only" aria-hidden>
@@ -236,7 +237,7 @@ export function HomeCountsStrip({ counts }: { counts: HomeCounts }) {
             <CoinIcon size={14} />
             {a.name}
           </div>
-          <div className={`home-kv num${Number(a.balance) < 0 ? " neg" : ""}`}>{formatPeso(a.balance)}</div>
+          <div className={`home-kv num${Number(a.balance) < 0 ? " neg" : ""}`}><CountUpPeso amount={Number(a.balance)} /></div>
           {a.detail ? <div className="home-ks">{a.detail}</div> : null}
         </Link>
       ))}
@@ -247,7 +248,7 @@ export function HomeCountsStrip({ counts }: { counts: HomeCounts }) {
             Not assigned
           </div>
           <div className={`home-kv num${Number(unassignedCash.balance) < 0 ? " neg" : ""}`}>
-            {formatPeso(unassignedCash.balance)}
+            <CountUpPeso amount={Number(unassignedCash.balance)} />
           </div>
           <div className="home-ks">Old collections / payments with no account yet</div>
         </Link>

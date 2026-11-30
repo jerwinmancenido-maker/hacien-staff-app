@@ -467,7 +467,7 @@ export function PaymentForm({
       </div>
 
       <div style={{ marginTop: 20, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-        <button className="btn" type="submit" disabled={pending || !canSave}>
+        <button className="btn" type="submit" disabled={pending || !canSave} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Save payment"}
         </button>
         {!canSave && paid > 0n && (

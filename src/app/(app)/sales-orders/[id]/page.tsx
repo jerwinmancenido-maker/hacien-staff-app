@@ -1,4 +1,5 @@
 import { RecordBreadcrumbLabel } from "@/components/Sidebar";
+import { WonTick } from "@/components/WonTick";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { formatSerialDisplay } from "@/lib/billing/booklet";
@@ -188,6 +189,7 @@ export default async function SalesOrderPage({
   return (
     <>
       <RecordBreadcrumbLabel label={so.number} />
+      <WonTick />
       <PageHeader
         title={
           <>

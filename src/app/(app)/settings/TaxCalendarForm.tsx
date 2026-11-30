@@ -69,7 +69,7 @@ export function TaxCalendarForm({
         }}
       >
         <div className="edit-topbar">
-          <button className="btn" type="submit" disabled={pending}>
+          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : "Save changes"}
           </button>
         </div>

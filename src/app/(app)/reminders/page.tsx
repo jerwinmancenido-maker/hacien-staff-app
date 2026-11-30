@@ -2,8 +2,9 @@ import Link from "next/link";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { listMyReminders, reminderHref, REMINDER_TARGET_LABELS } from "@/lib/services/reminders";
 import { manilaToday, formatDate } from "@/lib/format";
-import { PageHeader } from "@/components/ui";
+import { EmptyState, PageHeader } from "@/components/ui";
 import { setReminderDoneAction } from "./actions";
+import { ReminderDoneButton } from "./ReminderDoneButton";
 
 /** S-56: my reminders — overdue first, then upcoming, then done. */
 export default async function RemindersPage() {
@@ -28,11 +29,7 @@ export default async function RemindersPage() {
       </td>
       <td className="num">{formatDate(new Date(`${r.remindAt}T00:00:00.000Z`))}</td>
       <td>
-        <form action={setReminderDoneAction.bind(null, r.id, !isDone)}>
-          <button className="btn-link small" type="submit">
-            {isDone ? "Undo" : "Done"}
-          </button>
-        </form>
+        <ReminderDoneButton action={setReminderDoneAction.bind(null, r.id, !isDone)} undoAction={setReminderDoneAction.bind(null, r.id, isDone)} isDone={isDone} />
       </td>
     </tr>
   );
@@ -62,9 +59,25 @@ export default async function RemindersPage() {
   return (
     <>
       <PageHeader title="Reminders" subtitle="Your own reminders on quotes, sales orders and supplier POs. Set one from any of those records." />
-      {table(overdue, "Overdue", "Nothing overdue.", "overdue")}
-      {table(upcoming, "Upcoming", "No upcoming reminders — set one from a quote, sales order or PO.")}
-      {table(done, "Done", "Nothing done yet.")}
+      {reminders.length === 0 ? (
+        <div className="card">
+          <EmptyState
+            title="No reminders yet"
+            line="Reminders you set on a quote, sales order or purchase order will show up here, oldest first."
+            action={
+              <Link href="/sales-orders" className="btn btn-secondary">
+                Open a sales order to set one
+              </Link>
+            }
+          />
+        </div>
+      ) : (
+        <>
+          {table(overdue, "Overdue", "Nothing overdue.", "overdue")}
+          {table(upcoming, "Upcoming", "No upcoming reminders — set one from a quote, sales order or PO.")}
+          {table(done, "Done", "Nothing done yet.")}
+        </>
+      )}
     </>
   );
 }
