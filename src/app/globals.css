@@ -98,6 +98,13 @@
   --shadow-pill: none;
   /* Button sheet: keyboard focus = 2px surface ring + 3px Sky. */
   --focus-ring: 0 0 0 calc(2px * var(--ui-scale, 1)) #fff, 0 0 0 calc(5px * var(--ui-scale, 1)) var(--sky);
+  /* Phase 1b B1: shared motion tokens — every transition/animation in app
+     CSS uses these; no hard-coded durations. Base sits in the plan's
+     150-200ms band at the value the existing row/picker fades already use. */
+  --motion-fast: 100ms;
+  --motion-base: 180ms;
+  --motion-slow: 250ms;
+  --motion-ease: ease-out;
 
   /* Self-hosted @font-face (print-pro) supplies Inter + Archivo Black; these
      names match what Home expects from next/font CSS variables. */
@@ -661,7 +668,7 @@ a.tracker-card:hover {
   .btn,
   .pill-tab,
   .filter-chip {
-    transition: transform 0.1s ease-out;
+    transition: transform var(--motion-fast) var(--motion-ease);
   }
   .btn:active,
   .pill-tab:active,
@@ -1275,7 +1282,7 @@ table.list td[data-col="record"] > div + div {
 @media (prefers-reduced-motion: no-preference) {
   table.list tbody tr:nth-child(-n+4),
   .record-list-cards > *:nth-child(-n+4) {
-    animation: list-row-in 0.18s ease-out both;
+    animation: list-row-in var(--motion-base) var(--motion-ease) both;
   }
   table.list tbody tr:nth-child(2),
   .record-list-cards > *:nth-child(2) {
@@ -1288,6 +1295,19 @@ table.list td[data-col="record"] > div + div {
   table.list tbody tr:nth-child(4),
   .record-list-cards > *:nth-child(4) {
     animation-delay: 0.09s;
+  }
+}
+/* Phase 1b B2: the in-app reduce-motion switch sets data-motion="reduce"
+   on <html>; all motion becomes instant and shows its final state, same as
+   the OS setting. Screen only — print routes never animate. */
+@media screen {
+  html[data-motion="reduce"] *,
+  html[data-motion="reduce"] *::before,
+  html[data-motion="reduce"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 /* 2307 list ATC on narrow phones — wrap instead of blowing the table. */
@@ -2206,7 +2226,7 @@ tr.inactive .cell-primary .sub {
   border-bottom: calc(5px * var(--ui-scale, 1)) solid transparent;
   border-left: calc(6px * var(--ui-scale, 1)) solid var(--text-2);
   flex: 0 0 auto;
-  transition: transform 0.12s ease;
+  transition: transform var(--motion-fast) var(--motion-ease);
 }
 .print-collapse-chevron.is-open {
   transform: rotate(90deg);
@@ -2521,7 +2541,7 @@ pre.json {
   cursor: pointer;
   white-space: nowrap;
   flex: 0 0 auto;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
   user-select: none;
 }
 .pill-tabs-track.track-sm .pill-tab {
@@ -2640,7 +2660,7 @@ pre.json {
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
 }
 .row-menu-btn:hover {
   background: var(--fill);
@@ -2675,7 +2695,7 @@ pre.json {
   border-radius: calc(8px * var(--ui-scale, 1));
   cursor: pointer;
   text-align: left;
-  transition: background 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease);
   white-space: nowrap;
 }
 .row-menu-item:hover,
@@ -2740,7 +2760,7 @@ pre.json {
   background: var(--card);
   color: var(--text-2);
   cursor: pointer;
-  transition: color 0.12s ease, background 0.12s ease;
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
 }
 .topbar-icon-btn:hover {
   color: var(--text);
@@ -2868,7 +2888,7 @@ pre.json {
   padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   border-radius: calc(999px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: color 0.12s ease, border-color 0.12s ease;
+  transition: color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
 }
 .sort-chip:hover {
   color: var(--text);
@@ -2901,7 +2921,7 @@ pre.json {
   font-weight: 500;
   border-radius: calc(7px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
 }
 .view-toggle-btn:hover {
   color: var(--text);
@@ -2928,7 +2948,7 @@ pre.json {
   border-radius: calc(14px * var(--ui-scale, 1));
   padding: calc(12px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
 }
 .record-card-row.clickable {
   cursor: pointer;
@@ -3004,7 +3024,7 @@ pre.json {
   gap: calc(12px * var(--ui-scale, 1));
   padding: calc(10px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
   border-top: 1px solid var(--divider);
-  transition: background 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease);
   min-height: calc(48px * var(--ui-scale, 1));
 }
 .record-compact-row:first-child {
@@ -3075,7 +3095,7 @@ pre.json {
   border-radius: var(--radius-card);
   padding: calc(18px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
   min-height: calc(175px * var(--ui-scale, 1));
 }
 .record-tile-card.clickable {
@@ -3176,7 +3196,7 @@ pre.json {
   border-radius: var(--radius-card);
   padding: calc(16px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: border-color 0.12s ease;
+  transition: border-color var(--motion-fast) var(--motion-ease);
 }
 .contact-card.inactive {
   opacity: 0.6;
@@ -3272,7 +3292,7 @@ pre.json {
   font-weight: 600;
   font-size: calc(13px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
 .contact-card-add:hover {
   background: var(--hover);
@@ -3629,7 +3649,7 @@ pre.json {
     z-index: 35;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.18s ease;
+    transition: opacity var(--motion-base) var(--motion-ease);
   }
   .frame.nav-open .nav-backdrop {
     opacity: 1;
@@ -3648,7 +3668,7 @@ pre.json {
     background: var(--white);
     overflow-y: auto;
     transform: translateX(-105%);
-    transition: transform 0.2s ease;
+    transition: transform var(--motion-base) var(--motion-ease);
     box-shadow: none;
   }
   .frame.nav-open .sidebar {
@@ -4869,6 +4889,30 @@ td.has-error input {
 .print-shell-letter {
   page: letter;
 }
+/* Phase 1b G1 (B5/B6/B7), screen only — prints untouched.
+   B7: a row with a ticked checkbox gets the soft blue wash (both themes
+   via --blue-tint, which the dark block already overrides). */
+@media screen {
+  table.list tbody tr:has(input[type="checkbox"]:checked),
+  .record-list-cards > *:has(input[type="checkbox"]:checked) {
+    background: var(--blue-tint);
+  }
+  /* B6: the two search inputs suppress their own outline; the ring moves
+     to the pill/bar around them so keyboard focus stays visible. */
+  .search-pill:focus-within,
+  .topbar-search:focus-within {
+    box-shadow: var(--focus-ring);
+  }
+  /* B5: record totals panels and Books register totals in tabular digits
+     (print documents use the .pp-* classes and are not affected). */
+  .totals-box,
+  .po-total,
+  .books-period-total,
+  .books-register-table {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 @media print {
   html,
   body,
@@ -5007,7 +5051,7 @@ button.contact-card-add {
 .stat-link {
   color: inherit;
   text-decoration: none;
-  transition: border-color 0.12s ease;
+  transition: border-color var(--motion-fast) var(--motion-ease);
 }
 .stat-link:hover {
   border-color: #dcdcd7;
@@ -8522,7 +8566,7 @@ a.home-count {
 @media (prefers-reduced-motion: no-preference) {
   .quote-picker {
     transform-origin: top center;
-    animation: picker-in 0.18s ease-out;
+    animation: picker-in var(--motion-base) var(--motion-ease);
   }
 }
 .quote-picker-add {
