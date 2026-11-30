@@ -246,7 +246,7 @@ export type HomeKpis = {
     pctLabel: string;
     /** Same line at both widths, e.g. "0.6% of ₱3M goal". Percent is the live meter. */
     phoneLimitLabel: string;
-    /** "₱X of ₱Y billed (Z%)" vs confirmed SO YTD. */
+    /** "₱X of ₱Y billed (Z%)" — X and Y both in the settings tax-year window (the meter's period). */
     ofSalesLabel: string;
     /** "Plus ₱X in confirmed orders not yet billed"; null when the remainder is ₱0. */
     unbilledLabel: string | null;
@@ -513,7 +513,7 @@ function buildKpis(opts: {
       barPct: nonVat.barPct,
       pctLabel: nonVat.pctLabel,
       phoneLimitLabel: billedYearPhoneLimitLabel(nonVat.pctLabel, nonVat.limit),
-      ofSalesLabel: billedOfConfirmedSalesLabel(sales.billedThisYear, sales.thisYear),
+      ofSalesLabel: billedOfConfirmedSalesLabel(sales.billedThisYear, sales.salesYtdTaxYear),
       unbilledLabel,
       href: nonVat.href,
     },

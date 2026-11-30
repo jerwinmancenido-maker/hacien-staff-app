@@ -372,21 +372,42 @@ export function unbilledConfirmedTotal(
   return fromScaled(total, 2);
 }
 
+/**
+ * Confirmed-SO gross total inside one YMD window [startYmd, endYmd).
+ * Pure — the loader supplies rows that already passed the confirmed-status
+ * + own-company filter. Used for the tax-year Sales total that the Billed
+ * (Year) percent compares against.
+ */
+export function confirmedSalesTotalInWindow(
+  rows: readonly { ymd: string; amount: string }[],
+  startYmd: string,
+  endYmd: string,
+): string {
+  let cents = 0n;
+  for (const r of rows) {
+    if (r.ymd >= startYmd && r.ymd < endYmd) cents += toScaled(r.amount, 2);
+  }
+  return fromScaled(cents, 2);
+}
+
 /** "N orders" / "1 order" sub-line for the Sales KPI. */
 export function salesOrderCountLabel(count: number): string {
   const n = Math.max(0, Math.trunc(Number(count) || 0));
   return n === 1 ? "1 order" : `${n.toLocaleString("en-US")} orders`;
 }
 
-/** Sales card YTD sub-line from confirmed SO gross (tax year). */
+/** Sales card YTD sub-line from confirmed SO gross (calendar year). */
 export function salesYtdCaption(amount: string | number): string {
   return `${formatWholePeso(amount)} this year`;
 }
 
 /**
- * Billed (Year) vs confirmed-SO YTD: "₱X of ₱Y billed (Z%)".
- * X = non-void billings YTD; Y = confirmed SO value YTD. Never divides by zero
- * (Y ≤ 0 → 0%). Billings and SOs are summed separately — no double count.
+ * Billed (Year) vs confirmed-SO sales: "₱X of ₱Y billed (Z%)".
+ * X = non-void billings in the SETTINGS TAX year (the Non-VAT meter figure);
+ * Y = confirmed SO value in the SAME tax-year window — the two sides always
+ * describe one period, even when the tax-year setting lags the calendar
+ * year. Never divides by zero (Y ≤ 0 → 0%). Billings and SOs are summed
+ * separately — no double count.
  */
 export function billedOfConfirmedSalesLabel(
   billedYtd: string | number,
@@ -479,8 +500,15 @@ export type HomeSales = {
   change: { label: string; tone: "up" | "down" | "flat" | "none" };
   /** null when both MTD and same-days prior are ₱0 (no chip). */
   mtdChip: { change: { label: string; tone: "up" | "down" | "flat" | "none" }; vsCaption: string } | null;
-  /** Confirmed-SO total for the tax year (same window as top customers). */
+  /** Confirmed-SO total for the CALENDAR year (same window as top customers). */
   thisYear: string;
+  /**
+   * Confirmed-SO total for the SETTINGS TAX year — the denominator of the
+   * Billed (Year) "of ₱Y billed" compare, whose numerator is the tax-year
+   * Non-VAT meter figure. Kept apart from `thisYear` so the percent never
+   * mixes the calendar and tax windows.
+   */
+  salesYtdTaxYear: string;
   topCustomers: HomeSalesCustomer[];
   empty: boolean;
   axisTicks: number[];
