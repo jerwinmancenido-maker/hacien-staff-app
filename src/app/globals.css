@@ -4923,8 +4923,8 @@ td.has-error input {
      there is no tabpanel to fade: the content after the tab bar fades in
      on arrival instead. Inside the no-preference gate, so reduced motion
      (OS or the B2 switch) gets no fade. */
-  .pill-tabs-wrap ~ *,
-  .tabs ~ * {
+  :not(.toolbar) > .pill-tabs-wrap ~ *,
+  :not(.toolbar) > .tabs ~ * {
     animation: fade-in var(--motion-base) var(--motion-ease);
   }
 }

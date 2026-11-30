@@ -9,10 +9,14 @@ import { showToast } from "@/lib/toast";
  * then runs the save. The Undo toast appears only AFTER the save has
  * completed, and Undo is a no-op while any save is still in flight (fix
  * round: the first version toasted at submit time, so an Undo click raced
- * the save it was undoing). Undo on an already-done row runs at once.
- * Under reduced motion the save is immediate; the toast still shows.
- * Done and Undo are small secondary pills (30px, 40px tap area on phone).
- * The actions themselves are unchanged.
+ * the save it was undoing). The busy lock is taken at click time, before
+ * the fade timer, so extra clicks in the fade window cannot schedule a
+ * second save; a successful Done keeps the wash until revalidation moves
+ * the row, instead of flashing back to full opacity. Undo on an
+ * already-done row runs at once. Under reduced motion the save is
+ * immediate; the toast still shows. Done and Undo are small secondary
+ * pills (30px, 40px tap area on phone). The actions themselves are
+ * unchanged.
  */
 export function ReminderDoneButton({
   action,
@@ -26,6 +30,7 @@ export function ReminderDoneButton({
   const [fading, setFading] = useState(false);
   const [pending, setPending] = useState(false);
   const busyRef = useRef(false);
+  const toastedRef = useRef(false);
 
   async function runToastUndo() {
     if (busyRef.current || !undoAction) return;
@@ -37,15 +42,20 @@ export function ReminderDoneButton({
     }
   }
 
-  async function runPrimary() {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setPending(true);
+  async function runPrimary(lockHeld = false) {
+    if (!lockHeld) {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setPending(true);
+    }
+    let saved = false;
     try {
       await action();
+      saved = true;
       // Toast only now that the save has completed; its Undo is guarded
       // by the same busy flag, so it cannot race a save in flight.
-      if (!isDone && undoAction) {
+      if (!isDone && undoAction && !toastedRef.current) {
+        toastedRef.current = true;
         showToast({
           message: "Reminder done",
           actionLabel: "Undo",
@@ -58,7 +68,7 @@ export function ReminderDoneButton({
     } finally {
       busyRef.current = false;
       setPending(false);
-      setFading(false);
+      if (!saved || isDone) setFading(false);
     }
   }
 
@@ -75,9 +85,11 @@ export function ReminderDoneButton({
       void runPrimary();
       return;
     }
+    busyRef.current = true;
+    setPending(true);
     setFading(true);
     window.setTimeout(() => {
-      void runPrimary();
+      void runPrimary(true);
     }, 200);
   }
 
