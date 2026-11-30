@@ -59,6 +59,7 @@ describe("session-expired wiring — the useTransition consumers raise the banne
   const poActions = read("src/components/purchasing/PoActions.tsx");
   const inboxActions = read("src/components/approvals/InboxActions.tsx");
   const dialogs = read("src/components/docs/Dialogs.tsx");
+  const quoteEditor = read("src/components/docs/QuoteEditor.tsx");
 
   it("QuoteActions signals from both run and runAndGo", () => {
     expect(quoteActions).toContain('from "@/components/useFormAction"');
@@ -73,6 +74,17 @@ describe("session-expired wiring — the useTransition consumers raise the banne
   it("the approval inbox's useRowAction signals from its run", () => {
     expect(inboxActions).toContain('from "@/components/useFormAction"');
     expect(inboxActions.match(/signalSessionExpired\(res\)/g)).toHaveLength(1);
+  });
+
+  it("QuoteEditor signals from both mark-as-sent transitions", () => {
+    // The editor's save form goes through useFormAction, which signals
+    // itself — but its two Mark-as-sent paths run in their own transitions
+    // (markSentNow, and the "Yes, none" confirm falling back to the same
+    // actions) and used to drop the returned state on the floor.
+    expect(quoteEditor).toContain('from "@/components/useFormAction"');
+    expect(quoteEditor).toContain("const res = await markSentAction(quoteId, confirmed);");
+    expect(quoteEditor).toContain("const res = await fn(quoteId, approvalConfirmedRef.current);");
+    expect(quoteEditor.match(/signalSessionExpired\(res\)/g)).toHaveLength(2);
   });
 
   it("VoidDialog — the void dialog every document page shares — signals on submit", () => {

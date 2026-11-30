@@ -7,7 +7,7 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from "react";
-import { useFormAction } from "@/components/useFormAction";
+import { signalSessionExpired, useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { WithholdingPickField } from "@/components/WithholdingPickField";
 import { amountInWords } from "@/lib/print/amount-in-words";
@@ -1332,7 +1332,8 @@ export function QuoteEditor({
     if (!canMarkSent || !quoteId || !markSentAction) return;
     const confirmed = approvalConfirmedRef.current;
     startSentTransition(async () => {
-      await markSentAction(quoteId, confirmed);
+      const res = await markSentAction(quoteId, confirmed);
+      signalSessionExpired(res);
     });
   }
 
@@ -1360,7 +1361,10 @@ export function QuoteEditor({
       // Persist explicit none locally so a concurrent draft save matches.
       applyPickDefaults([], items);
       const fn = confirmNoneAndMarkSentAction ?? markSentAction;
-      if (fn) await fn(quoteId, approvalConfirmedRef.current);
+      if (fn) {
+        const res = await fn(quoteId, approvalConfirmedRef.current);
+        signalSessionExpired(res);
+      }
     });
   }
 
