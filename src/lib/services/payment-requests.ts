@@ -352,6 +352,19 @@ export async function sweepOpenRequestsAfterPaymentInTx(
  * normal flow), with the decision fields cleared — the void fully
  * unwinds the payment. Bill-void cancellations carry no payment link,
  * so they are never restored here.
+ *
+ * Restoration is re-validated, never unconditional: while a request
+ * sat cancelled, other payments and requests may have consumed the
+ * room it used to fit in. Candidates are taken oldest first and each
+ * must fit the bill's CURRENT cap inside this transaction — the same
+ * cap createPaymentRequest enforces (Σ PENDING + APPROVED-unpaid ≤
+ * what is still owed). A request that no longer fits STAYS CANCELLED:
+ * restoring it would reopen an unpayable request and break the cap.
+ * Its amount is never trimmed — a request is the amount its approver
+ * approved, so a partial restore would falsify the approval; staff
+ * can raise a fresh request for what is actually owed. A blocked
+ * restore is explained on the row (decisionNote) and in the audit
+ * trail, naming the voided payment and the figures.
  */
 export async function restoreRequestsCancelledByPaymentInTx(
   tx: Tx,
@@ -362,8 +375,66 @@ export async function restoreRequestsCancelledByPaymentInTx(
   const cancelled = await tx.supplierPaymentRequest.findMany({
     where: { supplierPaymentId: paymentId, status: "CANCELLED" },
     include: { supplierBill: { select: { billNumber: true } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
+  // Per-bill running cap state, computed once inside this transaction
+  // and updated as restorations land: room = still owed − open total.
+  const billState = new Map<
+    string,
+    { billNumber: string; billVoid: boolean; outstanding: string; openTotal: string; room: bigint }
+  >();
+  const now = new Date();
+  let restoredCount = 0;
   for (const r of cancelled) {
+    let st = billState.get(r.supplierBillId);
+    if (!st) {
+      const bill = await lockBill(tx, r.supplierBillId);
+      const outstanding = await billOutstandingInTx(tx, bill);
+      const openTotal = await openRequestTotalInTx(tx, bill.id);
+      st = {
+        billNumber: bill.billNumber,
+        billVoid: bill.status === "VOID",
+        outstanding,
+        openTotal,
+        room: toScaled(outstanding, 2) - toScaled(openTotal, 2),
+      };
+      billState.set(bill.id, st);
+    }
+    const amount = money(r.amount);
+    const amountScaled = toScaled(amount, 2);
+    // A void bill can never be paid again. Defence in depth: bill void
+    // already requires its payments to be voided first, so a bill this
+    // payment touched cannot be VOID here through the current services.
+    const blocked = st.billVoid
+      ? `bill ${st.billNumber} is void, and a void bill can't be paid`
+      : amountScaled > st.room
+        ? `only ${fromScaled(st.room < 0n ? 0n : st.room, 2)} of the ${st.outstanding} still owed on bill ${st.billNumber} is not already covered by open requests`
+        : null;
+    if (blocked) {
+      const note = `Stayed cancelled — payment ${paymentNumber} was voided, but this request no longer fits: ${blocked}. Raise a new request for what is still owed.`;
+      await tx.supplierPaymentRequest.update({
+        where: { id: r.id },
+        data: { decidedById: actorId, decidedAt: now, decisionNote: note },
+      });
+      await writeAudit(tx, {
+        userId: actorId,
+        entityType: "SupplierPaymentRequest",
+        entityId: r.id,
+        action: "update",
+        before: { status: "CANCELLED", payment: paymentNumber },
+        after: {
+          status: "CANCELLED",
+          billNumber: st.billNumber,
+          amount,
+          restoreBlocked: true,
+          stillOwed: st.outstanding,
+          openRequests: st.openTotal,
+          note: `Payment ${paymentNumber} was voided, but this request was NOT restored: ${blocked}.`,
+        },
+        diff: false,
+      });
+      continue;
+    }
     // The cancellation audit row recorded the status the request held.
     const logs = await tx.auditLog.findMany({
       where: { entityType: "SupplierPaymentRequest", entityId: r.id, action: "update" },
@@ -394,6 +465,9 @@ export async function restoreRequestsCancelledByPaymentInTx(
       },
       diff: false,
     });
+    st.room -= amountScaled;
+    st.openTotal = fromScaled(toScaled(st.openTotal, 2) + amountScaled, 2);
+    restoredCount++;
   }
-  return cancelled.length;
+  return restoredCount;
 }
