@@ -8755,7 +8755,7 @@ a.home-count {
   font: inherit;
   font-size: calc(12.5px * var(--ui-scale, 1));
   max-width: calc(132px * var(--ui-scale, 1));
-  background: #fff;
+  background: var(--white);
 }
 .quote-ln-comp-hint {
   line-height: 1.5;
@@ -8808,12 +8808,12 @@ a.home-count {
 }
 .quote-tg-cost.ok {
   background: var(--success-bg);
-  border-color: #bbf7d0;
+  border-color: var(--success);
   color: var(--success);
 }
 .quote-tg-cost.neg {
   background: var(--danger-bg);
-  border-color: #fecaca;
+  border-color: var(--danger);
   color: var(--danger);
 }
 .quote-items-mobile {
