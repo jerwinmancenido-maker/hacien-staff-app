@@ -118,6 +118,7 @@ export default async function SalesOrderPage({
           amount: billingSummary.billed,
           cashApplied: billingSummary.cashCollected,
           withholdingApplied: billingSummary.withholdingCollected,
+          settledApplied: billingSummary.settledApplied,
         },
       ])
     : null;

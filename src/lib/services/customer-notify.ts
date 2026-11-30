@@ -21,12 +21,14 @@
 //     email" closing, NO app links (customers have no staff login).
 //   - Figures come from the same reads the screens use: the billing
 //     balance is billingBalance() over POSTED collections' allocations
-//     plus POSTED return-credit applications — the billing list's math,
+//     plus POSTED return-credit applications plus the settlement-only
+//     shares placed on the billing — the billing list's math,
 //     never a fork of it.
 //
-// Toggles: Settings -> features, one switch per event, both ON by
-// default — the item-5 precedent (features.receivingEmailEnabled) for
-// automatic post-commit email. (The statement reminder itself is a
+// Toggles: Settings -> features, one switch per event, both OFF by
+// default (Errands' ruling, 2026-11-30: customer-facing email ships
+// OFF until Jerwin turns it on in Settings). (The statement reminder
+// itself is a
 // manual send from the customer screen and has no switch.) A switched-
 // off event sends nothing and writes no audit row, exactly like item 5.
 //
@@ -158,6 +160,13 @@ export async function notifyCustomerPaymentReceived(
           salesOrder: { select: { number: true } },
           allocations: { where: { collection: { status: "POSTED" } } },
           creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+          // Settlement-only shares placed on the billing (this collection
+          // may have placed one itself) settle it without cash — the
+          // balance the customer is told must exclude them.
+          collectionDeductions: {
+            where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+            select: { amount: true },
+          },
         },
       });
       if (!billing) continue;
@@ -177,10 +186,11 @@ export async function notifyCustomerPaymentReceived(
         continue;
       }
 
-      // The billing list's own balance math (billing/views.ts appliedOf):
+      // The billing list's own balance math (billing/views.ts):
       // cash = POSTED collections' cash + POSTED return-credit
       // applications (this collection included — it has committed);
-      // withholding = POSTED collections' withholding only.
+      // withholding = POSTED collections' withholding only;
+      // settled = settlement-only shares placed on the billing.
       const appliedTotal = {
         cashApplied: fromScaled(
           billing.allocations.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n) +
@@ -189,6 +199,10 @@ export async function notifyCustomerPaymentReceived(
         ),
         withholdingApplied: fromScaled(
           billing.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n),
+          2,
+        ),
+        settledApplied: fromScaled(
+          billing.collectionDeductions.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n),
           2,
         ),
       };

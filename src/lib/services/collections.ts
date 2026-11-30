@@ -1345,6 +1345,13 @@ export async function applyCreditSimple(customerId: string, billingId: string, a
           allocations: { where: { collection: { status: "POSTED" } } },
           // Audit D: only POSTED returns count — a voided return un-applies its credit.
           creditApplications: { where: { customerCredit: { customerReturn: { status: "POSTED" } } } },
+          // Settlement-only shares placed on the billing already settled
+          // part of it without cash — the open balance must exclude them,
+          // or credit could be applied past what is truly still owed.
+          collectionDeductions: {
+            where: { kind: "OTHER", cashAffecting: false, collection: { status: "POSTED" } },
+            select: { amount: true },
+          },
         },
       });
       if (!billing || billing.customerId !== customerId) {
@@ -1356,10 +1363,12 @@ export async function applyCreditSimple(customerId: string, billingId: string, a
         billing.allocations.reduce((a, x) => a + toScaled(money(x.cashApplied), 2), 0n) +
         billing.creditApplications.reduce((a, x) => a + toScaled(money(String(x.cashApplied)), 2), 0n);
       const whApplied = billing.allocations.reduce((a, x) => a + toScaled(money(x.withholdingApplied), 2), 0n);
+      const settledApplied = billing.collectionDeductions.reduce((a, x) => a + toScaled(money(x.amount), 2), 0n);
       const remaining = toScaled(
         billingBalance(money(billing.amount), {
           cashApplied: fromScaled(cashApplied, 2),
           withholdingApplied: fromScaled(whApplied, 2),
+          settledApplied: fromScaled(settledApplied, 2),
         }),
         2,
       );

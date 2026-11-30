@@ -946,6 +946,20 @@ export function statementLedgerLines(lines: readonly StatementLedgerInput[]) {
       });
       continue;
     }
+    // A settlement-only share is its own line: it reduced the balance
+    // without cash, so it never rides on the Collection line's credits.
+    // It names its collection the way the Collection line does — the
+    // receipt number when one was written, else the collection number.
+    if (line.kind === "settlement") {
+      out.push({
+        date: day(line.date),
+        description: `Settled without cash · ${line.receiptNo ?? line.number}`,
+        charges: null,
+        credits: line.amount,
+        balance: line.runningBalance,
+      });
+      continue;
+    }
     const method = COLLECTION_METHOD_LABELS[line.method as keyof typeof COLLECTION_METHOD_LABELS] ?? line.method;
     // Audit E: a deposit collection is labelled as a deposit.
     const label = `${line.isDeposit ? "Deposit" : "Collection"} · ${method}${line.receiptNo ? ` · ${line.receiptNo}` : ""}`;

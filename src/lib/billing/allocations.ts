@@ -158,3 +158,35 @@ export function minMoney(a: string, b: string): string {
   const bb = toScaled(b, 2);
   return fromScaled(aa < bb ? aa : bb, 2);
 }
+
+/**
+ * Cash for an allocation row after staff edit its 2307 code lines (the
+ * collection form's setCodes). The row's applied total (cash + withholding)
+ * is held constant: when the certificate total moves, an auto-filled cash
+ * take moves the other way, so correcting a certificate after the auto-fill
+ * never strands the row over its billing's balance. The result is clamped
+ * to the balance and to the cash still unallocated from the amount
+ * received (the other rows' cash is the caller's `otherCash`). Returns ""
+ * when nothing is left for cash, matching the form's blank-for-zero
+ * convention.
+ *
+ * Plain Number arithmetic, mirroring the form's own: the inputs are raw
+ * form text (possibly mid-typing), which must never throw here. Rows whose
+ * cash staff typed by hand never pass through this helper — that asymmetry
+ * is deliberate (finding 1409).
+ */
+export function rederivedCashAfterCodesEdit(args: {
+  prevCash: string;
+  prevWithholding: string;
+  newWithholding: string;
+  balance: string;
+  amountReceived: string;
+  otherCash: string;
+}): string {
+  const cents = (v: string) => Math.round((Number(v) || 0) * 100);
+  let next = cents(args.prevCash) + cents(args.prevWithholding) - cents(args.newWithholding);
+  next = Math.min(next, cents(args.balance));
+  next = Math.min(next, cents(args.amountReceived) - cents(args.otherCash));
+  if (next <= 0) return "";
+  return (next / 100).toFixed(2);
+}
