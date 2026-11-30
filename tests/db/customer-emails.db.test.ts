@@ -20,6 +20,14 @@
 // C4 Voided source -> no email: a direct notify for a voided deposit is
 //    skipped, and voiding after a successful apply sends no retraction.
 // C5 Return credit applied via applyCreditSimple -> one email.
+// C6 Credit applied to a billing partly settled WITHOUT cash
+//    (settlement-only share) -> the email's balance counts the
+//    settled share, like the payment-received email: ₱10,000 with
+//    ₱3,000 settled + ₱5,000 cash + ₱2,000 credit reads PAID IN
+//    FULL (the pre-fix credit email ignored the share and read
+//    ₱3,000.00 remaining).
+// C7 Same setup, ₱1,000 credit -> remaining balance ₱1,000.00
+//    (pre-fix it read ₱4,000.00).
 // D1 Partial delivery -> one email: DR number, lines + quantities this
 //    time, what remains. Completing delivery -> "completes your order".
 // D2 Toggle OFF (features.customerDeliveryEmailEnabled) -> no email.
@@ -596,6 +604,98 @@ describe.skipIf(!env.hasDb)("Adoption item 16 customer auto-emails (MySQL)", () 
     expect(mails[0]!.subject).toBe(`Payment received — ${billing.number}`);
     expect(mails[0]!.text).toContain("Amount applied to this billing: ₱500.00");
     expect(mails[0]!.text).toContain("Remaining balance on this billing: ₱500.00");
+  });
+
+  // A ₱10,000 billing already settled ₱5,000 in cash plus a ₱3,000
+  // settlement-only share (an OTHER deduction row that settles without
+  // cash, #398's shape): ₱2,000 truly remains.
+  async function makePartlySettledBilling(year: number, description: string) {
+    const customer = await makeCustomer();
+    const { billing } = await makeBilling(customer, year, {
+      description,
+      kind: "GOODS",
+      qty: "1",
+      unit: "pc",
+      unitPrice: "10000",
+    });
+    await recordCollection(
+      collectionInput(customer.id, {
+        amountReceived: "5000.00",
+        allocations: [{ billingId: billing.id, cashApplied: "5000.00", withholdingApplied: "0.00" }],
+        deductions: [
+          { kind: "OTHER", label: "Short payment — price adjustment", amount: "3000.00", cashAffecting: false },
+        ],
+      }),
+      admin,
+    );
+    return { customer, billing };
+  }
+
+  it("C6: credit applied to a partly settlement-paid billing — the email balance counts the settled share", async () => {
+    const year = await freshYear();
+    const { customer, billing } = await makePartlySettledBilling(year, "CustMail Credit Settled Full");
+    const buyerEmail = customer.contacts[0]!.email!;
+    expect((await db.billing.findUniqueOrThrow({ where: { id: billing.id } })).status).toBe("PARTIALLY_PAID");
+
+    const deposit = await recordCollection(
+      collectionInput(customer.id, { amountReceived: "2000.00", isDeposit: true, allocations: [] }),
+      admin,
+    );
+    sent.length = 0; // ignore the collection-time email; watch the credit email only
+
+    const res = await applyCustomerCredit(
+      {
+        customerId: customer.id,
+        allocations: [{ collectionId: deposit.id, billingId: billing.id, cashApplied: "2000.00", withholdingApplied: "0" }],
+      },
+      admin,
+    );
+    expect(res.perBilling).toEqual([{ billingId: billing.id, cashApplied: "2000.00" }]);
+    expect((await db.billing.findUniqueOrThrow({ where: { id: billing.id } })).status).toBe("PAID");
+
+    const mails = paymentMails();
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.to).toBe(buyerEmail);
+    expect(mails[0]!.subject).toBe(`Payment received — ${billing.number}`);
+    expect(mails[0]!.text).toContain("Amount applied to this billing: ₱2,000.00");
+    // The settled ₱3,000 counts, exactly as the payment-received email
+    // computes it: nothing remains. (Pre-fix, the credit email ignored
+    // the settled share and read ₱3,000.00 remaining.)
+    expect(mails[0]!.text).toContain("This billing is now paid in full.");
+    expect(mails[0]!.text).not.toContain("Remaining balance on this billing");
+
+    const audit = await latestEmailAudit("Billing", billing.id);
+    const after = audit!.after as { customerEmail?: string; event?: string; source?: string };
+    expect(after.customerEmail).toBe("sent");
+    expect(after.event).toBe("customerPaymentReceived");
+    expect(after.source).toBe("creditApplied");
+  });
+
+  it("C7: partial credit on a partly settlement-paid billing — the email states the true remaining balance", async () => {
+    const year = await freshYear();
+    const { customer, billing } = await makePartlySettledBilling(year, "CustMail Credit Settled Partial");
+
+    const deposit = await recordCollection(
+      collectionInput(customer.id, { amountReceived: "1000.00", isDeposit: true, allocations: [] }),
+      admin,
+    );
+    sent.length = 0; // ignore the collection-time email; watch the credit email only
+
+    await applyCustomerCredit(
+      {
+        customerId: customer.id,
+        allocations: [{ collectionId: deposit.id, billingId: billing.id, cashApplied: "1000.00", withholdingApplied: "0" }],
+      },
+      admin,
+    );
+    expect((await db.billing.findUniqueOrThrow({ where: { id: billing.id } })).status).toBe("PARTIALLY_PAID");
+
+    const mails = paymentMails();
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.text).toContain("Amount applied to this billing: ₱1,000.00");
+    // ₱10,000 − ₱3,000 settled − ₱5,000 cash − ₱1,000 credit = ₱1,000
+    // remaining (pre-fix the credit email read ₱4,000.00).
+    expect(mails[0]!.text).toContain("Remaining balance on this billing: ₱1,000.00");
   });
 
   async function makeDeliverableSo(
