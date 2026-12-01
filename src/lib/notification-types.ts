@@ -40,6 +40,31 @@ export function notificationItemKey(
 }
 
 /**
+ * Micro-round: which of the client's mark-all snapshot keys may be
+ * marked read — exactly the intersection with the server's own
+ * current feed keys for this user. Snapshot semantics WITH server
+ * validation: an item that arrived after the client's snapshot is
+ * not in the snapshot and stays unread; a key outside the caller's
+ * feed (foreign, forged, or long-gone) is ignored. Non-string,
+ * empty, and over-length entries are dropped (the stored key column
+ * is VarChar(191) — the same guard the single mark-read route uses).
+ * A missing or malformed snapshot intersects to nothing.
+ */
+export function markAllKeyIntersection(clientKeys: unknown, serverKeys: Iterable<string>): string[] {
+  if (!Array.isArray(clientKeys)) return [];
+  const server = new Set(serverKeys);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const k of clientKeys) {
+    if (typeof k !== "string" || k.length === 0 || k.length > 191) continue;
+    if (!server.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    out.push(k);
+  }
+  return out;
+}
+
+/**
  * The bell badge counts UNREAD items over the FULL per-section item
  * lists. (P2-A originally counted only the items the panel displays;
  * fix round F1 superseded that — sections now carry every item, and
@@ -55,6 +80,28 @@ export const NOTIFICATION_DISPLAY_LIMIT = 5;
 /** The items the panel renders for a section: the first NOTIFICATION_DISPLAY_LIMIT. */
 export function notificationDisplayedItems(section: NotificationSection): NotificationItem[] {
   return section.items.slice(0, NOTIFICATION_DISPLAY_LIMIT);
+}
+
+/**
+ * Micro-round: the server bound on the items one section carries.
+ * Fix round F1 made sections carry their full lists (read state, the
+ * badge and mark-all cover every carried item); the re-review asked
+ * for the ceiling the warranty helper has always had (its list
+ * defaults to a take of 500). Section `count` fields stay the true
+ * totals — only the carried list is bounded, so behaviour below the
+ * bound is unchanged.
+ */
+export const NOTIFICATION_ITEM_LIMIT = 500;
+
+/** Sections with each item list cut to NOTIFICATION_ITEM_LIMIT. Inputs are not mutated. */
+export function capNotificationSectionItems(
+  sections: readonly NotificationSection[],
+): NotificationSection[] {
+  return sections.map((s) =>
+    s.items.length > NOTIFICATION_ITEM_LIMIT
+      ? { ...s, items: s.items.slice(0, NOTIFICATION_ITEM_LIMIT) }
+      : s,
+  );
 }
 
 /**

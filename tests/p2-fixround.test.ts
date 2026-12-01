@@ -73,13 +73,17 @@ describe("fix round F1/F2 — the feed carries full lists with per-item identiti
     expect(bellData).toContain("key: o.id");
   });
 
-  it("items key on their source records; the aggregate keys on its count", () => {
+  it("items key on their source records; the aggregate keys on its membership fingerprint", () => {
     const lib = src("src/lib/notifications.ts");
     expect(lib).toContain("key: q.id"); // approvals — the quote
     expect(lib).toContain("key: b.id"); // due-soon — the billing
     expect(lib).toContain("key: po.id"); // late — the purchase order
     expect(lib).toContain("key: r.id"); // goods received — the REPORT (not its PO)
-    expect(lib).toContain("key: String(aging.overdueCount)"); // overdue aggregate
+    // Micro-round: the aggregate's fragment is a membership
+    // fingerprint — count + newest overdue billing id — so a
+    // same-count composition change resurfaces it too (F1 keyed it
+    // on the count alone, which a swap at the same count defeated).
+    expect(lib).toContain("key: `${aging.overdueCount}:${aging.newestOverdueBillingId ?? \"\"}`"); // overdue aggregate
   });
 
   it("the panel renders the display slice under per-item keys, with an items-based +N more", () => {

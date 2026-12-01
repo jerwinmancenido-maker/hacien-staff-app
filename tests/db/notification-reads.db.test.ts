@@ -24,6 +24,7 @@ import {
   markNotificationRead,
 } from "@/lib/notification-reads";
 import {
+  markAllKeyIntersection,
   notificationItemKey,
   notificationUnreadTotal,
   type NotificationSection,
@@ -132,5 +133,59 @@ describe.skipIf(!env.hasDb)("notification read state (MySQL)", () => {
     const annotated = await annotateNotificationReads(userA.id, sections);
     expect(annotated[0]!.items.map((i) => i.read)).toEqual([true, false]);
     expect(notificationUnreadTotal(annotated)).toBe(1);
+  });
+
+  it("mark-all intersection: snapshot items marked, feed-only items stay unread, bogus keys ignored (micro-round)", async () => {
+    // The server's current feed for this user: three items.
+    const serverFeed: NotificationSection[] = [
+      {
+        key: "approvals",
+        label: "Waiting for approval",
+        count: 3,
+        href: "/quotes",
+        items: [
+          { label: "Snap 1", href: href("snap1"), key: `snap-${t}-1` },
+          { label: "Snap 2", href: href("snap2"), key: `snap-${t}-2` },
+          { label: "Arrived later", href: href("snap3"), key: `snap-${t}-3` },
+        ],
+      },
+    ];
+    const serverKeys = serverFeed.flatMap((s) => s.items.map((i) => notificationItemKey(s.key, i)));
+    // The client's snapshot holds only the first two — the third
+    // arrived after its last view — plus a bogus key in nobody's feed.
+    const bogusKey = `approvals:bogus-${t}`;
+    const snapshot = [serverKeys[0]!, serverKeys[1]!, bogusKey];
+    // The route's exact composition: intersect, then bulk-mark.
+    const toMark = markAllKeyIntersection(snapshot, serverKeys);
+    expect(toMark).toEqual([serverKeys[0], serverKeys[1]]);
+    await markAllNotificationsRead(userA.id, toMark);
+    const annotated = await annotateNotificationReads(userA.id, serverFeed);
+    expect(annotated[0]!.items.map((i) => i.read)).toEqual([true, true, false]);
+    expect(notificationUnreadTotal(annotated)).toBe(1);
+    // The bogus key produced no read row at all.
+    const bogusRows = await db.notificationRead.findMany({ where: { userId: userA.id, itemKey: bogusKey } });
+    expect(bogusRows).toHaveLength(0);
+  });
+
+  it("overdue aggregate resurfaces when the newest billing changes at the same count (micro-round)", async () => {
+    const overdueFeed = (newestId: string): NotificationSection[] => [
+      {
+        key: "overdue",
+        label: "Overdue",
+        count: 2,
+        href: "/billing/aging",
+        items: [{ label: "2 billings overdue", href: "/billing/aging", key: `2:${newestId}` }],
+      },
+    ];
+    const billA = `bill-${t}-a`;
+    const billB = `bill-${t}-b`;
+    await markNotificationRead(userA.id, notificationItemKey("overdue", overdueFeed(billA)[0]!.items[0]!));
+    const same = await annotateNotificationReads(userA.id, overdueFeed(billA));
+    expect(same[0]!.items[0]!.read).toBe(true);
+    // Same count (2), different newest billing — a composition change:
+    // no read row exists under the new fingerprint, so it is unread.
+    const swapped = await annotateNotificationReads(userA.id, overdueFeed(billB));
+    expect(swapped[0]!.items[0]!.read).toBe(false);
+    expect(notificationUnreadTotal(swapped)).toBe(1);
   });
 });

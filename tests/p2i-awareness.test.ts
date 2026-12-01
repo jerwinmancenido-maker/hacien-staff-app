@@ -105,19 +105,25 @@ describe("P2-I #53 live relative times", () => {
 });
 
 describe("P2-I #39 bulk actions — census-pinned shape", () => {
-  it("mark-all-read is ONE request; the server marks its own full feed, never a per-item loop", () => {
+  it("mark-all-read is ONE request carrying the client's snapshot keys; the server marks only their intersection with its own feed", () => {
     const bell = src("src/components/NotificationsBell.tsx");
-    const region = bell.slice(bell.indexOf("async function markAllRead"), bell.indexOf("async function markAllRead") + 1200);
+    const region = bell.slice(bell.indexOf("async function markAllRead"), bell.indexOf("async function markAllRead") + 1600);
     expect(region).toContain("/api/notifications/mark-all-read");
-    // Fix round F1: no client-built key list — the endpoint computes
-    // the key set from the server's own current feed.
-    expect(region).not.toContain("itemKeys");
+    // Micro-round: the ONE bulk request carries the keys of the
+    // sections on the client's screen (its snapshot) — still never a
+    // per-item loop. This supersedes the fix-round F1 pin ("no
+    // client-built key list; the server marks its whole current
+    // feed"): that shape also marked items which arrived after the
+    // user's last view, unseen. The intersection restores snapshot
+    // semantics WITH server validation — a key outside the caller's
+    // own current feed is ignored, so nothing foreign can be marked.
+    expect(region).toContain("itemKeys");
     expect(region).not.toContain("for (");
     // Exactly one call site for the bulk endpoint in the whole client.
     expect(bell.split("mark-all-read").length - 1).toBe(1);
     const route = src("src/app/api/notifications/mark-all-read/route.ts");
     expect(route).toContain("getNotifications(user)");
-    expect(route).not.toContain("req.json");
+    expect(route).toContain("markAllKeyIntersection");
     const lib = src("src/lib/notification-reads.ts");
     expect(lib).toContain("markAllNotificationsRead");
   });

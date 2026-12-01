@@ -13,6 +13,7 @@ import { fromScaled, toScaled } from "../quotes/calc";
 import { getSettingsSnapshot } from "../settings";
 import { listSupplierPriceComparison } from "../items/history";
 import { manilaToday } from "../format";
+import { NOTIFICATION_ITEM_LIMIT } from "../notification-types";
 
 export const STORE_ORDER_STATUS_LABELS: Record<StoreOrderStatus, string> = {
   PAID: "Paid — to convert",
@@ -276,9 +277,12 @@ export async function storeOrderBellData(): Promise<{
     db.storeOrder.findMany({
       where: { status: "PAID" },
       orderBy: { createdAt: "asc" },
-      // Fix round F1: the bell's read state covers the FULL list (the
-      // panel renders at most five), so no take here. Items carry the
-      // order id as their read-state identity (F2).
+      // Fix round F1: the bell's read state covers the full list (the
+      // panel renders at most five). Micro-round: the list is bounded
+      // at the shared section limit (500, the warranty helper's
+      // ceiling); the count above stays the true total. Items carry
+      // the order id as their read-state identity (F2).
+      take: NOTIFICATION_ITEM_LIMIT,
       select: { id: true, number: true, buyerName: true },
     }),
   ]);

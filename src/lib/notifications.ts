@@ -7,14 +7,21 @@ import { billingBalance } from "@/lib/billing/status";
 import { money } from "@/lib/documents/common";
 import { countWarrantiesEndingSoon, listWarrantiesEndingSoon } from "@/lib/purchasing/views";
 import { storeOrderBellData } from "@/lib/store-orders/views";
-import type { NotificationSection } from "./notification-types";
+import {
+  capNotificationSectionItems,
+  NOTIFICATION_ITEM_LIMIT,
+  type NotificationSection,
+} from "./notification-types";
 import { annotateNotificationReads } from "./notification-reads";
 export type { NotificationItem, NotificationSection } from "./notification-types";
 
 /**
- * S-57: notifications bell. Sections, each with a count and its FULL
- * item list — read state, the unread badge and mark-all cover every
- * item; the panel renders at most five per section (fix round F1).
+ * S-57: notifications bell. Sections, each with a count and its item
+ * list — read state, the unread badge and mark-all cover every item
+ * the section carries; the panel renders at most five per section
+ * (fix round F1). A section carries at most NOTIFICATION_ITEM_LIMIT
+ * items (micro-round: the F1 full lists get the warranty helper's
+ * long-standing 500 ceiling); counts stay the true totals.
  * Every item carries a stable identity fragment (`key`) from its
  * source record, so items that share an href keep separate read
  * state (fix round F2):
@@ -41,6 +48,7 @@ export async function getNotifications(user: PermissionUser & { id: string }): P
       where: { approvalStatus: "PENDING", status: { not: "VOID" } },
       select: { id: true, number: true, customer: { select: { name: true } } },
       orderBy: { date: "asc" },
+      take: NOTIFICATION_ITEM_LIMIT,
     });
     const count = await db.quote.count({ where: { approvalStatus: "PENDING", status: { not: "VOID" } } });
     if (count > 0) {
@@ -78,9 +86,13 @@ export async function getNotifications(user: PermissionUser & { id: string }): P
         {
           label: `${aging.overdueCount} billing${aging.overdueCount === 1 ? "" : "s"} overdue`,
           href: "/billing/aging",
-          // One synthetic item for the whole section: its count IS its
-          // identity, so a changed count resurfaces it as unread.
-          key: String(aging.overdueCount),
+          // One synthetic item for the whole section: its identity is
+          // a fingerprint of its membership — the count plus the
+          // newest overdue billing's id. A changed count resurfaces
+          // it as unread (F1), and so does a same-count swap that
+          // changes which billing is newest — one paid, a different
+          // one overdue (micro-round).
+          key: `${aging.overdueCount}:${aging.newestOverdueBillingId ?? ""}`,
         },
       ],
     });
@@ -145,6 +157,7 @@ export async function getNotifications(user: PermissionUser & { id: string }): P
       },
       select: { id: true, number: true, supplier: { select: { name: true } } },
       orderBy: { expectedDate: "asc" },
+      take: NOTIFICATION_ITEM_LIMIT,
     });
     const lateCount = await db.purchaseOrder.count({
       where: {
@@ -179,6 +192,7 @@ export async function getNotifications(user: PermissionUser & { id: string }): P
       purchaseOrder: { select: { number: true, supplier: { select: { name: true } } } },
     },
     orderBy: { createdAt: "desc" },
+    take: NOTIFICATION_ITEM_LIMIT,
   });
   const recentReceiptCount = await db.receivingReport.count({
     where: { status: "POSTED", createdAt: { gte: receivedSince } },
@@ -239,6 +253,11 @@ export async function getNotifications(user: PermissionUser & { id: string }): P
     });
   }
 
+  // Micro-round: bound every section's carried items before read
+  // state is annotated — the per-query takes above keep the database
+  // honest; this cap is the uniform guarantee for sections built in
+  // memory (due-soon is filtered after its query).
+  const bounded = capNotificationSectionItems(sections);
   // P2-A: flag each item read/unread for this user (one query).
-  return annotateNotificationReads(user.id, sections);
+  return annotateNotificationReads(user.id, bounded);
 }

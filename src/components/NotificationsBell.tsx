@@ -223,9 +223,18 @@ export function NotificationsBell({ sections: serverSections }: { sections: Noti
     applyLocalUnread(0);
     let saved = false;
     try {
-      // F1: no key list from the client — the endpoint marks the
-      // server's own current feed, all of it.
-      const res = await fetch("/api/notifications/mark-all-read", { method: "POST" });
+      // Micro-round: send the keys of the sections exactly as they
+      // stand on screen now (the full lists, not just the displayed
+      // five). The endpoint marks only their intersection with the
+      // server's own current feed for this user — an item that
+      // arrived after this snapshot stays unread, and nothing
+      // outside this user's feed can be marked.
+      const itemKeys = previous.flatMap((s) => s.items.map((i) => notificationItemKey(s.key, i)));
+      const res = await fetch("/api/notifications/mark-all-read", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ itemKeys }),
+      });
       saved = res.ok;
     } catch {
       saved = false;
