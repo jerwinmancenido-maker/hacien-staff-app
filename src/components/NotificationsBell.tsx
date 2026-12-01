@@ -6,6 +6,7 @@ import { BellIcon } from "./Icons";
 import {
   notificationItemKey,
   notificationUnreadTotal,
+  shouldPopUnreadBadge,
   type NotificationItem,
   type NotificationSection,
 } from "@/lib/notification-types";
@@ -22,13 +23,39 @@ const IDLE_POLL_MS = 5 * 60_000;
  * visible, no fetches while hidden, backing off to 5 min after 30 min
  * without interaction. The full feed loads only when the panel opens;
  * the server-rendered sections are the initial paint.
+ * Phase 2 P2-B: a poll-driven INCREASE plays one pop beat on the badge
+ * (the number bump of #50 is the same beat). Decreases, first paint,
+ * panel open/close and this tab's own mark-read actions stay silent,
+ * and reduced motion suppresses the beat. See shouldPopUnreadBadge.
  */
 export function NotificationsBell({ sections: initialSections }: { sections: NotificationSection[] }) {
   const [sections, setSections] = useState(initialSections);
   const [unread, setUnread] = useState(() => notificationUnreadTotal(initialSections));
   const [open, setOpen] = useState(false);
+  const [popSeq, setPopSeq] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const lastActivityRef = useRef(0);
+  // P2-B: the last unread value the user has been shown — the baseline a
+  // polled value is compared against. Every path that changes the badge
+  // (poll, feed refresh, this tab's mark-read actions) moves the baseline,
+  // so only a genuine poll-driven rise above what was last shown can pop.
+  const baselineRef = useRef(notificationUnreadTotal(initialSections));
+
+  function applyPolledUnread(next: number) {
+    const reduced =
+      document.documentElement.dataset.motion === "reduce" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (shouldPopUnreadBadge(baselineRef.current, next, "poll", reduced)) {
+      setPopSeq((n) => n + 1);
+    }
+    baselineRef.current = next;
+    setUnread(next);
+  }
+
+  function applyLocalUnread(next: number) {
+    baselineRef.current = next;
+    setUnread(next);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -74,7 +101,7 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
           const res = await fetch("/api/notifications/count", { headers: { accept: "application/json" } });
           if (res.ok) {
             const data = (await res.json()) as { unread?: unknown };
-            if (!cancelled && typeof data.unread === "number") setUnread(data.unread);
+            if (!cancelled && typeof data.unread === "number") applyPolledUnread(data.unread);
           }
         } catch {
           // Keep the last known count; the next tick retries.
@@ -104,7 +131,7 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
       const data = (await res.json()) as { sections?: NotificationSection[] };
       if (Array.isArray(data.sections)) {
         setSections(data.sections);
-        setUnread(notificationUnreadTotal(data.sections));
+        applyLocalUnread(notificationUnreadTotal(data.sections));
       }
     } catch {
       // Keep the last known feed.
@@ -130,7 +157,7 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
     }
     const next = sections.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, read: true })) }));
     setSections(next);
-    setUnread(0);
+    applyLocalUnread(0);
   }
 
   function onItemClick(section: NotificationSection, item: NotificationItem) {
@@ -148,7 +175,7 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
           : { ...s, items: s.items.map((i) => (i.href === item.href ? { ...i, read: true } : i)) },
       );
       setSections(next);
-      setUnread(notificationUnreadTotal(next));
+      applyLocalUnread(notificationUnreadTotal(next));
     }
     setOpen(false);
   }
@@ -165,7 +192,11 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
         onClick={toggleOpen}
       >
         <BellIcon size={16} />
-        {unread > 0 ? <span className="notif-badge">{unread > 99 ? "99+" : unread}</span> : null}
+        {unread > 0 ? (
+          <span key={popSeq} className={popSeq > 0 ? "notif-badge notif-badge-pop" : "notif-badge"}>
+            {unread > 99 ? "99+" : unread}
+          </span>
+        ) : null}
       </button>
       {open ? (
         <div className="notif-panel" role="menu">

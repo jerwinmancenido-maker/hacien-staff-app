@@ -2776,6 +2776,28 @@ pre.json {
   line-height: calc(16px * var(--ui-scale, 1));
   text-align: center;
 }
+/* Phase 2 P2-B (#49/#50): one pop beat on the badge when the polled
+   unread count rises — the badge scale bump IS the number bump, a single
+   animation, never stacked. Transform only (the badge is absolutely
+   positioned, so layout never shifts); no wiggle or shake of the bell.
+   Reduced motion never plays it — the media gate below, plus the
+   html[data-motion="reduce"] kill rule, plus the component's own check. */
+@keyframes notif-badge-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.3);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notif-badge-pop {
+    animation: notif-badge-pop var(--motion-base) var(--motion-ease) both;
+  }
+}
 .notif-panel {
   position: absolute;
   top: calc(100% + calc(6px * var(--ui-scale, 1)));
