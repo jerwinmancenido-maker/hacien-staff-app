@@ -102,7 +102,7 @@ export function ItemForm({
         </div>
         {canEdit && (
           <div className="form-actions">
-            <button className="btn" type="submit" disabled={pending || !name.trim()}>
+            <button className="btn" type="submit" disabled={pending || !name.trim()} aria-busy={pending || undefined}>
               {pending ? "Saving…" : "Save"}
             </button>
             {!name.trim() && <span className="small faint">Name is required.</span>}

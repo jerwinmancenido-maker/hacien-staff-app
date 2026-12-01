@@ -229,10 +229,24 @@ export function ConvertDialog({
             return;
           }
           setPending(true);
+          // Phase 1b B14: a successful convert answers with a redirect to
+          // the new sales order (thrown, not returned) — flag the won tick
+          // for the SO page, then let the redirect through untouched.
           const res = await onConvert({
             ...v,
             deliveryAddress: selectedOption?.text ?? "",
             confirmedWarnings: (approvalWarning?.length ?? 0) > 0,
+          }).catch((err: unknown) => {
+            const digest = (err as { digest?: string } | null)?.digest ?? "";
+            if (digest.startsWith("NEXT_REDIRECT")) {
+              try {
+                window.sessionStorage.setItem("hacien-won-tick", "1");
+              } catch {
+                // Storage blocked or full: the tick is a nicety — never
+                // let it mask the redirect being rethrown below.
+              }
+            }
+            throw err;
           });
           signalSessionExpired(res);
           setPending(false);
@@ -333,6 +347,7 @@ export function EmailDialog({ draft, onClose }: { draft: EmailDraftView; onClose
   const copy = async () => {
     await navigator.clipboard.writeText(`To: ${draft.to ?? ""}\nSubject: ${draft.subject}\n\n${draft.body}`);
     setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
   };
   return (
     <Modal title="Email draft" onClose={onClose} labelId="email-title">
@@ -352,7 +367,7 @@ export function EmailDialog({ draft, onClose }: { draft: EmailDraftView; onClose
           Close
         </button>
         <button type="button" className="btn btn-secondary" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
+          {copied ? "Copied ✓" : "Copy"}
         </button>
         <a className="btn" href={mailto}>
           Open in mail app

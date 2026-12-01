@@ -2,6 +2,8 @@
 
 import { useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
+import { SaveStatus } from "@/components/SaveStatus";
+import { FirstErrorFocus } from "@/components/FirstErrorFocus";
 import type { Supplier } from "@prisma/client";
 import { Field } from "@/components/Field";
 import { SupplierBankAccount } from "@/components/SupplierBankAccount";
@@ -27,7 +29,7 @@ export function SupplierForm({
   canSeeTin?: boolean;
   isAdmin?: boolean;
 }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: "Supplier saved" });
   const v = (k: keyof Supplier) => state.values?.[k] ?? (supplier?.[k] as string | null) ?? "";
   const [name, setName] = useState(v("name"));
   const [accountName, setAccountName] = useState(v("bankAccountName"));
@@ -57,6 +59,7 @@ export function SupplierForm({
 
   return (
     <form onSubmit={onSubmit} noValidate>
+      <FirstErrorFocus watch={state} />
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
           {state.message}
@@ -188,9 +191,10 @@ export function SupplierForm({
         </div>
         {canEdit && (
           <div className="form-actions">
-            <button className="btn" type="submit" disabled={pending || !name.trim()}>
+            <button className="btn" type="submit" disabled={pending || !name.trim()} aria-busy={pending || undefined}>
               {pending ? "Saving…" : "Save"}
             </button>
+            <SaveStatus status={saveStatus} onRetry={retry} />
             {!name.trim() && <span className="small faint">Name is required.</span>}
           </div>
         )}

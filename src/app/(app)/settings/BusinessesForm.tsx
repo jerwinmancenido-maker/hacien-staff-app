@@ -29,7 +29,7 @@ function BusinessRowForm({ row, saveAction, toggleAction }: { row: BusinessRow; 
             <input name="shortLabel" defaultValue={row.shortLabel} disabled={!row.active} />
             {e.shortLabel && <span className="field-error">{e.shortLabel}</span>}
           </label>
-          <button className="btn" type="submit" disabled={save.pending || !row.active}>
+          <button className="btn" type="submit" disabled={save.pending || !row.active} aria-busy={save.pending || undefined}>
             {save.pending ? "Saving…" : "Save"}
           </button>
         </div>

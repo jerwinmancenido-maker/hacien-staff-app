@@ -287,7 +287,7 @@ export function ExpenseForm({
         </div>
       </div>
       <div className="form-actions">
-        <button className="btn" type="submit" disabled={pending || !!fileError}>
+        <button className="btn" type="submit" disabled={pending || !!fileError} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Record expense"}
         </button>
         <Link className="btn btn-secondary" href="/cash/expenses">

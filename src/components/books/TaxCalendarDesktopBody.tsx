@@ -70,7 +70,7 @@ function OpenMarkDoneForm({
         </div>
       ) : null}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button className="btn btn-primary btn-sm" type="submit" disabled={mark.pending}>
+        <button className="btn btn-primary btn-sm" type="submit" disabled={mark.pending} aria-busy={mark.pending || undefined}>
           {mark.pending ? "Saving…" : "Save note"}
         </button>
         <button className="btn btn-sm" type="button" onClick={onCancel} disabled={mark.pending}>

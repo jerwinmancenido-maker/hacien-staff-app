@@ -30,6 +30,7 @@ import {
 import { getStoreOrderConversionPrep, getStoreOrderDetail, listStoreOrders } from "@/lib/store-orders/views";
 import { voidCollection } from "@/lib/services/collections";
 import { closePeriod, reopenPeriod, yearMonthOf } from "@/lib/services/period-close";
+import { manilaToday } from "@/lib/format";
 import { makeUser, tag } from "./fixtures";
 
 function orderBody(t: string, overrides: Record<string, unknown> = {}) {
@@ -180,7 +181,12 @@ describe("store-orders refund mirror", () => {
   it("refuses on a closed period and changes nothing, then completes after reopen", async () => {
     if (!env.hasDb) return;
     const { admin, order, converted } = await convertedOrder(tag());
-    const ym = yearMonthOf(new Date());
+    // Conversion dates every mirror document TODAY in Manila
+    // (convert.ts stamps manilaToday()), and the void chain guards on
+    // those document dates — so the month to close is today's Manila
+    // month. Deriving it from a UTC clock made this test fail whenever
+    // UTC and Manila sat in different months (early on the 1st, PHT).
+    const ym = yearMonthOf(manilaToday());
     await closePeriod(ym, admin);
     try {
       await expect(

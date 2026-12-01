@@ -116,7 +116,7 @@ export function ReturnForm({
           <a className="btn btn-secondary" href={cancelHref}>
             Cancel
           </a>
-          <button className="btn" type="submit" disabled={pending}>
+          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : "Post return"}
           </button>
         </div>

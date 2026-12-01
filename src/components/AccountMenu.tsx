@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Avatar } from "@/components/ui";
 import { accountMenuNavItems } from "@/lib/account-menu";
 
@@ -28,6 +28,54 @@ export function AccountMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const navItems = accountMenuNavItems(showSettings);
+
+  // Phase 1b B2: in-app reduce-motion switch, remembered per browser
+  // (localStorage only — no database change). The CSS half is the
+  // html[data-motion="reduce"] rule in globals.css. State is read through
+  // useSyncExternalStore so no setState runs inside an effect.
+  // Storage can be hard-blocked (privacy modes, webviews): reads then
+  // throw. The switch must never take the menu down with it — a blocked
+  // read means "full motion", a blocked write just doesn't persist.
+  function readMotionPref(): boolean {
+    try {
+      return window.localStorage.getItem("hacien-motion") === "reduce";
+    } catch {
+      return false;
+    }
+  }
+  function writeMotionPref(v: "full" | "reduce") {
+    try {
+      window.localStorage.setItem("hacien-motion", v);
+    } catch {
+      // Not persisted; the dataset + change event still apply it now.
+    }
+  }
+
+  const reduceMotion = useSyncExternalStore(
+    (cb) => {
+      window.addEventListener("hacien-motion-change", cb);
+      return () => window.removeEventListener("hacien-motion-change", cb);
+    },
+    readMotionPref,
+    () => false,
+  );
+
+  useEffect(() => {
+    if (readMotionPref()) {
+      document.documentElement.dataset.motion = "reduce";
+    }
+  }, []);
+
+  function toggleReduceMotion() {
+    if (reduceMotion) {
+      delete document.documentElement.dataset.motion;
+      writeMotionPref("full");
+    } else {
+      document.documentElement.dataset.motion = "reduce";
+      writeMotionPref("reduce");
+    }
+    window.dispatchEvent(new Event("hacien-motion-change"));
+  }
 
   function close(returnFocus = true) {
     setOpen(false);
@@ -149,6 +197,15 @@ export function AccountMenu({
               {item.label}
             </Link>
           ))}
+          <button
+            type="button"
+            className="account-menu-item"
+            role="menuitemcheckbox"
+            aria-checked={reduceMotion}
+            onClick={toggleReduceMotion}
+          >
+            Reduce motion: {reduceMotion ? "On" : "Off"}
+          </button>
           <div className="account-menu-divider" role="separator" />
           <form action={signOutAction} className="account-menu-signout-form">
             <button type="submit" className="account-menu-item account-menu-signout" role="menuitem">

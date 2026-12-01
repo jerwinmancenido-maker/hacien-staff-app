@@ -111,7 +111,7 @@ export function TransferForm({
         </div>
       </div>
       <div className="form-actions">
-        <button className="btn" type="submit" disabled={pending}>
+        <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Record transfer"}
         </button>
         <Link className="btn btn-secondary" href="/cash/transfers">

@@ -63,7 +63,7 @@ export function TaxPaidForm({
           {state.message}
         </div>
       ) : null}
-      <button className="btn btn-primary" type="submit" disabled={pending}>
+      <button className="btn btn-primary" type="submit" disabled={pending} aria-busy={pending || undefined}>
         {pending ? "Saving…" : "Save tax paid"}
       </button>
       <p className="faint small" style={{ margin: 0 }}>

@@ -1,0 +1,104 @@
+# HACIEN ERP — Release Notes
+
+One entry per deploy, newest first. Every entry lists what was Added,
+Changed, Fixed and Removed in plain words, the PRs included, the backup
+the deploy sits on, and the rollback target. A deploy is not done until
+its entry here is complete. A git tag (`release-N`) marks the deployed
+code head.
+
+## Release 13 — Look & Feel Phase 1b (2026-12-01)
+
+Status: deploying (entry completed at go-live handover).
+PRs: #414 (the batch), #416 (multi-pass fix round), #415 (release to main).
+Backup before deploy: live-backup-pre-release13-20261201.sql.gz
+(86,843 bytes, 69 tables, sha256 2de0121e3bf967c9b930f8031ae6d1393d75cc949d9cb60463e84796c5903e55).
+Rollback: redeploy archive hsa-ea0dfe5-20261130.zip (Release 12).
+
+### Added
+- A motion on/off switch in the account menu — turning it off stops the
+  app's animations for that user; the app also honours the device's
+  reduced-motion setting.
+- Home money figures count up the first time Home opens in a session;
+  the final figures are exact to the centavo.
+- Small pop-up confirmations (toasts) for saves and actions, a
+  "Saving… / Saved ✓ / Not saved — Retry" status beside save buttons,
+  and a spinner on save buttons while a save runs (41 buttons).
+- Undo on "Reminder done" and on hiding the sidebar.
+- Loading placeholders shaped like the real lists for Sales Orders,
+  Quotes, Purchase Orders and Customers, so pages no longer jump when
+  data lands.
+- A brief "won" tick when a quote converts into a sales order.
+- Copy buttons (TIN, bank details, tracking) now confirm "Copied ✓".
+- A sound-preview page for judging the three planned app sounds —
+  local testing only; it does not exist on the live site.
+- Buttons press down slightly under the finger/cursor; rows and tabs
+  fade in gently; the first field with an error is focused after a
+  failed save; empty lists explain themselves in one line.
+
+### Changed
+- "Change vs last month" on Home always shows the peso change in full;
+  the percent is capped at "Up/Down 999%+" when last month was under
+  ₱10,000 (it could previously show figures like "Up 13111%").
+- Reminder "Done" buttons have a full 40px tap area on phones even
+  though the button itself stays 30px.
+- Money columns line up digit-for-digit in more places (tabular
+  numbers), and keyboard focus rings are clearer.
+
+### Fixed
+- The count-up could flash negative numbers mid-animation on figures
+  that start below zero — clamped.
+- Loading placeholders re-measured against the real lists; they now
+  match within about a pixel on desktop and phone.
+- (Multi-pass fix round, PR #416) "Retry" beside a failed save skipped
+  the quote/order editors' own confirm prompts — it now runs them,
+  exactly like pressing Save.
+- (PR #416) Marking a reminder Done (or Undo) failed silently if the
+  save failed — it now shows an error and the reminder is unchanged.
+- (PR #416) A browser with storage blocked could trap the page move
+  right after a quote converts to an order — fixed.
+- (PR #416) Sticky error pop-ups could be pushed out by newer pop-ups
+  before being read — errors are now evicted last.
+- (PR #416) The sound-preview page broke on browsers without Web Audio
+  and leaked audio contexts on repeated clicks — fixed (local only).
+- (PR #416) One automated test closed the wrong month at calendar
+  boundaries and failed every month rollover — test fixed; the app's
+  period-close guard was verified correct.
+
+### Removed
+- Nothing removed.
+
+## Release 12 — Look & Feel Phase 1a (2026-11-30)
+
+PRs: #412 (the batch), #413 (release to main). Deployed head: main
+56c9a4c5. Backup: live-backup-pre-release11-20261130.sql.gz (the
+Release 11 backup; no data changes in this release). Rollback:
+hsa-8589631-20261130.zip (Release 11).
+
+### Added
+- Reasons shown on disabled buttons (why Print/Void/Delete is greyed).
+### Changed
+- Sales Orders progress bars compressed so the page fits a laptop
+  screen without sideways scrolling; the Expected column hides on
+  narrow screens.
+- "Supplier POs" renamed "Purchase Orders" across the app.
+- Warning banner text darkened for readability; the Close Month button
+  is now the red danger style; page language set to Philippine English.
+### Fixed
+- Spacing on Home's non-VAT figures and the messages footnote.
+### Removed
+- Nothing removed.
+
+## Release 11 — Books, payables and the fix waves (2026-11-30)
+
+PRs: #352 (release vehicle) carrying #345–#350, #354–#362, #363–#378,
+#379–#387, fix waves #388–#400 and #401–#410, display fix #411.
+Deployed head: 85896312. Backup: live-backup-pre-release11-20261130.sql.gz
+(67 tables, sha256 c8395cd896e72951b3a145fdb8991af5706867ffac3ab31126ef58433efe9e8c).
+Rollback: the pre-Release-11 live archive.
+
+Summary (backfilled): dashboard sales counting confirmed orders, the
+approvals inbox, supplier payment requests, alert rules, payment-terms
+presets, collection deduction rows (withholding entered at collection
+from the actual certificate), the online-store order intake, searchable
+dropdowns and duplicate warnings — plus three review-round fix waves.
+Full detail lives in the Release 11 go-live handover in the vault.

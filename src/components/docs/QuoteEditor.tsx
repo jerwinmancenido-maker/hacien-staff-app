@@ -8,6 +8,8 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from "react";
 import { signalSessionExpired, useFormAction } from "@/components/useFormAction";
+import { SaveStatus } from "@/components/SaveStatus";
+import { FirstErrorFocus } from "@/components/FirstErrorFocus";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { WithholdingPickField } from "@/components/WithholdingPickField";
 import { amountInWords } from "@/lib/print/amount-in-words";
@@ -352,7 +354,7 @@ export function QuoteEditor({
   initialBusinessId = null,
 }: QuoteEditorProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: "Quote saved" });
   const skipCostWarn = useRef(false);
   /** Set when "Yes, none" is confirmed on a draft save, so the re-submit saves. */
   const skipWhNoneWarn = useRef(false);
@@ -1492,6 +1494,7 @@ export function QuoteEditor({
   return (
     <>
       <form ref={formRef} className="quote-editor" onSubmit={onSubmitMaybeWarn} noValidate>
+        <FirstErrorFocus watch={state} />
         <input type="hidden" name="payload" value={JSON.stringify(payload)} />
         <input ref={alsoMarkSentRef} type="hidden" name="alsoMarkSent" value="" />
         <input ref={alsoMarkSentConfirmedRef} type="hidden" name="alsoMarkSentConfirmed" value="" />
@@ -1559,9 +1562,10 @@ export function QuoteEditor({
                 {saveBlocker}
               </span>
             ) : null}
-            <button className="btn btn-secondary" type="submit" disabled={busy || !h.customerId || Object.keys(whPctErrors).length > 0 || hasValidityError}>
+            <button className="btn btn-secondary" type="submit" disabled={busy || !h.customerId || Object.keys(whPctErrors).length > 0 || hasValidityError} aria-busy={pending || undefined}>
               {pending ? "Saving…" : "Save draft"}
             </button>
+            <SaveStatus status={saveStatus} onRetry={retry} />
             {canMarkSent ? (
               <button type="button" className="btn" disabled={busy || !h.customerId || Object.keys(whPctErrors).length > 0 || hasValidityError} onClick={submitMarkSent}>
                 {sentPending ? "Sending…" : "Mark as sent"}

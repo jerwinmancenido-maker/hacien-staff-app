@@ -2,6 +2,8 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { useFormAction } from "@/components/useFormAction";
+import { SaveStatus } from "@/components/SaveStatus";
+import { FirstErrorFocus } from "@/components/FirstErrorFocus";
 import type { Address, Customer } from "@prisma/client";
 import { formatAddress } from "@/lib/addresses/format";
 import { ADDRESS_KIND_LABELS } from "@/lib/validation/addresses";
@@ -45,7 +47,7 @@ export function CustomerForm({
   canEditWithholding?: boolean;
   addresses?: Address[];
 }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: "Customer saved" });
   const v = (k: keyof Customer) => state.values?.[k] ?? (customer?.[k] as string | null) ?? "";
   const [name, setName] = useState(v("name"));
   const [tin, setTin] = useState(canSeeTin ? v("tin") : "");
@@ -143,6 +145,7 @@ export function CustomerForm({
 
   return (
     <form onSubmit={onFormSubmit} noValidate id="customer-form">
+      <FirstErrorFocus watch={state} />
       {customer?.updatedAt && <input type="hidden" name="updatedAt" value={new Date(customer.updatedAt).toISOString()} />}
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
@@ -361,9 +364,10 @@ export function CustomerForm({
         </div>
         {canEdit && (
           <div className="form-actions">
-            <button className="btn" type="submit" disabled={pending || blocked}>
+            <button className="btn" type="submit" disabled={pending || blocked} aria-busy={pending || undefined}>
               {pending ? "Saving…" : "Save"}
             </button>
+            <SaveStatus status={saveStatus} onRetry={retry} />
             {blocked && (
               <span className="small faint">
                 {termsRequired ? "Name, payment terms, and customer type are required." : "Name and customer type are required."}
