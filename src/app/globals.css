@@ -10208,16 +10208,40 @@ a.home-count {
    Class-first completion of the same census: the KPI sub-line and the
    KPI status line hard-code #737373 (3.82:1 on the same dark card), so
    they take --text-2 in dark in the same rule; their light #737373 --
-   like every light value above -- is untouched. */
+   like every light value above -- is untouched.
+   FULL-CLASS SWEEP (same day): every hard-coded `color: #hex` outside the
+   :root token blocks was enumerated and measured (57 declarations). The
+   remaining dark failures of this class join the same block below: the
+   KPI goal line (.home-ks-goal, #737373, 3.82:1), the sales-chart legend
+   (.home-sales-legend, #525252, 2.32:1) and the sales empty-state copy
+   (.home-sales-empty-copy, #737373, 3.82:1) take --text-2 on the card;
+   the overdue needs-attention count (.home-na-c.is-overdue, #b91c1c =
+   light --red, 2.80:1 on the card) takes var(--red), which resolves to
+   #de8f8f in dark (7.27:1); and the overview avatar's white initials sit
+   on background: var(--text), which FLIPS to #e9edf5 in dark (1.17:1),
+   so in dark the tile itself takes the raised surface token --grey-200
+   (#232b3b, 14.19:1 under #fff). Everything else measured past 4.5:1 as
+   it stands (own-background pairs, the #8a8a8a chart labels at 5.24:1,
+   print-only paper colours) and is locked by tests/p2e-dark-contrast.
+   Light values are all untouched. */
 @media (prefers-color-scheme: dark) {
   .home-kl,
   .home-pipeline-row-caption,
   .home-kpi-sub,
-  .home-ks {
+  .home-ks,
+  .home-ks-goal,
+  .home-sales-legend,
+  .home-sales-empty-copy {
     color: var(--text-2);
   }
   .income-tax-due {
     color: var(--text-2) !important;
+  }
+  .home-na-c.is-overdue {
+    color: var(--red);
+  }
+  .overview-avatar {
+    background: var(--grey-200);
   }
 }
 

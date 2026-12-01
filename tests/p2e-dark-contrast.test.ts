@@ -228,3 +228,160 @@ describe("P2-E class-first completion: the #737373 KPI sub-lines", () => {
     expect(ruleBlock(".home-ks {")).toContain("color: #737373");
   });
 });
+
+describe("P2-E full-class sweep: every hard-coded colour in globals.css", () => {
+  // The census behind this block: all 57 `color: #hex` declarations in
+  // globals.css outside the :root token blocks, each measured against the
+  // dark surface it actually renders on (page #0b0e14 / card #12161f /
+  // raised #1c2331, its own background, or print paper). The count lock
+  // below is the manifest: adding a new hard-coded colour anywhere in the
+  // stylesheet fails this test until the census here is extended.
+  const overrideAt = css.indexOf("P2-E dark polish (R2 code census defects)");
+
+  it("census manifest: the stylesheet still holds exactly the 57 measured declarations", () => {
+    const all = [...css.matchAll(/(?<![\w-])color:\s*#[0-9a-fA-F]{3,8}\b/g)];
+    expect(all.length).toBe(57);
+  });
+
+  it("routes the three remaining card-text greys to --text-2 in dark", () => {
+    expect(overrideAt).toBeGreaterThan(-1);
+    const rule = ruleBlock(".home-kl,", overrideAt);
+    for (const sel of [".home-ks-goal", ".home-sales-legend", ".home-sales-empty-copy"]) {
+      expect(rule).toContain(sel);
+    }
+    expect(rule).toContain("color: var(--text-2)");
+  });
+
+  it("their pre-fix colours failed on the dark card; --text-2 clears 4.5:1", () => {
+    expect(contrast("#737373", darkCard)).toBeCloseTo(3.82, 1);
+    expect(contrast("#737373", darkCard)).toBeLessThan(4.5);
+    expect(contrast("#525252", darkCard)).toBeLessThan(4.5);
+    expect(contrast(resolveDark("--text-2"), darkCard)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps the three light base colours (F-8 fence)", () => {
+    expect(ruleBlock(".home-ks-goal {")).toContain("color: #737373");
+    expect(ruleBlock(".home-sales-legend {")).toContain("color: #525252");
+    expect(ruleBlock(".home-sales-empty-copy {")).toContain("color: #737373");
+  });
+
+  it("overdue count: #b91c1c (light --red) failed on the card; dark var(--red) clears it", () => {
+    expect(contrast("#b91c1c", darkCard)).toBeCloseTo(2.8, 1);
+    expect(contrast("#b91c1c", darkCard)).toBeLessThan(4.5);
+    const rule = ruleBlock(".home-na-c.is-overdue {", overrideAt);
+    expect(rule).toContain("color: var(--red)");
+    expect(resolveDark("--red")).toBe("#de8f8f");
+    expect(contrast(resolveDark("--red"), darkCard)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(resolveDark("--red"), darkCard)).toBeCloseTo(7.27, 1);
+    // Light fence: the base rule keeps the hard-coded light red.
+    expect(ruleBlock(".home-na-c.is-overdue {")).toContain("color: #b91c1c");
+  });
+
+  it("overview avatar: white on var(--text) flips near-white in dark; the tile takes --grey-200", () => {
+    const base = ruleBlock(".overview-avatar {");
+    expect(base).toContain("background: var(--text)");
+    expect(base).toContain("color: #fff");
+    // In dark, --text resolves to the light ink colour — white initials on
+    // it would vanish (1.17:1). The dark override darkens the TILE instead.
+    expect(resolveDark("--text")).toBe("#e9edf5");
+    expect(contrast("#ffffff", resolveDark("--text"))).toBeCloseTo(1.17, 1);
+    expect(contrast("#ffffff", resolveDark("--text"))).toBeLessThan(4.5);
+    const rule = ruleBlock(".overview-avatar {", overrideAt);
+    expect(rule).toContain("background: var(--grey-200)");
+    expect(resolveDark("--grey-200")).toBe("#232b3b");
+    expect(contrast("#ffffff", resolveDark("--grey-200"))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the #8a8a8a chart labels already clear 4.5:1 on every dark surface — no override needed", () => {
+    for (const bg of [darkBg, darkCard, darkRaised]) {
+      expect(contrast("#8a8a8a", bg)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast("#8a8a8a", darkCard)).toBeCloseTo(5.24, 1);
+    expect(ruleBlock(".home-sales-yl {")).toContain("color: #8a8a8a");
+    expect(ruleBlock(".home-sales-ml {")).toContain("color: #8a8a8a");
+    // Same hex, same pass. (The .home-change-none rule is currently not
+    // referenced by any component; it is censused here all the same.)
+    expect(ruleBlock(".home-change-none {")).toContain("color: #8a8a8a");
+  });
+
+  it(".alert.warn: the hard-coded light amber already has its dark override", () => {
+    expect(ruleBlock(".alert.warn {")).toContain("color: #92400e");
+    expect(contrast(resolveDark("--amber"), resolveDark("--amber-bg"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(resolveDark("--amber"), resolveDark("--amber-bg"))).toBeCloseTo(7.08, 1);
+  });
+
+  it("own-background pairs: hard-coded text on its own background clears 4.5:1", () => {
+    // [selector, colour declaration, background declaration, fg hex, bg hex]
+    const pairs: [string, string, string, string, string][] = [
+      [".avatar.dark {", "color: #fff", "background: #0a0a0a", "#ffffff", "#0a0a0a"],
+      [".btn {", "color: #fff", "background: var(--blue)", "#ffffff", resolveDark("--blue")],
+      [".filter-chip.active {", "color: #fff", "background: var(--blue)", "#ffffff", resolveDark("--blue")],
+      [".books-nav .pill-tab.active {", "color: #fff", "background: var(--blue)", "#ffffff", resolveDark("--blue")],
+      [".home-db div {", "color: #fff", "background: var(--blue)", "#ffffff", resolveDark("--blue")],
+      [".quote-lot-badge {", "color: #fff", "background: var(--blue)", "#ffffff", resolveDark("--blue")],
+      [".home-sales-tip {", "color: #fff", "background: #0a0a0a", "#ffffff", "#0a0a0a"],
+      [".quote-tab-badge {", "color: #404040", "background: #f1f2f4", "#404040", "#f1f2f4"],
+      [".quote-tg-wh {", "color: #1d4ed8", "background: #eff6ff", "#1d4ed8", "#eff6ff"],
+      [".alert.wh-not-set {", "color: #111827", "background: #f3f4f6", "#111827", "#f3f4f6"],
+      [".home-na-i {", "color: #404040", "background: #f5f5f5", "#404040", "#f5f5f5"],
+      [".home-na-i.is-overdue {", "color: #b91c1c", "background: #fef2f2", "#b91c1c", "#fef2f2"],
+      [".home-chip-up {", "color: #1d4ed8", "background: #eff6ff", "#1d4ed8", "#eff6ff"],
+    ];
+    for (const [selector, fgDecl, bgDecl, fg, bg] of pairs) {
+      const block = ruleBlock(selector);
+      expect(block, selector).toContain(fgDecl);
+      expect(block, selector).toContain(bgDecl);
+      expect(contrast(fg, bg), selector).toBeGreaterThanOrEqual(4.5);
+    }
+    // .home-chip-muted shares the .home-chip-down rule (own pair, passing).
+    const down = ruleBlock(".home-chip-down,");
+    expect(down).toContain(".home-chip-muted");
+    expect(down).toContain("color: #525252");
+    expect(down.toLowerCase()).toContain("background: #f3f4f6");
+    expect(contrast("#525252", "#f3f4f6")).toBeGreaterThanOrEqual(4.5);
+    // .quote-wh-pct-suffix renders inside .quote-tg-wh, on its #eff6ff.
+    expect(ruleBlock(".quote-wh-pct-suffix {")).toContain("color: #1d4ed8");
+    expect(contrast("#1d4ed8", "#eff6ff")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("print-only colours sit on paper in both modes and keep their light hexes", () => {
+    const paper = "#ffffff";
+    // [selector, colour declaration, fg hex expanded] — all on paper.
+    const printPairs: [string, string, string][] = [
+      [".print-page {", "color: #111", "#111111"],
+      [".print-meta th {", "color: #555", "#555555"],
+      [".print-label {", "color: #555", "#555555"],
+      [".pp-label-inline {", "color: #444", "#444444"],
+      [".pp-party-contact-bits {", "color: #555", "#555555"],
+      [".pp-item-detail {", "color: #555", "#555555"],
+      [".pp-part-spec {", "color: #374151", "#374151"],
+      [".pp-totals th {", "color: #333", "#333333"],
+      [".pp-schedule-table th {", "color: #333", "#333333"],
+      [".pp-sign-field {", "color: #555", "#555555"],
+      [".pp-tax-line {", "color: #444", "#444444"],
+      [".pp-contact-line {", "color: #444", "#444444"],
+    ];
+    for (const [selector, decl, fg] of printPairs) {
+      expect(ruleBlock(selector), selector).toContain(decl);
+      expect(contrast(fg, paper), selector).toBeGreaterThanOrEqual(4.5);
+    }
+    // The signatory name/position/date/hint group shares one rule.
+    expect(ruleBlock(".pp-sign-name,")).toContain("color: #555");
+    // White print bands: text sits on the --pp-navy band, not on paper.
+    expect(css).toContain("--pp-navy: #0d1526");
+    expect(ruleBlock(".pp-items thead th {")).toContain("color: #fff");
+    expect(ruleBlock(".pp-total-emph th,")).toContain("color: #fff");
+    expect(contrast("#ffffff", "#0d1526")).toBeGreaterThanOrEqual(4.5);
+    // @page running footers/headers print on paper too.
+    expect(contrast("#525252", paper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#737373", paper)).toBeGreaterThanOrEqual(4.5);
+    // DOCUMENTED EXCEPTION, deliberately not fixed: .pp-faint #777 on
+    // paper computes 4.48:1 — a hair under the bar, but it never renders
+    // on a dark surface (paper in both modes, finding-1286 pin), a dark
+    // override cannot reach it, and moving the light hex would change
+    // printed output. Locked at its measured value so any change to it
+    // is a deliberate act, not drift.
+    expect(ruleBlock(".pp-faint {")).toContain("color: #777");
+    expect(contrast("#777777", paper)).toBeCloseTo(4.48, 1);
+  });
+});
