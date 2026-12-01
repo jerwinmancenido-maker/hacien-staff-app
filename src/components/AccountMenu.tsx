@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
 import { Avatar } from "@/components/ui";
 import { accountMenuNavItems } from "@/lib/account-menu";
+import { dirtyForms } from "@/lib/dirty-forms";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 type SignOutAction = () => void | Promise<void>;
 
@@ -75,6 +77,20 @@ export function AccountMenu({
       writeMotionPref("reduce");
     }
     window.dispatchEvent(new Event("hacien-motion-change"));
+  }
+
+  // #52 (sign-out heads-up): with unsaved changes in a tracked
+  // editor, signing out asks first — the app's ConfirmDialog pattern.
+  // Cancel stays signed in; confirming re-submits this same form with
+  // the guard bypassed, so sign-out itself never double-asks.
+  const signOutFormRef = useRef<HTMLFormElement>(null);
+  const signOutConfirmed = useRef(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
+
+  function onSignOutSubmit(e: FormEvent<HTMLFormElement>) {
+    if (signOutConfirmed.current || !dirtyForms.isAnyDirty()) return;
+    e.preventDefault();
+    setSignOutConfirmOpen(true);
   }
 
   function close(returnFocus = true) {
@@ -207,13 +223,26 @@ export function AccountMenu({
             Reduce motion: {reduceMotion ? "On" : "Off"}
           </button>
           <div className="account-menu-divider" role="separator" />
-          <form action={signOutAction} className="account-menu-signout-form">
+          <form ref={signOutFormRef} action={signOutAction} className="account-menu-signout-form" onSubmit={onSignOutSubmit}>
             <button type="submit" className="account-menu-item account-menu-signout" role="menuitem">
               Sign out
             </button>
           </form>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={signOutConfirmOpen}
+        title="Unsaved changes"
+        body="You have unsaved changes in an editor. Signing out now will lose them."
+        confirmLabel="Sign out anyway"
+        danger
+        onCancel={() => setSignOutConfirmOpen(false)}
+        onConfirm={() => {
+          setSignOutConfirmOpen(false);
+          signOutConfirmed.current = true;
+          signOutFormRef.current?.requestSubmit();
+        }}
+      />
     </div>
   );
 }

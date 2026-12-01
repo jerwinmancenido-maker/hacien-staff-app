@@ -23,7 +23,7 @@ function safeTotal(q: string, p: string) {
 }
 
 export function BillForm({ lines, defaultDate, action, cancelHref, maxMb }: { lines: BillLine[]; defaultDate: string; action: (state: FormState, form: FormData) => Promise<FormState>; cancelHref: string; maxMb: number }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, formRef } = useFormAction(action);
   const [h, setH] = useState({ billNumber: "", billDate: defaultDate, amount: "", notes: "" });
   // Prefilled from the PO (Jerwin, 2026-11-11: "can it be prefilled with the
   // PO, then can just change"): billed qty starts at the PO qty and the
@@ -43,7 +43,7 @@ export function BillForm({ lines, defaultDate, action, cancelHref, maxMb }: { li
   const fillReceived = () => setRows(Object.fromEntries(lines.map((l) => [l.id, { qty: qty(l.receivedQty) === "0" ? "" : qty(l.receivedQty), unitPrice: l.unitCost }])));
 
   return (
-    <form onSubmit={onSubmit} noValidate encType="multipart/form-data">
+    <form ref={formRef} onSubmit={onSubmit} noValidate encType="multipart/form-data">
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="alert">

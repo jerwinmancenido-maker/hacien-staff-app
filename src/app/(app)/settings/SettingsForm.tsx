@@ -3,7 +3,7 @@
 // A settings section form. Saving asks "Change <setting>?" first, then creates
 // a new settings version on the server.
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { FormState } from "@/lib/validation/forms";
@@ -40,9 +40,18 @@ export function SettingsForm({
   /** Hide on Tax calendar (not document settings). Default true. */
   showDocumentsOnlyFooter?: boolean;
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [confirming, setConfirming] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  // #52: one element, two refs — this editor's own formRef plus the
+  // unsaved-changes tracker returned by useFormAction.
+  const setTrackedFormEl = useCallback(
+    (el: HTMLFormElement | null) => {
+      formRef.current = el;
+      trackFormRef(el);
+    },
+    [trackFormRef],
+  );
   const e = state.fieldErrors ?? {};
 
   const valueOf = (f: FieldSpec) => {
@@ -55,7 +64,7 @@ export function SettingsForm({
     <div className="card settings-section">
       <h2 className="settings-section-title">{title}</h2>
       <form
-        ref={formRef}
+        ref={setTrackedFormEl}
         noValidate
         onSubmit={(ev) => {
           ev.preventDefault();

@@ -7,7 +7,7 @@
 // rewrites a document already made. Saving asks first, then writes a new
 // settings version. Presets are never deleted; untick "Active".
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { PaymentTermPreset } from "@/lib/settings/schema";
@@ -22,7 +22,7 @@ export function PaymentTermPresetsForm({
   versionId: string;
   action: (state: FormState, form: FormData) => Promise<FormState>;
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [rows, setRows] = useState<PaymentTermPreset[]>(initial);
   // After a save the page re-renders with the saved rows: take them.
   const [seenVersion, setSeenVersion] = useState(versionId);
@@ -32,6 +32,15 @@ export function PaymentTermPresetsForm({
   }
   const [confirming, setConfirming] = useState(false);
   const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
+  // #52: one element, two refs — the formEl state setter plus the
+  // unsaved-changes tracker returned by useFormAction.
+  const setTrackedFormEl = useCallback(
+    (el: HTMLFormElement | null) => {
+      setFormEl(el);
+      trackFormRef(el);
+    },
+    [trackFormRef],
+  );
   const e = state.fieldErrors ?? {};
   const set = (i: number, patch: Partial<PaymentTermPreset>) =>
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -47,7 +56,7 @@ export function PaymentTermPresetsForm({
         keep them as they are.
       </p>
       <form
-        ref={setFormEl}
+        ref={setTrackedFormEl}
         noValidate
         onSubmit={(ev) => {
           ev.preventDefault();

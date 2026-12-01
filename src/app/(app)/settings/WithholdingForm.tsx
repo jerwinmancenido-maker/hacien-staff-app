@@ -3,7 +3,7 @@
 // Settings → Withholding: an editable table of rates. Saving asks first, then
 // writes a new settings version. Rates are never deleted; untick "Active".
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LINE_KIND_LABELS, WITHHOLDING_LINE_KINDS } from "@/lib/validation/withholding";
@@ -29,7 +29,7 @@ export function WithholdingForm({
   versionId: string;
   action: (state: FormState, form: FormData) => Promise<FormState>;
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [rows, setRows] = useState<RateRow[]>(initial);
   // After a save the page re-renders with the saved rows (new ones now have ids): take them.
   const [seenVersion, setSeenVersion] = useState(versionId);
@@ -39,6 +39,15 @@ export function WithholdingForm({
   }
   const [confirming, setConfirming] = useState(false);
   const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
+  // #52: one element, two refs — the formEl state setter plus the
+  // unsaved-changes tracker returned by useFormAction.
+  const setTrackedFormEl = useCallback(
+    (el: HTMLFormElement | null) => {
+      setFormEl(el);
+      trackFormRef(el);
+    },
+    [trackFormRef],
+  );
   const e = state.fieldErrors ?? {};
   const set = (i: number, patch: Partial<RateRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const rowError = (i: number) =>
@@ -52,7 +61,7 @@ export function WithholdingForm({
         rates they were made with.
       </div>
       <form
-        ref={setFormEl}
+        ref={setTrackedFormEl}
         noValidate
         onSubmit={(ev) => {
           ev.preventDefault();

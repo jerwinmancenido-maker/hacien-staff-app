@@ -2,7 +2,7 @@
 
 // Settings → Numbering: compact table (doc | restart yearly | prefix | digits | example).
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import type { FormState } from "@/lib/validation/forms";
@@ -25,9 +25,18 @@ export function NumberingForm({
   numbering: Numbering;
   taxYear: number;
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [confirming, setConfirming] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  // #52: one element, two refs — this editor's own formRef plus the
+  // unsaved-changes tracker returned by useFormAction.
+  const setTrackedFormEl = useCallback(
+    (el: HTMLFormElement | null) => {
+      formRef.current = el;
+      trackFormRef(el);
+    },
+    [trackFormRef],
+  );
   const e = state.fieldErrors ?? {};
 
   const strVal = (name: string, fallback: string | number) => {
@@ -40,7 +49,7 @@ export function NumberingForm({
     <div className="card settings-section">
       <h2 className="settings-section-title">Numbering</h2>
       <form
-        ref={formRef}
+        ref={setTrackedFormEl}
         noValidate
         onSubmit={(ev) => {
           ev.preventDefault();

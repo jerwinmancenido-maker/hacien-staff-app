@@ -12,7 +12,7 @@
 // Staff can override a line (flag + note). Changing the pick re-applies to
 // non-override lines. Draft save is never blocked by a null (not set) pick.
 
-import { useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { SaveStatus } from "@/components/SaveStatus";
 import { FirstErrorFocus } from "@/components/FirstErrorFocus";
@@ -345,8 +345,17 @@ function WhSummaryChips({ docRates }: { docRates: { code: string; label: string;
 }
 
 export function DocumentEditor({ mode, isNew, initial, customers: customersProp, rates: allRates, suppliers, termsOptions, termsPresets = [], contactRoles, action, cancelHref, priceLock, whFrozenSiNo, ownCompanyName = FALLBACK_SHORT_NAME }: Props) {
-  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: mode === "salesOrder" ? "Sales order saved" : "Quote saved" });
+  const { state, pending, onSubmit, saveStatus, retry, formRef: trackFormRef } = useFormAction(action, { savedMessage: mode === "salesOrder" ? "Sales order saved" : "Quote saved" });
   const formRef = useRef<HTMLFormElement>(null);
+  // #52: one element, two refs — this editor's own formRef plus the
+  // unsaved-changes tracker returned by useFormAction.
+  const setTrackedFormEl = useCallback(
+    (el: HTMLFormElement | null) => {
+      formRef.current = el;
+      trackFormRef(el);
+    },
+    [trackFormRef],
+  );
   const skipCostWarn = useRef(false);
   const [costConfirmOpen, setCostConfirmOpen] = useState(false);
   const withCosts = suppliers !== null;
@@ -645,7 +654,7 @@ export function DocumentEditor({ mode, isNew, initial, customers: customersProp,
 
   return (
     <>
-    <form ref={formRef} onSubmit={onSubmitMaybeWarn} noValidate>
+    <form ref={setTrackedFormEl} onSubmit={onSubmitMaybeWarn} noValidate>
       <FirstErrorFocus watch={state} />
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
       {state.message && (

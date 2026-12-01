@@ -20,7 +20,7 @@ export function ContactForm({
   /** The company has no active main contact yet, so this one will become main. */
   firstContact?: boolean;
 }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, formRef } = useFormAction(action);
   const v = (k: keyof Contact) => state.values?.[k] ?? (contact?.[k] as string | null) ?? "";
   const [name, setName] = useState(v("name"));
   const [email, setEmail] = useState(v("email"));
@@ -31,7 +31,7 @@ export function ContactForm({
   const blockedReason = !name.trim() ? "Name is required." : !email.trim() && !phone.trim() ? "Add an email or a phone number." : null;
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form ref={formRef} onSubmit={onSubmit} noValidate>
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
           {state.message}

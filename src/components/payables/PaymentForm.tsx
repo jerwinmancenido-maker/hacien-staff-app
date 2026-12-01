@@ -86,7 +86,7 @@ export function PaymentForm({
   /** ERP adoption item 3: this payment settles an APPROVED payment request. */
   paymentRequest?: { id: string; billNumber: string; amount: string } | null;
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, formRef } = useFormAction(action);
   const [dismissedWarning, setDismissedWarning] = useState<string | null>(null);
   const e = state.fieldErrors ?? {};
   const [method, setMethod] = useState(defaults.method || "BANK_TRANSFER");
@@ -147,6 +147,7 @@ export function PaymentForm({
 
   return (
     <form
+      ref={formRef}
       noValidate
       onSubmit={(ev) => {
         ev.preventDefault();

@@ -15,11 +15,11 @@ const ROLE_HINTS = {
 } as const;
 
 export function UserForm({ user, action }: { user: User | null; action: (s: FormState, f: FormData) => Promise<FormState> }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, formRef } = useFormAction(action);
   const e = state.fieldErrors ?? {};
   const current = user ? rolesOf(user) : ["STAFF"];
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form ref={formRef} onSubmit={onSubmit} noValidate>
         <div className="edit-topbar">
           <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
             {pending ? "Saving…" : user ? "Save" : "Add user and send invite"}

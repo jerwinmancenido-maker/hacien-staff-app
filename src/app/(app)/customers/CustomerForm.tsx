@@ -47,7 +47,7 @@ export function CustomerForm({
   canEditWithholding?: boolean;
   addresses?: Address[];
 }) {
-  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: "Customer saved" });
+  const { state, pending, onSubmit, saveStatus, retry, formRef } = useFormAction(action, { savedMessage: "Customer saved" });
   const v = (k: keyof Customer) => state.values?.[k] ?? (customer?.[k] as string | null) ?? "";
   const [name, setName] = useState(v("name"));
   const [tin, setTin] = useState(canSeeTin ? v("tin") : "");
@@ -144,7 +144,7 @@ export function CustomerForm({
   }
 
   return (
-    <form onSubmit={onFormSubmit} noValidate id="customer-form">
+    <form ref={formRef} onSubmit={onFormSubmit} noValidate id="customer-form">
       <FirstErrorFocus watch={state} />
       {customer?.updatedAt && <input type="hidden" name="updatedAt" value={new Date(customer.updatedAt).toISOString()} />}
       {state.message && (

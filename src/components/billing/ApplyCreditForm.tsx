@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { applyCreditAction } from "@/app/(app)/billing/actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useFormAction } from "@/components/useFormAction";
@@ -43,9 +43,18 @@ export function ApplyCreditForm({
   /** When set (billing detail page), billing is fixed. */
   lockedBillingId?: string;
 }) {
-  const { state, pending, submit } = useFormAction(applyCreditAction);
+  const { state, pending, submit, formRef: trackFormRef } = useFormAction(applyCreditAction);
   const e = state.fieldErrors ?? {};
   const formRef = useRef<HTMLFormElement>(null);
+  // #52: one element, two refs — this editor's own formRef plus the
+  // unsaved-changes tracker returned by useFormAction.
+  const setTrackedFormEl = useCallback(
+    (el: HTMLFormElement | null) => {
+      formRef.current = el;
+      trackFormRef(el);
+    },
+    [trackFormRef],
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const initialBillingId = lockedBillingId ?? billings[0]?.id ?? "";
@@ -103,7 +112,7 @@ export function ApplyCreditForm({
         Open balance: <strong>{formatPeso(selectedBalance)}</strong>
       </p>
       <form
-        ref={formRef}
+        ref={setTrackedFormEl}
         noValidate
         onSubmit={(ev) => {
           ev.preventDefault();

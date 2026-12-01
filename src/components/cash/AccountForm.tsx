@@ -25,7 +25,7 @@ export function AccountForm({
   canEdit: boolean;
   mode?: "create" | "edit";
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, formRef } = useFormAction(action);
   const e = state.fieldErrors ?? {};
   const [type, setType] = useState(defaults.type || "BANK");
 
@@ -39,6 +39,7 @@ export function AccountForm({
 
   return (
     <form
+      ref={formRef}
       noValidate
       onSubmit={(ev) => {
         ev.preventDefault();

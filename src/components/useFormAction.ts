@@ -1,9 +1,10 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { showToast } from "@/lib/toast";
 import { playSavePop } from "@/lib/sound";
 import type { FormState } from "@/lib/validation/forms";
+import { dirtyForms, snapshotEntries, snapshotsEqual, type FormSnapshot } from "@/lib/dirty-forms";
 
 /** Fired when a form save comes back session-expired; SessionExpiredBanner listens. */
 export const SESSION_EXPIRED_EVENT = "hacien:session-expired";
@@ -53,6 +54,62 @@ export function useFormAction(
   const lastForm = useRef<HTMLFormElement | null>(null);
   const toasted = useRef<FormState | null>(null);
 
+  // #52 (sign-out heads-up): unsaved-changes tracking for editors that
+  // attach the returned formRef. The baseline is the form's entries at
+  // attach; input/change events re-compare, deferred to a frame so
+  // controlled editors have rendered their new values first. A save
+  // that comes back ok re-baselines to exactly what was submitted; a
+  // failed save leaves the baseline alone, so the form still reads
+  // dirty — the work really is unsaved. Forms that never attach
+  // formRef are untouched by all of this.
+  const formId = useId();
+  const trackedForm = useRef<HTMLFormElement | null>(null);
+  const baseline = useRef<FormSnapshot | null>(null);
+  const submittedSnapshot = useRef<FormSnapshot | null>(null);
+  const checkFrame = useRef(0);
+
+  const checkDirty = useCallback(() => {
+    const form = trackedForm.current;
+    if (!form || !baseline.current) return;
+    dirtyForms.setDirty(formId, !snapshotsEqual(baseline.current, snapshotEntries(new FormData(form).entries())));
+  }, [formId]);
+
+  const scheduleCheck = useCallback(() => {
+    cancelAnimationFrame(checkFrame.current);
+    checkFrame.current = requestAnimationFrame(checkDirty);
+  }, [checkDirty]);
+
+  const formRef = useCallback(
+    (form: HTMLFormElement | null) => {
+      if (trackedForm.current) {
+        trackedForm.current.removeEventListener("input", scheduleCheck);
+        trackedForm.current.removeEventListener("change", scheduleCheck);
+        cancelAnimationFrame(checkFrame.current);
+        dirtyForms.unregister(formId);
+        trackedForm.current = null;
+        baseline.current = null;
+      }
+      if (form) {
+        trackedForm.current = form;
+        baseline.current = snapshotEntries(new FormData(form).entries());
+        dirtyForms.register(formId);
+        form.addEventListener("input", scheduleCheck);
+        form.addEventListener("change", scheduleCheck);
+      }
+    },
+    [formId, scheduleCheck],
+  );
+
+  const rebaselined = useRef<FormState | null>(null);
+  useEffect(() => {
+    if (!submitted || rebaselined.current === state) return;
+    rebaselined.current = state;
+    if (state.ok && trackedForm.current && submittedSnapshot.current) {
+      baseline.current = submittedSnapshot.current;
+      dirtyForms.setDirty(formId, false);
+    }
+  }, [state, submitted, formId]);
+
   // Phase 1b B15: when a form that opted in (savedMessage) finishes a save,
   // toast the outcome once per result. Errors stay up until closed.
   useEffect(() => {
@@ -75,7 +132,11 @@ export function useFormAction(
   const submit = (form: HTMLFormElement) => {
     lastForm.current = form;
     setSubmitted(true);
-    startTransition(() => dispatch(new FormData(form)));
+    const data = new FormData(form);
+    // #52: remember exactly what was sent — if the save comes back ok
+    // it becomes the clean baseline (see the effect above).
+    submittedSnapshot.current = snapshotEntries(data.entries());
+    startTransition(() => dispatch(data));
   };
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -98,5 +159,5 @@ export function useFormAction(
         : state.message || state.fieldErrors
           ? "failed"
           : "idle";
-  return { state, pending, onSubmit, submit, saveStatus, retry };
+  return { state, pending, onSubmit, submit, saveStatus, retry, formRef };
 }

@@ -49,7 +49,7 @@ export function ExpenseForm({
   canEdit: boolean;
   maxMb: number;
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, formRef } = useFormAction(action);
   const [dismissedWarning, setDismissedWarning] = useState<string | null>(null);
   const e = state.fieldErrors ?? {};
   const [useSupplier, setUseSupplier] = useState(!!defaults.supplierId);
@@ -85,6 +85,7 @@ export function ExpenseForm({
 
   return (
     <form
+      ref={formRef}
       noValidate
       onSubmit={(ev) => {
         ev.preventDefault();
