@@ -31,7 +31,7 @@ export function CustomerReturnForm({
   action: (state: FormState, form: FormData) => Promise<FormState>;
   cancelHref: string;
 }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, formRef } = useFormAction(action);
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [h, setH] = useState({ returnDate: defaultDate, reason: "" });
   const e = state.fieldErrors ?? {};
@@ -49,7 +49,7 @@ export function CustomerReturnForm({
   }, [lines, qtys]);
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form ref={formRef} onSubmit={onSubmit} noValidate>
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="alert">

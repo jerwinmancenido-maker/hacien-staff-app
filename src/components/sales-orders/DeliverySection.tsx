@@ -106,7 +106,7 @@ export function DeliverySection({
   const serialCount = (text: string) =>
     text.split(/[,\n]/).map((t) => t.trim()).filter(Boolean).length;
 
-  const { state, pending, onSubmit } = useFormAction(async (prev, form) => {
+  const { state, pending, onSubmit, formRef } = useFormAction(async (prev, form) => {
     const res = await action(prev, form);
     if (res.ok) {
       const fmtN = (n: number) => String(Math.round(n * 100) / 100);
@@ -274,6 +274,7 @@ export function DeliverySection({
 
       {showForm && (
         <form
+          ref={formRef}
           onSubmit={onSubmit}
           noValidate
           encType="multipart/form-data"

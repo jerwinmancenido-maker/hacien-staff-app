@@ -21,11 +21,12 @@ export function PaymentRequestForm({
   maxAmount: string;
   defaultDueDate: string;
 }) {
-  const { state, pending, submit } = useFormAction(action);
+  const { state, pending, submit, formRef } = useFormAction(action);
   const e = state.fieldErrors ?? {};
   const v = state.values ?? {};
   return (
     <form
+      ref={formRef}
       noValidate
       onSubmit={(ev) => {
         ev.preventDefault();

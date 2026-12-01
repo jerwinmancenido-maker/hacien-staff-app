@@ -168,7 +168,7 @@ export function PoEditor({
   canTagBusiness?: boolean;
   businessLockedLabel?: string | null;
 }) {
-  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: "Purchase order saved" });
+  const { state, pending, onSubmit, saveStatus, retry, formRef } = useFormAction(action, { savedMessage: "Purchase order saved" });
   const [h, setH] = useState(() => ({ ...initial }));
   const [items, setItems] = useState<Row[]>(() => (initial.items.length ? initial.items.map((i) => ({ ...i, key: newKey() })) : [blank()]));
   const [supplierList, setSupplierList] = useState(suppliers);
@@ -286,7 +286,7 @@ export function PoEditor({
 
   return (
     <div className="po-editor">
-    <form onSubmit={onSubmit} noValidate>
+    <form ref={formRef} onSubmit={onSubmit} noValidate>
       <FirstErrorFocus watch={state} />
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
       {state.message && (
@@ -297,7 +297,7 @@ export function PoEditor({
       {state.warning && state.warning !== dismissedWarning && (
         <div className="alert warn" role="alert">
           <p>{state.warning}</p>
-          <input ref={confirmDriftRef} type="hidden" name="confirmDriftWarning" defaultValue="" />
+          <input ref={confirmDriftRef} type="hidden" name="confirmDriftWarning" defaultValue="" data-dirty-exempt="true" />
           {/* No form-actions wrapper here: S-71 keeps this editor top-bar only. */}
           <div>
             <button

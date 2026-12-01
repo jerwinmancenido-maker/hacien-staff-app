@@ -31,7 +31,7 @@ export function ReceiveForm({
   cancelHref: string;
   maxMb: number;
 }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, formRef } = useFormAction(action);
   const [qtys, setQtys] = useState<Record<string, string>>({});
   const [warranty, setWarranty] = useState<Record<string, string>>({});
   const [serials, setSerials] = useState<Record<string, string>>({});
@@ -41,7 +41,7 @@ export function ReceiveForm({
   const fillAll = () => setQtys(Object.fromEntries(lines.map((l) => [l.id, qty(l.remainingQty) === "0" ? "" : qty(l.remainingQty)])));
 
   return (
-    <form onSubmit={onSubmit} noValidate encType="multipart/form-data">
+    <form ref={formRef} onSubmit={onSubmit} noValidate encType="multipart/form-data">
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="alert">
