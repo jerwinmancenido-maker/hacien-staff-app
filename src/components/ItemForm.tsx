@@ -35,7 +35,7 @@ export function ItemForm({
       {state.warning && state.warning !== dismissedWarning && (
         <div className="alert warn" role="alert">
           <p>{state.warning}</p>
-          <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" />
+          <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" data-dirty-exempt="true" />
           <div className="form-actions">
             <button
               className="btn"

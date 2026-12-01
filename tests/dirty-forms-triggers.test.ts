@@ -14,6 +14,10 @@ import { describe, expect, it } from "vitest";
 const hook = readFileSync(join(process.cwd(), "src/components/useFormAction.ts"), "utf8");
 const menu = readFileSync(join(process.cwd(), "src/components/AccountMenu.tsx"), "utf8");
 const quoteEditor = readFileSync(join(process.cwd(), "src/components/docs/QuoteEditor.tsx"), "utf8");
+const itemForm = readFileSync(join(process.cwd(), "src/components/ItemForm.tsx"), "utf8");
+const poEditor = readFileSync(join(process.cwd(), "src/components/purchasing/PoEditor.tsx"), "utf8");
+const customerForm = readFileSync(join(process.cwd(), "src/app/(app)/customers/CustomerForm.tsx"), "utf8");
+const supplierForm = readFileSync(join(process.cwd(), "src/app/(app)/suppliers/SupplierForm.tsx"), "utf8");
 
 describe("A-1: click-only edits schedule the dirty compare", () => {
   it("the tracked form listens for click, not only input/change", () => {
@@ -84,5 +88,20 @@ describe("m2: submit-time instruction flags are exempt from tracking", () => {
     expect(quoteEditor).toMatch(/name="alsoMarkSent"[^>]*data-dirty-exempt/);
     expect(quoteEditor).toMatch(/name="alsoMarkSentConfirmed"[^>]*data-dirty-exempt/);
     expect(quoteEditor).toMatch(/name="confirmDuplicateName"[^>]*data-dirty-exempt/);
+  });
+
+  it("the census twins carry it too — every ref-set confirm flag in a tracked form", () => {
+    // Class closure (micro-fix round): a census of all 26 tracked
+    // editors for the QuoteEditor condition — a hidden flag whose
+    // value code sets by ref in the confirm click, just before
+    // requestSubmit, and that React restores after the save — found
+    // the identical pattern in three more forms, plus PoEditor's
+    // drift twin. Unexempted, each strands the same phantom dirty:
+    // the post-save baseline holds the submitted "1" while the live
+    // field reads "" (or is gone with the warning block).
+    expect(itemForm).toMatch(/name="confirmDuplicateName"[^>]*data-dirty-exempt/);
+    expect(customerForm).toMatch(/name="confirmDuplicateName"[^>]*data-dirty-exempt/);
+    expect(supplierForm).toMatch(/name="confirmDuplicateName"[^>]*data-dirty-exempt/);
+    expect(poEditor).toMatch(/name="confirmDriftWarning"[^>]*data-dirty-exempt/);
   });
 });

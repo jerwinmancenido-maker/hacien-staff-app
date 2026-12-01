@@ -297,7 +297,7 @@ export function PoEditor({
       {state.warning && state.warning !== dismissedWarning && (
         <div className="alert warn" role="alert">
           <p>{state.warning}</p>
-          <input ref={confirmDriftRef} type="hidden" name="confirmDriftWarning" defaultValue="" />
+          <input ref={confirmDriftRef} type="hidden" name="confirmDriftWarning" defaultValue="" data-dirty-exempt="true" />
           {/* No form-actions wrapper here: S-71 keeps this editor top-bar only. */}
           <div>
             <button
