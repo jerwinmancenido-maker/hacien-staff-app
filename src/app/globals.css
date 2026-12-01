@@ -754,6 +754,15 @@ a.tracker-card:hover {
   overflow: hidden;
 }
 
+/* Phase 2 P2-I (#54): the drop glow — the accent outline (same blue as
+   :focus-visible) while a file is dragged over the picker. An outline
+   never shifts layout. */
+.file-input-dragging {
+  outline: calc(2px * var(--ui-scale, 1)) solid var(--blue);
+  outline-offset: calc(2px * var(--ui-scale, 1));
+  border-radius: var(--radius);
+}
+
 /* Phase 4 #4: CSV import preview — stacked rows on phone widths (390px),
    a grid on desktop. Never a wide table (master plan H10). */
 .import-rows {
@@ -10508,6 +10517,33 @@ a.home-count {
 }
 .so-picker-controls input {
   border-radius: var(--radius-sm);
+}
+
+/* Phase 2 P2-I (#51): the offline notice — the session banner's fixed
+   idiom, amber while offline (persistent, no timeout) and green for
+   the brief back-online note. */
+.offline-banner {
+  position: fixed;
+  top: calc(10px * var(--ui-scale, 1));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+  max-width: min(92vw, calc(760px * var(--ui-scale, 1)));
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius);
+  padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-scale, 1));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.offline-banner-back {
+  background: var(--green-bg);
+  color: var(--green);
+  border-color: var(--green);
 }
 
 /* Finding 1355: app-level banner for the session-expired save refusal.
