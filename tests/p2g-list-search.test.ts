@@ -114,3 +114,34 @@ describe("P2-G #40 search rows carry amount and date", () => {
     expect(hitRule).not.toContain("nowrap");
   });
 });
+
+describe("P2-G #41 contacts phone format + single-meaning Status", () => {
+  it("formats PH mobiles in the standard display grouping", async () => {
+    const { formatPhMobileDisplay } = await import("@/lib/messaging/phone");
+    expect(formatPhMobileDisplay("09171234567")).toBe("+63 917 123 4567");
+    expect(formatPhMobileDisplay("+639171234567")).toBe("+63 917 123 4567");
+    expect(formatPhMobileDisplay("639171234567")).toBe("+63 917 123 4567");
+    expect(formatPhMobileDisplay("0917 123 4567")).toBe("+63 917 123 4567");
+  });
+
+  it("passes non-mobile values through unchanged (display only, nothing hidden)", async () => {
+    const { formatPhMobileDisplay } = await import("@/lib/messaging/phone");
+    expect(formatPhMobileDisplay("(02) 8555 1234")).toBe("(02) 8555 1234");
+    expect(formatPhMobileDisplay("ext. 123")).toBe("ext. 123");
+    expect(formatPhMobileDisplay("")).toBe("");
+  });
+
+  it("the contacts table formats the phone cell with the shared formatter", () => {
+    const src = read("src/components/ContactsTable.tsx");
+    expect(src).toContain("formatPhMobileDisplay(c.phone)");
+  });
+
+  it("Status means one thing: active or inactive — Main rides the Name cell", () => {
+    const src = read("src/components/ContactsTable.tsx");
+    const statusCell = src.slice(src.indexOf("status:"), src.indexOf("},\n        sort:"));
+    expect(statusCell).toContain('c.active ? <Chip tone="green">Active</Chip> : <Chip>Inactive</Chip>');
+    expect(statusCell).not.toContain("isMain");
+    const nameCell = src.slice(src.indexOf("name: ("), src.indexOf("...(showOwner"));
+    expect(nameCell).toContain("Main");
+  });
+});
