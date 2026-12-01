@@ -10004,6 +10004,33 @@ a.home-count {
   }
 }
 
+/* Phone record slide-in (Phase 3 #55): at phone width a record page
+   enters from the right on the shared base motion token. AppFrame puts
+   .record-enter on <main> while a record route is shown (the route set
+   lives in src/lib/record-routes.ts); this is an entry animation — it
+   runs as the record view arrives, on full document loads and on
+   client-side navigations alike, and it never blocks input: the
+   content is live throughout, only its paint is offset for one beat.
+   Desktop keeps the existing arrival behaviour untouched. Reduced
+   motion makes the entry instant — the OS setting via the
+   no-preference gate below, the in-app B2 switch via its global kill
+   rule. */
+@keyframes record-slide-in {
+  from {
+    transform: translateX(64px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@media screen and (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .content.record-enter {
+    animation: record-slide-in var(--motion-base) var(--motion-ease);
+  }
+}
+
 /* Quotes list at phone width. The shared list table is min-width 640px, so at
    390 the scrollport cuts through the right-aligned TOTAL (e.g. ₱598,000.00).
    Stack each quote instead. Amounts stay nowrap on their own track.
