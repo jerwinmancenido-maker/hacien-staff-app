@@ -1,0 +1,202 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+// P2-E dark mode polish (UI Plan v1 #38 + the two R2 code-census defects).
+// Dark scheme ONLY: the faint token lifts to #8b96b0, the two hard-coded
+// Home greys (#525252 captions, inline #4b5563 due line) take --text-2 in
+// dark, and every status pill (the shared .chip tones used for quote / SO /
+// PO / billing / collection statuses, plus the tab and Home chips) must
+// read at least 4.5:1 in dark. Ratios are COMPUTED from the actual hex
+// pairs parsed out of globals.css — no eyeballing.
+//
+// HARD FENCE: the LIGHT --text-3 (#707070, finding 1358) is Jerwin's
+// pending F-8 eye. This test locks it: light values must not move.
+const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+const incomeTaxCard = readFileSync(
+  join(process.cwd(), "src/components/home/IncomeTaxFilingsCard.tsx"),
+  "utf8",
+);
+
+type TokenMap = Record<string, string>;
+
+function parseTokens(segment: string): TokenMap {
+  const map: TokenMap = {};
+  for (const m of segment.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
+    const [, name, value] = m;
+    if (name && value) map[name] = value.trim();
+  }
+  return map;
+}
+
+// Light :root = the first :root block in the file.
+const lightRootStart = css.indexOf(":root {");
+const lightTokens = parseTokens(css.slice(lightRootStart, css.indexOf("}", lightRootStart)));
+
+// Dark :root = the prefers-color-scheme block that flips --bg to #0b0e14.
+const darkMediaIdx = css
+  .split("@media (prefers-color-scheme: dark)")
+  .findIndex((part, i) => i > 0 && part.slice(0, 1600).includes("--bg: #0b0e14"));
+expect(darkMediaIdx).toBeGreaterThan(0);
+const darkSegmentStart = css.indexOf(":root {", css.indexOf("--bg: #0b0e14") - 2000);
+const darkTokens = parseTokens(css.slice(darkSegmentStart, css.indexOf("}", darkSegmentStart)));
+
+// Dark resolution: light tokens overridden by the dark block, var() chased.
+const merged: TokenMap = { ...lightTokens, ...darkTokens };
+function resolveDark(name: string): string {
+  let value: string | undefined = merged[name];
+  expect(value, `token ${name} exists`).toBeTruthy();
+  while (value !== undefined && value.startsWith("var(")) {
+    value = merged[value.slice(4, -1)];
+    expect(value).toBeTruthy();
+  }
+  return (value ?? "").toLowerCase();
+}
+
+function luminance(hex: string): number {
+  const h = hex.replace("#", "");
+  const chan = (i: number) => parseInt(h.slice(i, i + 2), 16) / 255;
+  const f = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  return 0.2126 * f(chan(0)) + 0.7152 * f(chan(2)) + 0.0722 * f(chan(4));
+}
+
+function contrast(fg: string, bg: string): number {
+  const la = luminance(fg);
+  const lb = luminance(bg);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function ruleBlock(selector: string, from = 0): string {
+  const start = css.indexOf(selector, from);
+  expect(start, `rule ${selector} exists`).toBeGreaterThan(-1);
+  return css.slice(start, css.indexOf("}", start));
+}
+
+const darkBg = resolveDark("--bg"); // #0b0e14
+const darkCard = resolveDark("--card"); // var(--white) -> #12161f
+const darkRaised = resolveDark("--grey-100"); // #1c2331
+
+describe("P2-E #38: dark faint lift", () => {
+  it("sets the DARK --text-3 to #8b96b0", () => {
+    expect(darkTokens["--text-3"]).toBe("#8b96b0");
+  });
+
+  it("clears 4.5:1 on the page, card and raised dark surfaces", () => {
+    const faint = resolveDark("--text-3");
+    expect(contrast(faint, darkBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(faint, darkCard)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(faint, darkRaised)).toBeGreaterThanOrEqual(4.5);
+    // The Review 3 verified figures, recomputed from the hex pair.
+    expect(contrast(faint, darkBg)).toBeCloseTo(6.52, 1);
+    expect(contrast(faint, darkCard)).toBeCloseTo(6.11, 1);
+    expect(contrast(faint, darkRaised)).toBeCloseTo(5.31, 1);
+  });
+
+  it("actually lifts: the old #6b7690 failed on card and raised surfaces", () => {
+    expect(contrast("#6b7690", darkCard)).toBeLessThan(4.5);
+    expect(contrast("#6b7690", darkRaised)).toBeLessThan(4.5);
+  });
+});
+
+describe("P2-E: the F-8 fence — light mode is untouched", () => {
+  it("keeps the LIGHT --text-3 at #707070 exactly", () => {
+    expect(lightTokens["--text-3"]).toBe("#707070");
+  });
+
+  it("keeps the light base colours of the two defect elements", () => {
+    expect(ruleBlock(".home-kl {")).toContain("color: #525252");
+    expect(ruleBlock(".home-pipeline-row-caption {")).toContain("color: #525252");
+    // The due line's light colour is its inline style — unchanged.
+    expect(incomeTaxCard).toContain('color: "#4b5563"');
+  });
+});
+
+describe("P2-E: R2 census defects fixed in dark only", () => {
+  // The P2-E override block sits right after the dark :root block.
+  const overrideAt = css.indexOf("P2-E dark polish (R2 code census defects)");
+
+  it("routes the Home captions and the due line to --text-2 in dark", () => {
+    expect(overrideAt).toBeGreaterThan(-1);
+    const kl = ruleBlock(".home-kl,", overrideAt);
+    expect(kl).toContain(".home-pipeline-row-caption");
+    expect(kl).toContain("color: var(--text-2)");
+    const due = ruleBlock(".income-tax-due {", overrideAt);
+    // Inline style in the component, so the dark override needs !important.
+    expect(due).toContain("color: var(--text-2) !important");
+  });
+
+  it("the fix clears 4.5:1 on the dark card; the old colours did not", () => {
+    const fixed = resolveDark("--text-2"); // #99a3b8 in dark
+    expect(fixed).toBe("#99a3b8");
+    expect(contrast(fixed, darkCard)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#525252", darkCard)).toBeCloseTo(2.32, 1);
+    expect(contrast("#4b5563", darkCard)).toBeCloseTo(2.39, 1);
+  });
+});
+
+describe("P2-E: status pill census in dark (shared .chip tones)", () => {
+  // The pill classes behind every list status: Quote/SO/PO/billing/
+  // collection statuses all render through Chip -> .chip tone classes.
+  const chipPairs: { variant: string; fgToken: string; bgToken: string; rule: string }[] = [
+    { variant: "grey (default)", fgToken: "--grey-700", bgToken: "--grey-100", rule: ".chip {" },
+    { variant: "green", fgToken: "--green", bgToken: "--green-bg", rule: ".chip.green {" },
+    { variant: "amber", fgToken: "--amber", bgToken: "--amber-bg", rule: ".chip.amber {" },
+    { variant: "red", fgToken: "--red", bgToken: "--red-bg", rule: ".chip.red {" },
+    { variant: "blue", fgToken: "--blue-dark", bgToken: "--blue-tint", rule: ".chip.blue {" },
+  ];
+
+  for (const { variant, fgToken, bgToken, rule } of chipPairs) {
+    it(`chip ${variant}: text on pill background >= 4.5:1 in dark`, () => {
+      const block = ruleBlock(rule);
+      expect(block).toContain(`color: var(${fgToken})`);
+      expect(block).toContain(`background: var(${bgToken}`);
+      expect(contrast(resolveDark(fgToken), resolveDark(bgToken))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  it("chip dark: white on #0a0a0a (hard-coded pair, same in both schemes)", () => {
+    const block = ruleBlock(".chip.dark {");
+    expect(block).toContain("background: #0a0a0a");
+    expect(block).toContain("color: #fff");
+    expect(contrast("#ffffff", "#0a0a0a")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("chip faint (delivery 'Not delivered'): rides the lifted --text-3", () => {
+    // <span className="chip faint"> = default chip bg + .faint colour.
+    expect(contrast(resolveDark("--text-3"), resolveDark("--grey-100"))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("pill-tab chips: default + amber/red/green reuse the passing tokens", () => {
+    expect(ruleBlock(".pill-tab-chip {")).toContain("color: var(--text-2)");
+    expect(ruleBlock(".pill-tab-chip {")).toContain("background: var(--fill)");
+    expect(contrast(resolveDark("--text-2"), resolveDark("--fill"))).toBeGreaterThanOrEqual(4.5);
+    for (const [cls, fg, bg] of [
+      [".pill-tab-chip.chip-amber {", "--amber", "--amber-bg"],
+      [".pill-tab-chip.chip-red {", "--red", "--red-bg"],
+      [".pill-tab-chip.chip-green {", "--green", "--green-bg"],
+    ] as const) {
+      const block = ruleBlock(cls);
+      expect(block).toContain(`color: var(${fg})`);
+      expect(block).toContain(`background: var(${bg}`);
+      expect(contrast(resolveDark(fg), resolveDark(bg))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("home chips: hard-coded light pairs keep >= 4.5:1 internal contrast", () => {
+    // By the UNSLOP scope note these badges stay light in both modes;
+    // what matters is text vs their own pill background.
+    const pairs: [string, string, string][] = [
+      [".home-chip {", "#1d4ed8", "#eff6ff"],
+      [".home-chip-down,", "#525252", "#f3f4f6"],
+      [".home-chip-overdue {", "#b91c1c", "#fef2f2"],
+    ];
+    for (const [selector, fg, bg] of pairs) {
+      const block = ruleBlock(selector);
+      expect(block.toLowerCase()).toContain(`color: ${fg}`);
+      expect(block.toLowerCase()).toContain(`background: ${bg}`);
+      expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

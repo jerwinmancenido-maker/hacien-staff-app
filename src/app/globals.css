@@ -10174,9 +10174,14 @@ a.home-count {
     --grey-100: #1c2331;
     --grey-200: #232b3b;
     --grey-400: #6b7690;
-    /* Finding 1358: dark faint keeps the exact value it has always resolved
-       to via --grey-400, so the light-theme fix does not move dark mode. */
-    --text-3: #6b7690;
+    /* Finding 1358 kept dark faint at the old --grey-400 value so the
+       light-theme fix did not move dark mode. P2-E (#38, UI Plan v1 /
+       Review 3 call 6) now lifts dark faint on its own: #8b96b0 reads
+       6.52:1 on the dark page #0b0e14, 6.11:1 on cards #12161f and
+       5.31:1 on raised surfaces #1c2331 — all past the 4.5:1 AA bar.
+       The LIGHT --text-3 (#707070, finding 1358) is untouched: it is
+       Jerwin's pending F-8 eye, not this slice's to move. */
+    --text-3: #8b96b0;
     --grey-600: #99a3b8;
     --grey-700: #c3cbdb;
     --blue-tint: #1d3a7a;
@@ -10190,6 +10195,23 @@ a.home-count {
     --danger-outline: #f08a8a;
     --bg: #0b0e14;
     --focus-ring: 0 0 0 calc(2px * var(--ui-scale, 1)) #0b0e14, 0 0 0 calc(5px * var(--ui-scale, 1)) var(--sky);
+  }
+}
+
+/* P2-E dark polish (R2 code census defects): two Home captions hard-code
+   the light secondary grey #525252 (2.32:1 on the dark card #12161f) and
+   the income-tax due line carries an inline #4b5563 (2.39:1 on the same
+   card). In dark only, all three take --text-2 — the token their light
+   values mirror (#525252 IS light --text-2) — which resolves to #99a3b8
+   in dark = 7.14:1 on #12161f. The due line's colour is an inline style,
+   so its override needs !important; light rendering is untouched. */
+@media (prefers-color-scheme: dark) {
+  .home-kl,
+  .home-pipeline-row-caption {
+    color: var(--text-2);
+  }
+  .income-tax-due {
+    color: var(--text-2) !important;
   }
 }
 
