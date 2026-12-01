@@ -56,6 +56,7 @@ model User {
   resetTokens   PasswordResetToken[]
   auditLogs     AuditLog[]
   settingsSaves SettingsVersion[]
+  notificationReads NotificationRead[]
 
   quotesCreated      Quote[]            @relation("QuoteCreatedBy")
   quotesUpdated      Quote[]            @relation("QuoteUpdatedBy")
@@ -103,6 +104,21 @@ model User {
   apiKeysActing                ApiKey[]                  @relation("ApiKeyActingUser")
   apiKeysCreated               ApiKey[]                  @relation("ApiKeyCreatedBy")
   storeOrdersConverted         StoreOrder[]              @relation("StoreOrderConvertedBy")
+}
+
+// Phase 2 P2-A: per-user read state for the notifications bell. A row
+// means "this user has seen this bell item"; itemKey = section key +
+// item href, so a state change that changes the key re-surfaces the
+// item as unread. Rows are only ever added (mark read / mark all read).
+model NotificationRead {
+  id      String   @id @default(cuid())
+  userId  String
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itemKey String   @db.VarChar(191)
+  readAt  DateTime @default(now())
+
+  @@unique([userId, itemKey])
+  @@index([userId])
 }
 
 model Session {

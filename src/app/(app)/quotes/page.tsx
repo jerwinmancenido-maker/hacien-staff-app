@@ -12,6 +12,7 @@ import { listBusinesses } from "@/lib/services/businesses";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
 import { QUOTE_STATUS_LABELS, QuoteStatusChip, QuoteWorkflowApprovalChip } from "@/components/docs/DocParts";
 import { QUOTE_APPROVAL_LABELS, quoteHeaderShowsStatusChip } from "@/lib/quotes/approval";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 type Search = { q?: string; status?: string; needsApproval?: string; noReply?: string; open?: string; business?: string; page?: string };
 
@@ -56,6 +57,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader
         title="Quotes"
         subtitle="Priced from supplier costs plus markup. A won quote becomes a sales order."

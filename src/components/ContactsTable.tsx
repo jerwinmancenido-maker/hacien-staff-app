@@ -1,6 +1,7 @@
 import type { Contact } from "@prisma/client";
 import { DataTable } from "./DataTable";
 import { Chip, EmptyState, PrimaryCell } from "./ui";
+import { formatPhMobileDisplay } from "@/lib/messaging/phone";
 
 export function ContactsTable({
   contacts,
@@ -27,18 +28,25 @@ export function ContactsTable({
         href: `/contacts/${c.id}`,
         inactive: !c.active,
         cells: {
-          name: <PrimaryCell name={c.name} sub={c.email ?? undefined} />,
+          // P2-G #41: "Main" is a role fact, not a status — it rides the
+          // Name cell. The Status column below means ONE thing: active.
+          name: (
+            <>
+              <PrimaryCell name={c.name} sub={c.email ?? undefined} />
+              {c.isMain ? <Chip tone="dark">Main</Chip> : null}
+            </>
+          ),
           ...(showOwner ? { owner: c.ownerName || <span className="faint">—</span> } : {}),
           role: c.role ?? <span className="faint">—</span>,
-          phone: c.phone ?? <span className="faint">—</span>,
-          status: c.isMain ? <Chip tone="dark">Main</Chip> : c.active ? <Chip tone="green">Active</Chip> : <Chip>Inactive</Chip>,
+          phone: c.phone ? formatPhMobileDisplay(c.phone) : <span className="faint">—</span>,
+          status: c.active ? <Chip tone="green">Active</Chip> : <Chip>Inactive</Chip>,
         },
         sort: {
           name: c.name,
           ...(showOwner ? { owner: c.ownerName ?? "" } : {}),
           role: c.role,
           phone: c.phone,
-          status: c.isMain ? 0 : c.active ? 1 : 2,
+          status: c.active ? 0 : 1,
         },
       }))}
     />

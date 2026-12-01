@@ -14,6 +14,7 @@ import { RecordList, type RecordItem } from "@/components/RecordList";
 import { PillTabs } from "@/components/PillTabs";
 import { PageHeader, type ChipTone } from "@/components/ui";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const TONE: Record<SupplierTaxType, ChipTone> = {
   VAT: "green",
@@ -122,6 +123,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader
         title="Suppliers"
         subtitle="Who we buy from and how we pay them."

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Avatar, Chip, EmptyState, type ChipTone } from "./ui";
 import { CardViewIcon, CompactViewIcon, GridViewIcon } from "./Icons";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
+import { guardedGet, guardedSet, localStorageOrNull } from "@/lib/guarded-storage";
 
 export type ViewMode = "a" | "b" | "c";
 
@@ -108,12 +109,9 @@ export function RecordList({
   const storedView = useSyncExternalStore(
     subscribeStorage,
     () => {
-      try {
-        const v = localStorage.getItem(`hacien_view_${listKey}`);
-        return v === "a" || v === "b" || v === "c" ? v : null;
-      } catch {
-        return null;
-      }
+      // P2-G #46: rides the shared guarded-storage helper.
+      const v = guardedGet(localStorageOrNull(), `hacien_view_${listKey}`);
+      return v === "a" || v === "b" || v === "c" ? v : null;
     },
     () => null
   );
@@ -125,11 +123,7 @@ export function RecordList({
 
   function changeView(mode: ViewMode) {
     setLocalMode(mode);
-    try {
-      localStorage.setItem(`hacien_view_${listKey}`, mode);
-    } catch {
-      // ignore
-    }
+    guardedSet(localStorageOrNull(), `hacien_view_${listKey}`, mode);
     const params = new URLSearchParams(window.location.search);
     params.set("view", mode);
     const newUrl = `${window.location.pathname}?${params.toString()}`;

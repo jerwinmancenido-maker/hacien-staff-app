@@ -621,6 +621,8 @@ export async function arAgingSummary(): Promise<{
   overdue: string;
   /** Count of non-void billings with balance > 0 that are past due (grace applied). */
   overdueCount: number;
+  /** Id of the newest (latest-created) overdue billing, or null when none is overdue. */
+  newestOverdueBillingId: string | null;
   /** Count of non-void billings with balance > 0 (open AR). */
   openCount: number;
   /** Peso sum of PENDING 2307 amounts (kept for billing hub; count is separate). */
@@ -651,6 +653,7 @@ export async function arAgingSummary(): Promise<{
   let totalRecv = 0n;
   let totalOverdue = 0n;
   let overdueCount = 0;
+  let newestOverdue: { id: string; createdAt: Date } | null = null;
   let openCount = 0;
   for (const b of billings) {
     const isGov = b.customer.withholdingType === "GOVERNMENT";
@@ -663,6 +666,16 @@ export async function arAgingSummary(): Promise<{
     if (od) {
       totalOverdue += bal;
       overdueCount += 1;
+      // Newest = latest createdAt; the id breaks ties so the pick is
+      // deterministic. The bell's overdue fingerprint reads this — it
+      // is computed from the rows already loaded here, no extra query.
+      if (
+        !newestOverdue ||
+        b.createdAt.getTime() > newestOverdue.createdAt.getTime() ||
+        (b.createdAt.getTime() === newestOverdue.createdAt.getTime() && b.id > newestOverdue.id)
+      ) {
+        newestOverdue = { id: b.id, createdAt: b.createdAt };
+      }
     }
     const bucket = byCustomer.get(b.customerId) ?? { name: b.customer.name, rows: [], overdue: 0n };
     bucket.rows.push({ dueDate: b.dueDate, balance, isGovernment: isGov });
@@ -709,6 +722,7 @@ export async function arAgingSummary(): Promise<{
     totalReceivable: fromScaled(totalRecv, 2),
     overdue: fromScaled(totalOverdue, 2),
     overdueCount,
+    newestOverdueBillingId: newestOverdue?.id ?? null,
     openCount,
     pending2307: money(pending2307._sum.amount ?? 0),
     pending2307Count,

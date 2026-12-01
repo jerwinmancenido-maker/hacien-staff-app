@@ -10,14 +10,26 @@ import { CashNav } from "@/components/cash/CashNav";
 import { CASH_DISCLAIMER, TransferStatusChip } from "@/components/cash/CashParts";
 import { VoidButton } from "@/components/purchasing/DocButtons";
 import { PageHeader } from "@/components/ui";
+import { PillTabs } from "@/components/PillTabs";
 import { RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { voidCashTransferAction } from "../../actions";
 
 const day = (ymdStr: string | null) => (ymdStr ? formatDate(new Date(`${ymdStr}T00:00:00.000Z`)) : "—");
 
-export default async function TransferDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function TransferDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const user = await requirePagePermission("view");
   const { id } = await params;
+  const { tab: rawTab } = await searchParams;
+  // P2-H #43: the transfer's own figures are the main content
+  // (Overview, the default); the audit-type Activity feed moves
+  // into its own tab instead of the old narrow side column.
+  const tab = rawTab === "activity" ? "activity" : "overview";
   const t = await getCashTransfer(id);
   if (!t) notFound();
   const canManage = can(user, "manage_cash");
@@ -51,7 +63,15 @@ export default async function TransferDetailPage({ params }: { params: Promise<{
           <b>Void.</b> {t.voidReason}
         </div>
       )}
-      <div className="detail-grid">
+      <PillTabs
+        active={tab}
+        ariaLabel="Transfer sections"
+        tabs={[
+          { key: "overview", label: "Overview", href: `/cash/transfers/${id}` },
+          { key: "activity", label: "Activity", href: `/cash/transfers/${id}?tab=activity` },
+        ]}
+      />
+      {tab === "overview" && (
         <div className="card">
           <dl className="kv kv-grid">
             <dt>Date</dt>
@@ -74,8 +94,8 @@ export default async function TransferDetailPage({ params }: { params: Promise<{
             )}
           </dl>
         </div>
-        <Activity targets={[{ entityType: "CashTransfer", ids: [id] }]} viewer={user} />
-      </div>
+      )}
+      {tab === "activity" && <Activity targets={[{ entityType: "CashTransfer", ids: [id] }]} viewer={user} />}
     </>
   );
 }

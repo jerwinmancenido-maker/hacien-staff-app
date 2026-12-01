@@ -4,6 +4,7 @@ import { listAllContacts } from "@/lib/services/contacts";
 import { ContactsTable } from "@/components/ContactsTable";
 import { PageHeader } from "@/components/ui";
 import { SearchIcon } from "@/components/Icons";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 type Search = { q?: string; inactive?: string };
 
@@ -16,27 +17,34 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   const filtered = !!(q || showInactive);
   return (
     <>
+      <ListScrollRestore />
       <PageHeader title="Contacts" subtitle="Everyone you talk to at your customers and suppliers." />
-      <form className="toolbar" method="get" role="search">
-        <label className="sr-only" htmlFor="q">
-          Search contacts
-        </label>
-        <span className="search-box">
+      {/* P2-G #42: the shared list pattern — search-pill first, toggles as
+          filter-chips on the right (same shape as Customers/Suppliers). */}
+      <div className="toolbar">
+        <form className="search-pill" action="/contacts" role="search">
           <SearchIcon />
+          <label className="sr-only" htmlFor="q">
+            Search contacts
+          </label>
           <input id="q" name="q" type="search" defaultValue={q ?? ""} placeholder="Search name, email, phone or company" />
-        </span>
-        <label className="check">
-          <input type="checkbox" name="inactive" value="1" defaultChecked={showInactive} /> Show inactive
-        </label>
-        <button className="btn secondary" type="submit">
-          Search
-        </button>
-        {filtered ? (
-          <Link className="btn secondary" href="/contacts">
-            Clear
+          {showInactive && <input type="hidden" name="inactive" value="1" />}
+        </form>
+        <div className="right">
+          <Link
+            className={`filter-chip${showInactive ? " active" : ""}`}
+            href={showInactive ? (q ? `/contacts?q=${encodeURIComponent(q)}` : "/contacts") : `/contacts?inactive=1${q ? `&q=${encodeURIComponent(q)}` : ""}`}
+            aria-pressed={showInactive}
+          >
+            {showInactive ? "Showing inactive" : "Show inactive"}
           </Link>
-        ) : null}
-      </form>
+          {filtered ? (
+            <Link className="filter-chip" href="/contacts">
+              Clear
+            </Link>
+          ) : null}
+        </div>
+      </div>
       <ContactsTable
         contacts={contacts}
         showOwner

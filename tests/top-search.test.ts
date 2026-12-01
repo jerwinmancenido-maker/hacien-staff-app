@@ -111,7 +111,11 @@ describe("top search wiring", () => {
     expect(src).toContain("See all in Sales orders →");
     expect(src).toContain('title="No matches"');
     expect(src).toContain("Try a number, a name, or a serial.");
-    expect(src).not.toMatch(/formatPeso|contractPrice|subtotal|\.amount|\.balance/);
+    // P2-G #40 supersedes the old no-money-on-search-rows guard: rows now
+    // show the record's own amount (contractPrice / billing amount / the
+    // cost-gated PO subtotal). A billing's BALANCE still never shows —
+    // the row amount is the record amount only.
+    expect(src).not.toMatch(/\.balance/);
   });
 
   it("L25 Fix B: empty /search offers Did-you-mean customer suggestions, fallback only", () => {

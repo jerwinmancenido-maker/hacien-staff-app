@@ -11,6 +11,7 @@ import { CollectionStatusChip, MethodLabel } from "@/components/billing/BillingP
 import { EmptyState, Chip, PageHeader } from "@/components/ui";
 import { PlusIcon } from "@/components/Icons";
 import type { CollectionStatus } from "@prisma/client";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const day = (ymd: string) => formatDate(new Date(`${ymd}T00:00:00.000Z`));
 
@@ -37,6 +38,7 @@ export default async function CollectionsListPage({
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader
         title="Collections"
         subtitle="Payments and advances. Unapplied cash is customer credit."

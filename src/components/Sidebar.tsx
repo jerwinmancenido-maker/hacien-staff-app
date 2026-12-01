@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { BookIcon, BoxIcon, CartIcon, CoinIcon, FileIcon, GearIcon, HomeIcon, ListIcon, TruckIcon, UsersIcon } from "./Icons";
 import { FALLBACK_SHORT_NAME } from "@/lib/settings/identity";
+import { guardedGet, guardedKeysWithPrefix, guardedRemove, guardedSet, sessionStorageOrNull } from "@/lib/guarded-storage";
 
 type Item = {
   href: string;
@@ -102,26 +103,19 @@ export function filterDealsNavItems<
 export const LIST_QUERY_PREFIX = "hsa:list-query:";
 
 export function recordListQuery(path: string, search: string): void {
-  try {
-    if (search) sessionStorage.setItem(LIST_QUERY_PREFIX + path, search);
-    else sessionStorage.removeItem(LIST_QUERY_PREFIX + path);
-  } catch {
-    /* storage unavailable (SSR, privacy mode) — the memory is best-effort */
-  }
+  // P2-G #46: rides the shared guarded-storage helper (the memory is
+  // best-effort — blocked storage simply doesn't persist).
+  const storage = sessionStorageOrNull();
+  if (search) guardedSet(storage, LIST_QUERY_PREFIX + path, search);
+  else guardedRemove(storage, LIST_QUERY_PREFIX + path);
 }
 
 export function readListQueryMemory(): Record<string, string> {
   const memory: Record<string, string> = {};
-  try {
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const key = sessionStorage.key(i);
-      if (key && key.startsWith(LIST_QUERY_PREFIX)) {
-        const value = sessionStorage.getItem(key);
-        if (value) memory[key.slice(LIST_QUERY_PREFIX.length)] = value;
-      }
-    }
-  } catch {
-    /* storage unavailable */
+  const storage = sessionStorageOrNull();
+  for (const key of guardedKeysWithPrefix(storage, LIST_QUERY_PREFIX)) {
+    const value = guardedGet(storage, key);
+    if (value) memory[key.slice(LIST_QUERY_PREFIX.length)] = value;
   }
   return memory;
 }
@@ -212,6 +206,39 @@ export function SidebarNav({
 }) {
   const path = usePathname();
   const memory = useListQueryMemory();
+  // Phase 2 #44: the active item's highlight glides on desktop. The pill
+  // is measured from the active item and moved by transform only; it is
+  // placed unarmed (no transition) on first paint — it starts where it
+  // belongs — and armed on the next frame, so only later navigations
+  // glide. Below the desktop width nothing is measured or rendered and
+  // the item keeps its own background, exactly as before.
+  const navRef = useRef<HTMLElement>(null);
+  const [glide, setGlide] = useState<{ top: number; height: number } | null>(null);
+  const [glideArmed, setGlideArmed] = useState(false);
+  useEffect(() => {
+    const measure = () => {
+      const nav = navRef.current;
+      if (!nav || !window.matchMedia("(min-width: 769px)").matches) {
+        setGlide((prev) => (prev === null ? prev : null));
+        return;
+      }
+      const active = nav.querySelector<HTMLElement>(".nav-item.active");
+      if (!active || active.offsetHeight === 0) {
+        setGlide((prev) => (prev === null ? prev : null));
+        return;
+      }
+      const next = { top: active.offsetTop, height: active.offsetHeight };
+      setGlide((prev) => (prev && prev.top === next.top && prev.height === next.height ? prev : next));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  });
+  useEffect(() => {
+    if (!glide || glideArmed) return;
+    const raf = requestAnimationFrame(() => setGlideArmed(true));
+    return () => cancelAnimationFrame(raf);
+  }, [glide, glideArmed]);
   const isActive = (href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
   const render = (i: Item) => (
     <Link key={i.href} href={listQueryHref(i.href, memory)} className={`nav-item${isActive(i.href) ? " active" : ""}${i.soon ? " soon" : ""}`} aria-current={isActive(i.href) ? "page" : undefined}>
@@ -224,7 +251,10 @@ export function SidebarNav({
     </Link>
   );
   return (
-    <nav aria-label="Main">
+    <nav ref={navRef} aria-label="Main" className={glide ? `nav-gliding${glideArmed ? " nav-glide-armed" : ""}` : undefined}>
+      {glide && (
+        <span className="nav-glide" aria-hidden style={{ height: glide.height, transform: `translateY(${glide.top}px)` }} />
+      )}
       {MAIN.map(render)}
       <div className="nav-label">Deals</div>
       {filterDealsNavItems(LATER, {

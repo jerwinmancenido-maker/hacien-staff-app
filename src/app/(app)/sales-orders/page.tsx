@@ -11,6 +11,7 @@ import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { SearchIcon } from "@/components/Icons";
 import { SO_STATUS_LABELS, SoStageLabel, SoStatusChip } from "@/components/docs/DocParts";
 import { listBusinesses } from "@/lib/services/businesses";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 type Search = { q?: string; status?: string; needsPo?: string; open?: string; toDeliver?: string; business?: string; page?: string };
 
@@ -51,6 +52,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader title="Sales orders" subtitle="Won quotes. Convert a quote to create one." />
       <div className="toolbar">
         <form className="search-pill" action="/sales-orders" role="search">
