@@ -6,6 +6,21 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 14 — Row fade softened (2026-12-01)
+
+Status: in preparation (entry completed at go-live handover).
+PRs: #418 (the change), plus the release PR to main.
+
+### Changed
+- List rows now appear in one quick beat (100ms, all rows together)
+  instead of fading in one after another over up to 270ms. Jerwin
+  called the old fade slow-feeling; the fade itself came from the
+  Release 12 display fix, and Release 13 measured it as the main
+  reason lists felt slow.
+
+### Added / Fixed / Removed
+- Nothing added, fixed or removed.
+
 ## Release 13 — Look & Feel Phase 1b (2026-12-01)
 
 Status: LIVE — deployed 2026-12-01, build completed 13:43 PHT.
