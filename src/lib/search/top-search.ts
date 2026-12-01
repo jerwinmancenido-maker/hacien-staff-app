@@ -28,7 +28,23 @@ export type TopSearchHit = {
   primary: string;
   secondary: string;
   status: string;
+  /**
+   * P2-G #40: the record's amount and date, already formatted the way the
+   * lists format them (formatPeso / formatDate), for record types that
+   * have them. Absent — never a placeholder — for types without one, and
+   * for PO amounts when the viewer cannot see costs (the list view hands
+   * back a null subtotal there).
+   */
+  amount?: string;
+  date?: string;
 };
+
+/** The one-line search result: present segments only, in list order. */
+export function topSearchHitLine(hit: TopSearchHit): string {
+  return [hit.primary, hit.secondary, hit.status, hit.amount, hit.date]
+    .filter((s): s is string => typeof s === "string" && s.length > 0)
+    .join(" · ");
+}
 
 export function takeTopSearchHits<T>(
   rows: T[],

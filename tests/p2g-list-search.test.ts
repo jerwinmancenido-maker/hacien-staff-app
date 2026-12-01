@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { topSearchHitLine, type TopSearchHit } from "@/lib/search/top-search";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
@@ -68,5 +69,48 @@ describe("P2-G #42 filter-bar census lock", () => {
     for (const name of ["Customers", "Suppliers", "Quotes", "Sales orders", "Purchase orders", "Receiving", "Store orders", "Billings", "Collections", "Contacts", "Items"]) {
       expect(census, name).toContain(name);
     }
+  });
+});
+
+describe("P2-G #40 search rows carry amount and date", () => {
+  const base: TopSearchHit = { id: "1", href: "/x/1", primary: "QT-2026-0001", secondary: "Acme Corp", status: "Sent" };
+
+  it("joins amount and date after status, in list order", () => {
+    expect(topSearchHitLine({ ...base, amount: "₱12,500.00", date: "Nov 3, 2026" })).toBe(
+      "QT-2026-0001 · Acme Corp · Sent · ₱12,500.00 · Nov 3, 2026",
+    );
+  });
+
+  it("shows neither when the record type has none — no placeholders", () => {
+    expect(topSearchHitLine(base)).toBe("QT-2026-0001 · Acme Corp · Sent");
+    expect(topSearchHitLine({ ...base, amount: "", date: "" })).toBe("QT-2026-0001 · Acme Corp · Sent");
+  });
+
+  it("the search page maps amount/date for the types that have them", () => {
+    const src = read("src/app/(app)/search/page.tsx");
+    expect(src).toContain("amount: formatPeso(r.contractPrice)"); // quotes + sales orders
+    expect(src).toContain("amount: formatPeso(r.amount)"); // billings
+    expect(src).toContain("date: day(r.invoiceDate)"); // billings use the invoice date
+    expect(src).toContain("date: day(r.date)"); // quotes, SOs, POs, receiving
+  });
+
+  it("the PO amount stays behind the cost gate (null subtotal -> no amount)", () => {
+    const src = read("src/app/(app)/search/page.tsx");
+    expect(src).toContain("amount: r.subtotal ? formatPeso(r.subtotal) : undefined");
+  });
+
+  it("receiving hits carry a date and no amount (receiving rows have no prices)", () => {
+    const src = read("src/app/(app)/search/page.tsx");
+    const receivingBlock = src.slice(src.indexOf("receivingHits = takeTopSearchHits"), src.indexOf("const groups"));
+    expect(receivingBlock).toContain("date: day(r.date)");
+    expect(receivingBlock).not.toContain("amount:");
+  });
+
+  it("result rows wrap — the hit style has no truncation", () => {
+    const css = read("src/app/globals.css");
+    const hitRule = css.slice(css.indexOf(".top-search-hit {"), css.indexOf(".top-search-hit:hover"));
+    expect(hitRule).toContain("display: block");
+    expect(hitRule).not.toContain("text-overflow");
+    expect(hitRule).not.toContain("nowrap");
   });
 });

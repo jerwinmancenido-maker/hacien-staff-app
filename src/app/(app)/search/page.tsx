@@ -16,9 +16,14 @@ import {
   normalizeTopSearchQuery,
   receivingSeeAllHref,
   takeTopSearchHits,
+  topSearchHitLine,
   topSearchListHref,
   type TopSearchHit,
 } from "@/lib/search/top-search";
+import { formatDate, formatPeso } from "@/lib/format";
+
+/** YMD string -> settled date style, the lists' day() wrapper pattern. */
+const day = (ymdStr: string) => formatDate(new Date(`${ymdStr}T00:00:00.000Z`));
 
 type SearchParams = { q?: string | string[] };
 
@@ -31,7 +36,7 @@ type SearchGroup = {
 };
 
 function rowLine(hit: TopSearchHit) {
-  return `${hit.primary} · ${hit.secondary} · ${hit.status}`;
+  return topSearchHitLine(hit);
 }
 
 export default async function TopSearchPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -72,6 +77,8 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
     primary: r.number,
     secondary: r.supplier.name,
     status: PO_STATUS_LABELS[r.status] ?? r.status,
+    // P2-G #40: receiving rows carry no prices by design — date only.
+    date: day(r.date),
   }));
 
   const groups: SearchGroup[] = [
@@ -86,6 +93,8 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
         primary: r.number,
         secondary: r.customerName,
         status: QUOTE_STATUS_LABELS[r.status] ?? r.status,
+        amount: formatPeso(r.contractPrice),
+        date: day(r.date),
       })),
     },
     {
@@ -99,6 +108,8 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
         primary: r.number,
         secondary: r.customerName,
         status: SO_STATUS_LABELS[r.status] ?? r.status,
+        amount: formatPeso(r.contractPrice),
+        date: day(r.date),
       })),
     },
     {
@@ -166,6 +177,10 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
         primary: r.number,
         secondary: r.supplierName,
         status: PO_STATUS_LABELS[r.status] ?? r.status,
+        // Cost fence: the PO list view nulls the subtotal for viewers who
+        // cannot see costs — the amount appears only when it is present.
+        amount: r.subtotal ? formatPeso(r.subtotal) : undefined,
+        date: day(r.date),
       })),
     },
     {
@@ -190,6 +205,8 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
         primary: formatBookletNumber(r.invoiceNo),
         secondary: r.customer.name,
         status: BILLING_STATUS_LABELS[r.status] ?? r.status,
+        amount: formatPeso(r.amount),
+        date: day(r.invoiceDate),
       })),
     },
   ].filter((g) => g.hits.length > 0);
