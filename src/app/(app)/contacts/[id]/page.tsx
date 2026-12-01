@@ -10,6 +10,7 @@ import { Activity } from "@/components/Activity";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { Chip, PageHeader } from "@/components/ui";
+import { PillTabs } from "@/components/PillTabs";
 import { ContactForm } from "../ContactForm";
 import {
   clearEmailSuppressionAction,
@@ -20,9 +21,21 @@ import {
   updateContactAction,
 } from "../actions";
 
-export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ContactPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const user = await requirePagePermission("view");
   const { id } = await params;
+  const { tab: rawTab } = await searchParams;
+  // P2-H #43: secondary sections live in tabs — the edit form and the
+  // marketing-consent card are the record's main content (Details,
+  // the default); the audit-type Activity feed gets its own tab
+  // instead of the old narrow side column.
+  const tab = rawTab === "activity" ? "activity" : "details";
   const contact = await db.contact.findUnique({
     where: { id },
     include: { customer: { select: { id: true, name: true } }, supplier: { select: { id: true, name: true } } },
@@ -86,13 +99,21 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
       />
       {contact.isMain && contact.active && canEdit && <div className="alert warn">{CANT_DEACTIVATE_MAIN}</div>}
       {!contact.active && <div className="alert warn">This contact is inactive. Mark it active to edit it.</div>}
-      <div className="detail-grid">
-        <div className="card">
-          <ContactForm contact={record} roles={settings.lists.contactRoles} action={updateContactAction.bind(null, id)} canEdit={canEdit} />
-        </div>
-        <Activity targets={[{ entityType: "Contact", ids: [id] }]} />
-      </div>
-      <div className="card" style={{ marginTop: 20 }}>
+      <PillTabs
+        active={tab}
+        ariaLabel="Contact sections"
+        tabs={[
+          { key: "details", label: "Details", href: `/contacts/${id}` },
+          { key: "activity", label: "Activity", href: `/contacts/${id}?tab=activity` },
+        ]}
+      />
+      {tab === "activity" && <Activity targets={[{ entityType: "Contact", ids: [id] }]} />}
+      {tab === "details" && (
+        <>
+          <div className="card">
+            <ContactForm contact={record} roles={settings.lists.contactRoles} action={updateContactAction.bind(null, id)} canEdit={canEdit} />
+          </div>
+          <div className="card" style={{ marginTop: 20 }}>
         <div className="card-head">
           <h2>Marketing consent</h2>
         </div>
@@ -142,7 +163,9 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
             )}
           </div>
         )}
-      </div>
+          </div>
+        </>
+      )}
     </>
   );
 }

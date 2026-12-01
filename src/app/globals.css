@@ -324,6 +324,43 @@ textarea {
 .nav-item.active svg {
   color: var(--ink);
 }
+/* Phase 2 #44: gliding sidebar highlight — desktop only. The pill is an
+   absolutely positioned layer inside the nav, moved by transform (never
+   layout), timed on the shared motion tokens. Below the desktop width
+   the pill is never shown and .nav-item.active keeps its own background,
+   so the phone drawer behaves exactly as before. Reduced motion: the
+   pill still lands on the active item, just without the glide. */
+.sidebar nav {
+  position: relative;
+}
+.nav-glide {
+  display: none;
+}
+@media (min-width: 769px) {
+  .nav-glide {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    background: var(--blue-tint);
+    border-radius: var(--radius);
+    pointer-events: none;
+  }
+  .nav-gliding.nav-glide-armed .nav-glide {
+    transition:
+      transform var(--motion-base) var(--motion-ease),
+      height var(--motion-base) var(--motion-ease);
+  }
+  .nav-gliding .nav-item.active {
+    background: transparent;
+  }
+}
+@media (min-width: 769px) and (prefers-reduced-motion: reduce) {
+  .nav-gliding.nav-glide-armed .nav-glide {
+    transition: none;
+  }
+}
 .nav-item.soon {
   color: var(--text-3);
 }
