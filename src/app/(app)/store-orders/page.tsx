@@ -10,6 +10,7 @@ import {
 } from "@/lib/store-orders/views";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { ListPager } from "@/components/ListPager";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,7 @@ export default async function StoreOrdersPage({
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader title="Store Orders" subtitle="Paid web orders, waiting for conversion into sales orders." />
       <div className="toolbar" role="group" aria-label="Filter by status">
         <Link className={`filter-chip${!status ? " active" : ""}`} href={chipHref(null)}>

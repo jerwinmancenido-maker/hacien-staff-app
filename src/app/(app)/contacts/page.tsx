@@ -4,6 +4,7 @@ import { listAllContacts } from "@/lib/services/contacts";
 import { ContactsTable } from "@/components/ContactsTable";
 import { PageHeader } from "@/components/ui";
 import { SearchIcon } from "@/components/Icons";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 type Search = { q?: string; inactive?: string };
 
@@ -16,6 +17,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
   const filtered = !!(q || showInactive);
   return (
     <>
+      <ListScrollRestore />
       <PageHeader title="Contacts" subtitle="Everyone you talk to at your customers and suppliers." />
       {/* P2-G #42: the shared list pattern — search-pill first, toggles as
           filter-chips on the right (same shape as Customers/Suppliers). */}

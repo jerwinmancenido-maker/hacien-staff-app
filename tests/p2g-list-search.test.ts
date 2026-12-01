@@ -146,3 +146,104 @@ describe("P2-G #41 contacts phone format + single-meaning Status", () => {
     expect(nameCell).toContain("Main");
   });
 });
+
+describe("P2-G #46 filters, tabs and scroll remembered", () => {
+  it("guarded storage never throws on blocked storage", async () => {
+    const { guardedGet, guardedSet, guardedRemove, guardedKeysWithPrefix } = await import("@/lib/guarded-storage");
+    const blocked = {
+      getItem: () => { throw new Error("blocked"); },
+      setItem: () => { throw new Error("blocked"); },
+      removeItem: () => { throw new Error("blocked"); },
+      length: 0,
+      key: () => null,
+    } as unknown as Storage;
+    expect(guardedGet(blocked, "k")).toBeNull();
+    expect(() => guardedSet(blocked, "k", "v")).not.toThrow();
+    expect(() => guardedRemove(blocked, "k")).not.toThrow();
+    expect(guardedKeysWithPrefix(blocked, "hsa:")).toEqual([]);
+    expect(guardedGet(null, "k")).toBeNull();
+  });
+
+  it("guarded storage round-trips on working storage", async () => {
+    const { guardedGet, guardedSet, guardedRemove, guardedKeysWithPrefix } = await import("@/lib/guarded-storage");
+    const map = new Map<string, string>();
+    const fake = {
+      getItem: (k: string) => (map.has(k) ? (map.get(k) as string) : null),
+      setItem: (k: string, v: string) => { map.set(k, v); },
+      removeItem: (k: string) => { map.delete(k); },
+      get length() { return map.size; },
+      key: (i: number) => [...map.keys()][i] ?? null,
+    } as Storage;
+    guardedSet(fake, "hsa:list-query:/quotes", "q=acme");
+    expect(guardedGet(fake, "hsa:list-query:/quotes")).toBe("q=acme");
+    expect(guardedKeysWithPrefix(fake, "hsa:list-query:")).toEqual(["hsa:list-query:/quotes"]);
+    guardedRemove(fake, "hsa:list-query:/quotes");
+    expect(guardedGet(fake, "hsa:list-query:/quotes")).toBeNull();
+  });
+
+  it("Sidebar and RecordList ride the shared helper — no raw storage calls left", () => {
+    for (const file of ["src/components/Sidebar.tsx", "src/components/RecordList.tsx"]) {
+      const src = read(file);
+      expect(src, file).toContain("guarded-storage");
+      expect(src, file).not.toMatch(/sessionStorage\.(setItem|getItem|removeItem)/);
+      expect(src, file).not.toMatch(/localStorage\.(setItem|getItem|removeItem)/);
+    }
+  });
+
+  it("scroll memory keys on the exact path + query, and parses only valid offsets", async () => {
+    const { scrollStorageKey, parseScrollY } = await import("@/lib/scroll-memory");
+    expect(scrollStorageKey("/quotes", "q=acme")).toBe("hsa:scroll:/quotes?q=acme");
+    expect(scrollStorageKey("/quotes", "")).toBe("hsa:scroll:/quotes");
+    expect(parseScrollY("420")).toBe(420);
+    expect(parseScrollY("0")).toBe(0);
+    expect(parseScrollY("-5")).toBeNull();
+    expect(parseScrollY("abc")).toBeNull();
+    expect(parseScrollY(null)).toBeNull();
+  });
+
+  it("scroll restore is mounted on the main list pages only", () => {
+    for (const file of [
+      "src/app/(app)/customers/page.tsx",
+      "src/app/(app)/suppliers/page.tsx",
+      "src/app/(app)/quotes/page.tsx",
+      "src/app/(app)/sales-orders/page.tsx",
+      "src/app/(app)/purchase-orders/page.tsx",
+      "src/app/(app)/receiving/page.tsx",
+      "src/app/(app)/items/page.tsx",
+      "src/app/(app)/contacts/page.tsx",
+      "src/app/(app)/billing/billings/page.tsx",
+      "src/app/(app)/billing/collections/page.tsx",
+      "src/app/(app)/store-orders/page.tsx",
+    ]) {
+      expect(read(file), file).toContain("<ListScrollRestore />");
+    }
+    const restore = read("src/components/ListScrollRestore.tsx");
+    expect(restore).toContain("sessionStorageOrNull");
+    expect(restore).toContain("guardedSet");
+  });
+
+  it("filters and tabs were already remembered via the list-query memory", () => {
+    const layout = read("src/app/(app)/layout.tsx");
+    expect(layout).toContain("<ListQueryRecorder />");
+    const sidebar = read("src/components/Sidebar.tsx");
+    expect(sidebar).toContain("recordListQuery");
+    expect(sidebar).toContain("listQueryHref");
+  });
+});
+
+describe("P2-G #45 instant second visit — named exception, fences locked", () => {
+  it("the app layout stays force-dynamic and no list data cache exists in the master lists", () => {
+    expect(read("src/app/(app)/layout.tsx")).toContain('dynamic = "force-dynamic"');
+    for (const file of ["src/app/(app)/customers/page.tsx", "src/app/(app)/items/page.tsx", "src/app/(app)/suppliers/page.tsx"]) {
+      const src = read(file);
+      expect(src, file).not.toContain("sessionStorage");
+      expect(src, file).not.toContain("localStorage");
+    }
+  });
+
+  it("the census doc records the #45 exception with its evidence", () => {
+    const census = read("docs/p2g-list-search-census.md");
+    expect(census).toContain("force-dynamic");
+    expect(census).toContain("Named exception");
+  });
+});

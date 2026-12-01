@@ -10,6 +10,7 @@ import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { DataTable } from "@/components/DataTable";
 import { PillTabs } from "@/components/PillTabs";
 import { SearchIcon } from "@/components/Icons";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 /** YMD string -> settled date style, via the shared formatDate() (the local day() wrapper pattern). */
 const day = (ymdStr: string | null) => (ymdStr ? formatDate(new Date(`${ymdStr}T00:00:00.000Z`)) : "");
@@ -41,6 +42,7 @@ export default async function ItemsPage({
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader
         title="Items"
         subtitle={

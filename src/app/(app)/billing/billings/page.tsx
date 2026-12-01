@@ -13,6 +13,7 @@ import { billingListHref, type BillingListSearch } from "@/lib/billing/list-href
 import { BillingStatusChip, OverdueBadge } from "@/components/billing/BillingParts";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { PlusIcon } from "@/components/Icons";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const day = (ymd: string) => formatDate(new Date(`${ymd}T00:00:00.000Z`));
 
@@ -74,6 +75,7 @@ export default async function BillingsListPage({
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader
         title="Billings"
         subtitle="Records of hand-written booklet invoices (not official invoices)."

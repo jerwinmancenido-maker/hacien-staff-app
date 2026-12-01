@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { BookIcon, BoxIcon, CartIcon, CoinIcon, FileIcon, GearIcon, HomeIcon, ListIcon, TruckIcon, UsersIcon } from "./Icons";
 import { FALLBACK_SHORT_NAME } from "@/lib/settings/identity";
+import { guardedGet, guardedKeysWithPrefix, guardedRemove, guardedSet, sessionStorageOrNull } from "@/lib/guarded-storage";
 
 type Item = {
   href: string;
@@ -102,26 +103,19 @@ export function filterDealsNavItems<
 export const LIST_QUERY_PREFIX = "hsa:list-query:";
 
 export function recordListQuery(path: string, search: string): void {
-  try {
-    if (search) sessionStorage.setItem(LIST_QUERY_PREFIX + path, search);
-    else sessionStorage.removeItem(LIST_QUERY_PREFIX + path);
-  } catch {
-    /* storage unavailable (SSR, privacy mode) — the memory is best-effort */
-  }
+  // P2-G #46: rides the shared guarded-storage helper (the memory is
+  // best-effort — blocked storage simply doesn't persist).
+  const storage = sessionStorageOrNull();
+  if (search) guardedSet(storage, LIST_QUERY_PREFIX + path, search);
+  else guardedRemove(storage, LIST_QUERY_PREFIX + path);
 }
 
 export function readListQueryMemory(): Record<string, string> {
   const memory: Record<string, string> = {};
-  try {
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const key = sessionStorage.key(i);
-      if (key && key.startsWith(LIST_QUERY_PREFIX)) {
-        const value = sessionStorage.getItem(key);
-        if (value) memory[key.slice(LIST_QUERY_PREFIX.length)] = value;
-      }
-    }
-  } catch {
-    /* storage unavailable */
+  const storage = sessionStorageOrNull();
+  for (const key of guardedKeysWithPrefix(storage, LIST_QUERY_PREFIX)) {
+    const value = guardedGet(storage, key);
+    if (value) memory[key.slice(LIST_QUERY_PREFIX.length)] = value;
   }
   return memory;
 }
