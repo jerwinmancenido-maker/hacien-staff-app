@@ -141,7 +141,8 @@ describe("P2-G #41 contacts phone format + single-meaning Status", () => {
     const statusCell = src.slice(src.indexOf("status:"), src.indexOf("},\n        sort:"));
     expect(statusCell).toContain('c.active ? <Chip tone="green">Active</Chip> : <Chip>Inactive</Chip>');
     expect(statusCell).not.toContain("isMain");
-    const nameCell = src.slice(src.indexOf("name: ("), src.indexOf("...(showOwner"));
+    const nameStart = src.indexOf("name: (");
+    const nameCell = src.slice(nameStart, src.indexOf("...(showOwner", nameStart));
     expect(nameCell).toContain("Main");
   });
 });
