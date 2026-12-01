@@ -10204,10 +10204,16 @@ a.home-count {
    card). In dark only, all three take --text-2 — the token their light
    values mirror (#525252 IS light --text-2) — which resolves to #99a3b8
    in dark = 7.14:1 on #12161f. The due line's colour is an inline style,
-   so its override needs !important; light rendering is untouched. */
+   so its override needs !important; light rendering is untouched.
+   Class-first completion of the same census: the KPI sub-line and the
+   KPI status line hard-code #737373 (3.82:1 on the same dark card), so
+   they take --text-2 in dark in the same rule; their light #737373 --
+   like every light value above -- is untouched. */
 @media (prefers-color-scheme: dark) {
   .home-kl,
-  .home-pipeline-row-caption {
+  .home-pipeline-row-caption,
+  .home-kpi-sub,
+  .home-ks {
     color: var(--text-2);
   }
   .income-tax-due {

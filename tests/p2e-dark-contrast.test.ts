@@ -200,3 +200,31 @@ describe("P2-E: status pill census in dark (shared .chip tones)", () => {
     }
   });
 });
+
+describe("P2-E class-first completion: the #737373 KPI sub-lines", () => {
+  // Same defect class as the R2 pair, found by the P2-E census outside its
+  // brief: .home-kpi-sub and .home-ks hard-code #737373, which computes to
+  // 3.82:1 on the dark card #12161f -- under the 4.5:1 AA floor.
+  const overrideAt = css.indexOf("P2-E dark polish (R2 code census defects)");
+
+  it("routes both selectors to --text-2 in the dark override block", () => {
+    expect(overrideAt).toBeGreaterThan(-1);
+    const rule = ruleBlock(".home-kl,", overrideAt);
+    expect(rule).toContain(".home-kpi-sub");
+    expect(rule).toContain(".home-ks");
+    expect(rule).toContain("color: var(--text-2)");
+  });
+
+  it("the old #737373 failed on the dark card; --text-2 clears 4.5:1", () => {
+    expect(contrast("#737373", darkCard)).toBeCloseTo(3.82, 1);
+    expect(contrast("#737373", darkCard)).toBeLessThan(4.5);
+    const fixed = resolveDark("--text-2"); // #99a3b8 in dark
+    expect(contrast(fixed, darkCard)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(fixed, darkCard)).toBeCloseTo(7.14, 1);
+  });
+
+  it("keeps the light base colours at #737373 (F-8 fence)", () => {
+    expect(ruleBlock(".home-kpi-sub {")).toContain("color: #737373");
+    expect(ruleBlock(".home-ks {")).toContain("color: #737373");
+  });
+});
