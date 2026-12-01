@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BellIcon } from "./Icons";
+import { showToast } from "@/lib/toast";
 import {
   notificationItemKey,
   notificationUnreadTotal,
+  sectionsWithAllItemsRead,
   shouldPopUnreadBadge,
+  shouldRollbackMarkAll,
   type NotificationItem,
   type NotificationSection,
 } from "@/lib/notification-types";
@@ -27,6 +30,10 @@ const IDLE_POLL_MS = 5 * 60_000;
  * (the number bump of #50 is the same beat). Decreases, first paint,
  * panel open/close and this tab's own mark-read actions stay silent,
  * and reduced motion suppresses the beat. See shouldPopUnreadBadge.
+ * Phase 2 P2-D (#33): "Mark all read" is instant-show — the panel flips
+ * to all-read first and the save runs behind it; on failure the
+ * pre-click state returns with an error toast, unless a newer state
+ * has already replaced the flipped one (the last user action wins).
  */
 export function NotificationsBell({ sections: initialSections }: { sections: NotificationSection[] }) {
   const [sections, setSections] = useState(initialSections);
@@ -40,6 +47,13 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
   // (poll, feed refresh, this tab's mark-read actions) moves the baseline,
   // so only a genuine poll-driven rise above what was last shown can pop.
   const baselineRef = useRef(notificationUnreadTotal(initialSections));
+  // P2-D: mirror of the sections on screen, so a failed mark-all save
+  // can tell at failure time whether its own flipped state is still
+  // the current one (see shouldRollbackMarkAll).
+  const sectionsRef = useRef(initialSections);
+  useEffect(() => {
+    sectionsRef.current = sections;
+  }, [sections]);
 
   function applyPolledUnread(next: number) {
     const reduced =
@@ -144,20 +158,36 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
   }
 
   async function markAllRead() {
-    const itemKeys = sections.flatMap((s) => s.items.map((i) => notificationItemKey(s.key, i.href)));
+    const previous = sections;
+    const itemKeys = previous.flatMap((s) => s.items.map((i) => notificationItemKey(s.key, i.href)));
+    if (itemKeys.length === 0) return;
+    // P2-D #33 instant-show: flip first, save behind it.
+    const flipped = sectionsWithAllItemsRead(previous);
+    setSections(flipped);
+    applyLocalUnread(0);
+    let saved = false;
     try {
       const res = await fetch("/api/notifications/mark-all-read", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ itemKeys }),
       });
-      if (!res.ok) return;
+      saved = res.ok;
     } catch {
-      return;
+      saved = false;
     }
-    const next = sections.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, read: true })) }));
-    setSections(next);
-    applyLocalUnread(0);
+    if (saved) return;
+    // Failure: restore the pre-click state — unless a newer state has
+    // already replaced the flipped one — and say so with an error toast
+    // (which also plays the soft alert, per P2-C #37).
+    if (shouldRollbackMarkAll(sectionsRef.current, flipped)) {
+      setSections(previous);
+      applyLocalUnread(notificationUnreadTotal(previous));
+    }
+    showToast({
+      message: "Could not mark all read. Your unread items are unchanged — try again.",
+      kind: "error",
+    });
   }
 
   function onItemClick(section: NotificationSection, item: NotificationItem) {

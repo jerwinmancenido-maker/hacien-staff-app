@@ -50,3 +50,28 @@ export function shouldPopUnreadBadge(
   if (previous === null) return false;
   return next > previous;
 }
+
+/**
+ * Phase 2 P2-D (#33): the instant-show flip for "Mark all read" — every
+ * listed item read, as a NEW sections array. Inputs are never mutated,
+ * so the pre-click array stays intact as the rollback target.
+ */
+export function sectionsWithAllItemsRead(
+  sections: readonly NotificationSection[],
+): NotificationSection[] {
+  return sections.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, read: true })) }));
+}
+
+/**
+ * Phase 2 P2-D (#33): may a failed mark-all save roll the bell back?
+ * Only while the sections on screen are still the exact flipped array
+ * that save produced (identity). If anything newer has landed since —
+ * a feed refresh, an item click — the failure must NOT roll back over
+ * it: the last user action wins.
+ */
+export function shouldRollbackMarkAll(
+  current: readonly NotificationSection[],
+  flipped: readonly NotificationSection[],
+): boolean {
+  return current === flipped;
+}
