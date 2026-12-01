@@ -8,8 +8,15 @@ code head.
 
 ## Release 14 — Row fade softened (2026-12-01)
 
-Status: in preparation (entry completed at go-live handover).
-PRs: #418 (the change), plus the release PR to main.
+Status: LIVE — deployed 2026-12-01, build completed ~17:09 PHT.
+Deployed head: main 1be867e8aa5c69b3c910eb077e20f302c049e158.
+Hostinger build: 01a230da-dcec-7389-a966-7b0d3d1c545c (completed).
+Archive: hsa-1be867e-20261201.zip (44,873,983 bytes, sha256 83ca13a87fb94e63b6a4f2bbf6ae529ffaf9b6188c78a11ad05341d726dfffe4).
+Live smoke: GET https://app.haciensolutions.com/login returned 200 on the new build.
+Backup: live-backup-pre-release13-20261201.sql.gz (proven for Release 13; this release changes no data and has no migration).
+Rollback: redeploy archive hsa-6ab3598-r13.zip (Release 13).
+Measured proof (local instances, medians of 3 runs): before, row 4 settled 346ms after rows appeared with an 83ms stagger gap behind row 1; after, rows 1 and 4 settle together (gap 0ms) at 210ms.
+PRs: #418 (the change), #419 (release to main).
 
 ### Changed
 - List rows now appear in one quick beat (100ms, all rows together)
