@@ -86,11 +86,16 @@ describe("fix round F1/F2 — the feed carries full lists with per-item identiti
     expect(lib).toContain("key: `${aging.overdueCount}:${aging.newestOverdueBillingId ?? \"\"}`"); // overdue aggregate
   });
 
-  it("the panel renders the display slice under per-item keys, with an items-based +N more", () => {
+  it("the panel renders the display slice under per-item keys, with a count-based +N more", () => {
     const bell = src("src/components/NotificationsBell.tsx");
     expect(bell).toContain("notificationDisplayedItems(section).map");
     expect(bell).toContain("key={notificationItemKey(section.key, item)}");
-    expect(bell).toContain("section.items.length - NOTIFICATION_DISPLAY_LIMIT");
+    // The "+N more" figure was items-based when F1 landed (the
+    // carried list equalled the true total then); the micro-round's
+    // 500-item cap broke that equality, so the line now derives from
+    // the section's true count via notificationMoreCount (the
+    // computation itself is pinned in p2-microround).
+    expect(bell).toContain("notificationMoreCount(section)");
     // Item clicks match by read-state key, never by href alone.
     expect(bell).toContain("notificationItemKey(s.key, i) === clickedKey");
   });

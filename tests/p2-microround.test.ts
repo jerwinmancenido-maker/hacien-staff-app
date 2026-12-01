@@ -5,7 +5,9 @@ import {
   NOTIFICATION_ITEM_LIMIT,
   capNotificationSectionItems,
   markAllKeyIntersection,
+  notificationDisplayedItems,
   notificationItemKey,
+  notificationMoreCount,
   type NotificationSection,
 } from "@/lib/notification-types";
 
@@ -105,5 +107,40 @@ describe("micro-round — feed sections bounded at the shared item limit", () =>
     const storeOrders = src("src/lib/store-orders/views.ts");
     const bellData = storeOrders.slice(storeOrders.indexOf("storeOrderBellData"));
     expect(bellData).toContain("take: NOTIFICATION_ITEM_LIMIT");
+  });
+});
+
+describe("micro-round — '+N more' counts from the section's true total", () => {
+  function cappedSection(count: number, carried: number): NotificationSection {
+    return {
+      key: "approvals",
+      label: "approvals",
+      count,
+      href: "/approvals",
+      items: Array.from({ length: carried }, (_, i) => ({
+        label: `approvals ${i + 1}`,
+        href: `/approvals/${i + 1}`,
+      })),
+    };
+  }
+
+  it("a capped section shows count − displayed, reconciling with the '· count' header", () => {
+    // 1,200 true total, 500 carried (the item limit), 5 rendered:
+    // displayed (5) + more (1,195) = the header's 1,200.
+    const s = cappedSection(1200, NOTIFICATION_ITEM_LIMIT);
+    expect(notificationDisplayedItems(s)).toHaveLength(5);
+    expect(notificationMoreCount(s)).toBe(1200 - 5);
+  });
+
+  it("uncapped sections behave exactly as before (count == carried items)", () => {
+    expect(notificationMoreCount(section("approvals", 8))).toBe(3);
+    expect(notificationMoreCount(section("approvals", 5))).toBe(0);
+    expect(notificationMoreCount(section("approvals", 3))).toBe(0);
+  });
+
+  it("the bell renders the count-based figure, not the carried-items figure", () => {
+    const bell = src("src/components/NotificationsBell.tsx");
+    expect(bell).toContain("notificationMoreCount(section)");
+    expect(bell).not.toContain("section.items.length - NOTIFICATION_DISPLAY_LIMIT");
   });
 });

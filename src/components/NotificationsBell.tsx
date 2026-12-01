@@ -5,9 +5,9 @@ import Link from "next/link";
 import { BellIcon } from "./Icons";
 import { showToast } from "@/lib/toast";
 import {
-  NOTIFICATION_DISPLAY_LIMIT,
   notificationDisplayedItems,
   notificationItemKey,
+  notificationMoreCount,
   notificationUnreadTotal,
   responseIsCurrent,
   sectionsWithAllItemsRead,
@@ -342,9 +342,9 @@ export function NotificationsBell({ sections: serverSections }: { sections: Noti
                     {item.label}
                   </Link>
                 ))}
-                {section.items.length > NOTIFICATION_DISPLAY_LIMIT ? (
+                {notificationMoreCount(section) > 0 ? (
                   <div className="small faint" style={{ padding: "2px 12px 6px" }}>
-                    +{section.items.length - NOTIFICATION_DISPLAY_LIMIT} more
+                    +{notificationMoreCount(section)} more
                   </div>
                 ) : null}
               </div>

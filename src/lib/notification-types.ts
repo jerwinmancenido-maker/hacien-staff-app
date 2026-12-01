@@ -83,6 +83,18 @@ export function notificationDisplayedItems(section: NotificationSection): Notifi
 }
 
 /**
+ * How many of a section's items exist beyond the rendered slice: the
+ * section's TRUE total minus the displayed count, so the "+N more"
+ * line always reconciles with the "· {count}" header (displayed + N
+ * = count). The carried list is bounded at NOTIFICATION_ITEM_LIMIT
+ * while `count` stays the true total, so this must be count-based —
+ * an items-based figure would understate whenever the cap bites.
+ */
+export function notificationMoreCount(section: NotificationSection): number {
+  return Math.max(0, section.count - notificationDisplayedItems(section).length);
+}
+
+/**
  * Micro-round: the server bound on the items one section carries.
  * Fix round F1 made sections carry their full lists (read state, the
  * badge and mark-all cover every carried item); the re-review asked
