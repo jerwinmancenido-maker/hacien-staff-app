@@ -11,6 +11,12 @@
  * continuous animation on the whole skeleton subtree competed with
  * hydration on a throttled phone CPU during the content swap and cost
  * measurable direct-open time (R2 fix round).
+ *
+ * Phase 2 P2-F: every remaining list segment reuses this component via
+ * its own loading.tsx. Pages without a per-page CSS override use the
+ * base geometry (the standard list-table shape). The census of which
+ * lists are covered — and which routes deliberately are not — is
+ * locked in tests/p2f-skeletons.test.ts.
  */
 export function ListSkeleton({
   label,
@@ -18,7 +24,7 @@ export function ListSkeleton({
   variant = "rows",
 }: {
   label: string;
-  page: "sales-orders" | "quotes" | "purchase-orders" | "customers";
+  page: string;
   variant?: "rows" | "cards";
 }) {
   return (
