@@ -1266,11 +1266,13 @@ table.list td[data-col="record"] > div:first-child {
 table.list td[data-col="record"] > div + div {
   overflow-wrap: break-word;
 }
-/* Design term 14: list rows reveal with a short stagger. Opacity only —
+/* Design term 14: list rows reveal quickly, all at once. Opacity only —
    no transform on table rows. Never start at opacity 0 (ghost rows on
-   slow devices when fill-mode: both held the from-state during delay /
-   main-thread lag). Stagger only the first few rows; reduced motion
-   skips the animation entirely. */
+   slow devices when fill-mode: both held the from-state). The reveal was
+   180ms plus a 30/60/90ms stagger (rows settled at 180-270ms) until
+   2026-12-01, when Jerwin called it slow-feeling; it now runs at the
+   fast token with no stagger, so every row settles in one short beat.
+   Reduced motion skips the animation entirely. */
 @keyframes list-row-in {
   from {
     opacity: 0.55;
@@ -1282,19 +1284,7 @@ table.list td[data-col="record"] > div + div {
 @media (prefers-reduced-motion: no-preference) {
   table.list tbody tr:nth-child(-n+4),
   .record-list-cards > *:nth-child(-n+4) {
-    animation: list-row-in var(--motion-base) var(--motion-ease) both;
-  }
-  table.list tbody tr:nth-child(2),
-  .record-list-cards > *:nth-child(2) {
-    animation-delay: 0.03s;
-  }
-  table.list tbody tr:nth-child(3),
-  .record-list-cards > *:nth-child(3) {
-    animation-delay: 0.06s;
-  }
-  table.list tbody tr:nth-child(4),
-  .record-list-cards > *:nth-child(4) {
-    animation-delay: 0.09s;
+    animation: list-row-in var(--motion-fast) var(--motion-ease) both;
   }
 }
 /* Phase 1b B2: the in-app reduce-motion switch sets data-motion="reduce"
