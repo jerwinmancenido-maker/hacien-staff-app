@@ -1505,8 +1505,8 @@ export function QuoteEditor({
       <form ref={setTrackedFormEl} className="quote-editor" onSubmit={onSubmitMaybeWarn} noValidate>
         <FirstErrorFocus watch={state} />
         <input type="hidden" name="payload" value={JSON.stringify(payload)} />
-        <input ref={alsoMarkSentRef} type="hidden" name="alsoMarkSent" value="" />
-        <input ref={alsoMarkSentConfirmedRef} type="hidden" name="alsoMarkSentConfirmed" value="" />
+        <input ref={alsoMarkSentRef} type="hidden" name="alsoMarkSent" value="" data-dirty-exempt="true" />
+        <input ref={alsoMarkSentConfirmedRef} type="hidden" name="alsoMarkSentConfirmed" value="" data-dirty-exempt="true" />
         {state.message && (
           <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
             {state.message}
@@ -1515,7 +1515,7 @@ export function QuoteEditor({
         {state.warning && state.warning !== dismissedDupeWarning && (
           <div className="alert warn" role="alert">
             <p>{state.warning}</p>
-            <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" />
+            <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" data-dirty-exempt="true" />
             <div className="form-actions">
               <button
                 className="btn"

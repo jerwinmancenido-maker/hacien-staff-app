@@ -88,7 +88,15 @@ export function AccountMenu({
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   function onSignOutSubmit(e: FormEvent<HTMLFormElement>) {
-    if (signOutConfirmed.current || !dirtyForms.isAnyDirty()) return;
+    if (signOutConfirmed.current) {
+      // The bypass covers exactly this one confirmed submit — spend
+      // it as the submit passes the guard. If the sign-out then fails
+      // to complete, the guard is armed again for the next attempt
+      // instead of staying off for the rest of the session.
+      signOutConfirmed.current = false;
+      return;
+    }
+    if (!dirtyForms.isAnyDirty()) return;
     e.preventDefault();
     setSignOutConfirmOpen(true);
   }
