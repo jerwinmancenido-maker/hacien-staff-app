@@ -115,8 +115,10 @@ describe("P2-D census locks — the surfaces that needed no build", () => {
     const list = src("src/components/RecordList.tsx");
     const fn = list.slice(list.indexOf("function changeView"));
     const body = fn.slice(0, fn.indexOf("\n  }"));
-    // Local state flips first; the localStorage write happens behind it.
-    expect(body.indexOf("setLocalMode(mode)")).toBeLessThan(body.indexOf("localStorage.setItem"));
+    // Local state flips first; the storage write happens behind it.
+    // (P2-G #46 consolidated the write onto the shared guarded-storage
+    // helper — guardedSet is the localStorage write now.)
+    expect(body.indexOf("setLocalMode(mode)")).toBeLessThan(body.indexOf("guardedSet"));
     expect(body).not.toContain("fetch(");
   });
 
