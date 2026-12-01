@@ -10,6 +10,7 @@ import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
 import { day, PoStatusChip } from "@/components/purchasing/PoParts";
 import { listBusinesses } from "@/lib/services/businesses";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 type Search = { q?: string; status?: string; billedOver?: string; business?: string };
 
@@ -35,6 +36,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader
         title="Purchase Orders"
         subtitle="Purchase orders to suppliers. Create them from a sales order, or a standalone PO."

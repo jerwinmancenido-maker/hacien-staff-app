@@ -13,6 +13,7 @@ import { fromScaled, toScaled } from "../quotes/calc";
 import { getSettingsSnapshot } from "../settings";
 import { listSupplierPriceComparison } from "../items/history";
 import { manilaToday } from "../format";
+import { NOTIFICATION_ITEM_LIMIT } from "../notification-types";
 
 export const STORE_ORDER_STATUS_LABELS: Record<StoreOrderStatus, string> = {
   PAID: "Paid — to convert",
@@ -267,18 +268,26 @@ export async function listStoreOrderConversionOptions() {
 }
 
 /** Bell section data: the oldest PAID orders first (they wait longest). */
-export async function storeOrderBellData(): Promise<{ count: number; items: { label: string; href: string }[] }> {
+export async function storeOrderBellData(): Promise<{
+  count: number;
+  items: { label: string; href: string; key: string }[];
+}> {
   const [count, oldest] = await Promise.all([
     countPaidStoreOrders(),
     db.storeOrder.findMany({
       where: { status: "PAID" },
       orderBy: { createdAt: "asc" },
-      take: 5,
+      // Fix round F1: the bell's read state covers the full list (the
+      // panel renders at most five). Micro-round: the list is bounded
+      // at the shared section limit (500, the warranty helper's
+      // ceiling); the count above stays the true total. Items carry
+      // the order id as their read-state identity (F2).
+      take: NOTIFICATION_ITEM_LIMIT,
       select: { id: true, number: true, buyerName: true },
     }),
   ]);
   return {
     count,
-    items: oldest.map((o) => ({ label: `${o.number} · ${o.buyerName}`, href: `/store-orders/${o.id}` })),
+    items: oldest.map((o) => ({ label: `${o.number} · ${o.buyerName}`, href: `/store-orders/${o.id}`, key: o.id })),
   };
 }

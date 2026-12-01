@@ -7,6 +7,7 @@ import { DataTable } from "@/components/DataTable";
 import { EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { SearchIcon } from "@/components/Icons";
 import { day, PoStatusChip, QtyBar, qtyText } from "@/components/purchasing/PoParts";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 // Receiving: for everyone who can view. Quantities only — no prices.
 export default async function ReceivingPage({
@@ -25,6 +26,7 @@ export default async function ReceivingPage({
     const rows = await listWarrantyClaims({ q: s.q });
     return (
       <>
+        <ListScrollRestore />
         <PageHeader title="Receiving" subtitle="Supplier warranty claims filed from receiving lines." />
         <div className="toolbar">
           <form className="search-pill" action="/receiving" role="search">

@@ -12,6 +12,7 @@ import { RecordList, type RecordItem } from "@/components/RecordList";
 import { PillTabs } from "@/components/PillTabs";
 import { PageHeader, type ChipTone } from "@/components/ui";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const TONE: Record<WithholdingType, ChipTone> = {
   GOVERNMENT: "green",
@@ -119,6 +120,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <ListScrollRestore />
       <PageHeader
         title="Customers"
         subtitle="Buyers we quote, bill and collect from."

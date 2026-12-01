@@ -18,6 +18,20 @@ export function isValidPhMobile(input: string): boolean {
 }
 
 /**
+ * P2-G #41: the standard PH display format for a phone number —
+ * "+63 917 123 4567" (the normalized form, grouped 3-3-4). Display only:
+ * the stored value is never changed. Anything that is not a PH mobile
+ * (landlines, foreign numbers, free text) passes through unchanged so
+ * no stored information is ever hidden by formatting.
+ */
+export function formatPhMobileDisplay(input: string): string {
+  const normalized = normalizePhMobile(input);
+  if (!normalized) return input;
+  const national = normalized.slice(3); // 9xxxxxxxxx (10 digits)
+  return `+63 ${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6)}`;
+}
+
+/**
  * Masked for display in the Admin send log: all but the last 4 digits hidden.
  * Example: +639171234567 -> +63******4567.
  */

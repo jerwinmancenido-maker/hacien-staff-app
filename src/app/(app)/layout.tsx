@@ -14,6 +14,7 @@ import { withConnectionRetry } from "@/lib/connection-retry";
 import { IdleSignOut } from "@/components/IdleSignOut";
 import { Toaster } from "@/components/Toaster";
 import { SessionExpiredBanner } from "@/components/SessionExpiredBanner";
+import { OfflineNotice } from "@/components/OfflineNotice";
 import { idleRemainingMs, signOut } from "../auth-actions";
 import { AccountMenu } from "@/components/AccountMenu";
 import { AppFrame } from "@/components/AppFrame";
@@ -22,6 +23,7 @@ import { Breadcrumb, BreadcrumbLabelProvider, ListQueryRecorder, SidebarNav } fr
 import { setSidebarHiddenAction } from "./account/actions";
 import { Avatar } from "@/components/ui";
 import { NotificationsBell } from "@/components/NotificationsBell";
+import { SoundSwitch } from "@/components/SoundSwitch";
 import { getNotifications } from "@/lib/notifications";
 import { countPaidStoreOrders } from "@/lib/store-orders/views";
 import { TopbarSearch } from "@/components/TopbarSearch";
@@ -124,6 +126,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <>
       <TopbarSearch />
       <NotificationsBell sections={notifications} />
+      <SoundSwitch userId={user.id} />
       <AccountMenu
         name={user.name}
         role={roleLabel(user)}
@@ -144,6 +147,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       >
         <IdleSignOut idleMs={sessionLimits.idleMs} signOutAction={signOut} remainingMs={idleRemainingMs} />
         <SessionExpiredBanner />
+        <OfflineNotice />
         <Toaster />
         <Suspense fallback={null}>
           <ListQueryRecorder />

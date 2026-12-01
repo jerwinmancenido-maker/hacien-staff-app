@@ -324,6 +324,43 @@ textarea {
 .nav-item.active svg {
   color: var(--ink);
 }
+/* Phase 2 #44: gliding sidebar highlight — desktop only. The pill is an
+   absolutely positioned layer inside the nav, moved by transform (never
+   layout), timed on the shared motion tokens. Below the desktop width
+   the pill is never shown and .nav-item.active keeps its own background,
+   so the phone drawer behaves exactly as before. Reduced motion: the
+   pill still lands on the active item, just without the glide. */
+.sidebar nav {
+  position: relative;
+}
+.nav-glide {
+  display: none;
+}
+@media (min-width: 769px) {
+  .nav-glide {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    background: var(--blue-tint);
+    border-radius: var(--radius);
+    pointer-events: none;
+  }
+  .nav-gliding.nav-glide-armed .nav-glide {
+    transition:
+      transform var(--motion-base) var(--motion-ease),
+      height var(--motion-base) var(--motion-ease);
+  }
+  .nav-gliding .nav-item.active {
+    background: transparent;
+  }
+}
+@media (min-width: 769px) and (prefers-reduced-motion: reduce) {
+  .nav-gliding.nav-glide-armed .nav-glide {
+    transition: none;
+  }
+}
 .nav-item.soon {
   color: var(--text-3);
 }
@@ -715,6 +752,15 @@ a.tracker-card:hover {
   height: 1px;
   opacity: 0;
   overflow: hidden;
+}
+
+/* Phase 2 P2-I (#54): the drop glow — the accent outline (same blue as
+   :focus-visible) while a file is dragged over the picker. An outline
+   never shifts layout. */
+.file-input-dragging {
+  outline: calc(2px * var(--ui-scale, 1)) solid var(--blue);
+  outline-offset: calc(2px * var(--ui-scale, 1));
+  border-radius: var(--radius);
 }
 
 /* Phase 4 #4: CSV import preview — stacked rows on phone widths (390px),
@@ -2776,6 +2822,28 @@ pre.json {
   line-height: calc(16px * var(--ui-scale, 1));
   text-align: center;
 }
+/* Phase 2 P2-B (#49/#50): one pop beat on the badge when the polled
+   unread count rises — the badge scale bump IS the number bump, a single
+   animation, never stacked. Transform only (the badge is absolutely
+   positioned, so layout never shifts); no wiggle or shake of the bell.
+   Reduced motion never plays it — the media gate below, plus the
+   html[data-motion="reduce"] kill rule, plus the component's own check. */
+@keyframes notif-badge-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.3);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notif-badge-pop {
+    animation: notif-badge-pop var(--motion-base) var(--motion-ease) both;
+  }
+}
 .notif-panel {
   position: absolute;
   top: calc(100% + calc(6px * var(--ui-scale, 1)));
@@ -2810,6 +2878,23 @@ pre.json {
 }
 .notif-item:hover {
   background: var(--hover);
+}
+.notif-panel-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: calc(2px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+}
+.notif-item-unread {
+  font-weight: 600;
+}
+.notif-dot {
+  display: inline-block;
+  width: calc(7px * var(--ui-scale, 1));
+  height: calc(7px * var(--ui-scale, 1));
+  margin-right: calc(7px * var(--ui-scale, 1));
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
 }
 /* Desktop: inline search field only (must follow .topbar-icon-btn so display wins). */
 .topbar-search-toggle {
@@ -10135,9 +10220,14 @@ a.home-count {
     --grey-100: #1c2331;
     --grey-200: #232b3b;
     --grey-400: #6b7690;
-    /* Finding 1358: dark faint keeps the exact value it has always resolved
-       to via --grey-400, so the light-theme fix does not move dark mode. */
-    --text-3: #6b7690;
+    /* Finding 1358 kept dark faint at the old --grey-400 value so the
+       light-theme fix did not move dark mode. P2-E (#38, UI Plan v1 /
+       Review 3 call 6) now lifts dark faint on its own: #8b96b0 reads
+       6.52:1 on the dark page #0b0e14, 6.11:1 on cards #12161f and
+       5.31:1 on raised surfaces #1c2331 — all past the 4.5:1 AA bar.
+       The LIGHT --text-3 (#707070, finding 1358) is untouched: it is
+       Jerwin's pending F-8 eye, not this slice's to move. */
+    --text-3: #8b96b0;
     --grey-600: #99a3b8;
     --grey-700: #c3cbdb;
     --blue-tint: #1d3a7a;
@@ -10151,6 +10241,58 @@ a.home-count {
     --danger-outline: #f08a8a;
     --bg: #0b0e14;
     --focus-ring: 0 0 0 calc(2px * var(--ui-scale, 1)) #0b0e14, 0 0 0 calc(5px * var(--ui-scale, 1)) var(--sky);
+  }
+}
+
+/* P2-E dark polish (R2 code census defects): two Home captions hard-code
+   the light secondary grey #525252 (2.32:1 on the dark card #12161f) and
+   the income-tax due line carries an inline #4b5563 (2.39:1 on the same
+   card). In dark only, all three take --text-2 — the token their light
+   values mirror (#525252 IS light --text-2) — which resolves to #99a3b8
+   in dark = 7.14:1 on #12161f. The due line's colour is an inline style,
+   so its override needs !important; light rendering is untouched.
+   Class-first completion of the same census: the KPI sub-line and the
+   KPI status line hard-code #737373 (3.82:1 on the same dark card), so
+   they take --text-2 in dark in the same rule; their light #737373 --
+   like every light value above -- is untouched.
+   FULL-CLASS SWEEP (same day): every hard-coded `color: #hex` outside the
+   :root token blocks was enumerated and measured (57 declarations). The
+   remaining dark failures of this class join the same block below: the
+   KPI goal line (.home-ks-goal, #737373, 3.82:1), the sales-chart legend
+   (.home-sales-legend, #525252, 2.32:1) and the sales empty-state copy
+   (.home-sales-empty-copy, #737373, 3.82:1) take --text-2 on the card;
+   the overdue needs-attention count (.home-na-c.is-overdue, #b91c1c =
+   light --red, 2.80:1 on the card) takes var(--red), which resolves to
+   #de8f8f in dark (7.27:1); and the overview avatar's white initials sit
+   on background: var(--text), which FLIPS to #e9edf5 in dark (1.17:1),
+   so in dark the tile itself takes the raised surface token --grey-200
+   (#232b3b, 14.19:1 under #fff). Everything else measured past 4.5:1 as
+   it stands (own-background pairs, the #8a8a8a chart labels at 5.24:1,
+   print-only paper colours) and is locked by tests/p2e-dark-contrast.
+   Light values are all untouched.
+   Fix round S-C: the block is SCREEN-scoped. Without `screen`, a
+   dark-mode browser printing an app screen itself (not a print
+   document) would resolve these colours for paper and wash the
+   text out; print documents never carried these classes and are
+   untouched either way. */
+@media screen and (prefers-color-scheme: dark) {
+  .home-kl,
+  .home-pipeline-row-caption,
+  .home-kpi-sub,
+  .home-ks,
+  .home-ks-goal,
+  .home-sales-legend,
+  .home-sales-empty-copy {
+    color: var(--text-2);
+  }
+  .income-tax-due {
+    color: var(--text-2) !important;
+  }
+  .home-na-c.is-overdue {
+    color: var(--red);
+  }
+  .overview-avatar {
+    background: var(--grey-200);
   }
 }
 
@@ -10380,6 +10522,33 @@ a.home-count {
 }
 .so-picker-controls input {
   border-radius: var(--radius-sm);
+}
+
+/* Phase 2 P2-I (#51): the offline notice — the session banner's fixed
+   idiom, amber while offline (persistent, no timeout) and green for
+   the brief back-online note. */
+.offline-banner {
+  position: fixed;
+  top: calc(10px * var(--ui-scale, 1));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+  max-width: min(92vw, calc(760px * var(--ui-scale, 1)));
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius);
+  padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-scale, 1));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.offline-banner-back {
+  background: var(--green-bg);
+  color: var(--green);
+  border-color: var(--green);
 }
 
 /* Finding 1355: app-level banner for the session-expired save refusal.

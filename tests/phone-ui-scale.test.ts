@@ -13,14 +13,17 @@ describe("phone UI scale", () => {
     const phone = css.match(/@media screen and \(max-width:\s*640px\)\s*\{([\s\S]*?)\n\}/);
     expect(phone?.[1]).toMatch(/--ui-scale:\s*0\.65;/);
     expect(css).not.toMatch(/zoom\s*:/);
-    // No transform-scaling of the UI itself. Two allowed exceptions, both
-    // motion-spec animation rather than layout scaling: per-element
-    // :active press feedback (rule 4: scale 0.97) and the picker popover
-    // entrance (@keyframes picker-in: grows from 0.95 at its trigger).
-    // Strip both before the blanket check.
+    // No transform-scaling of the UI itself. Three allowed exceptions,
+    // all motion-spec animation rather than layout scaling: per-element
+    // :active press feedback (rule 4: scale 0.97), the picker popover
+    // entrance (@keyframes picker-in: grows from 0.95 at its trigger),
+    // and the notification badge pop (@keyframes notif-badge-pop:
+    // scale 1 → 1.3 → 1, locked plan item #49 — the badge bump IS the
+    // unread-count bump). Strip all three before the blanket check.
     const withoutPressFeedback = css
       .replace(/[^{}]*:active\s*\{[^}]*\}/g, "")
-      .replace(/@keyframes picker-in \{[\s\S]*?\n\}/, "");
+      .replace(/@keyframes picker-in \{[\s\S]*?\n\}/, "")
+      .replace(/@keyframes notif-badge-pop \{[\s\S]*?\n\}/, "");
     expect(withoutPressFeedback).not.toMatch(/transform\s*:\s*scale\(/);
   });
 

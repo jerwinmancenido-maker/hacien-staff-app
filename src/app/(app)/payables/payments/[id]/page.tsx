@@ -26,7 +26,7 @@ export default async function PaymentDetailPage({
   const user = await requirePagePermission("view");
   const { id } = await params;
   const { tab: raw } = await searchParams;
-  const tab = raw === "allocations" || raw === "attachments" || raw === "2307" ? raw : "overview";
+  const tab = raw === "allocations" || raw === "attachments" || raw === "2307" || raw === "activity" ? raw : "overview";
   const p = await getSupplierPaymentView(id);
   if (!p) notFound();
   const cashOn = await isCashEnabled();
@@ -66,8 +66,7 @@ export default async function PaymentDetailPage({
         </div>
       )}
 
-      <div className="detail-grid">
-        <div className="card">
+      <div className="card">
           <dl className="kv kv-grid">
             <dt>Supplier</dt>
             <dd>
@@ -118,8 +117,6 @@ export default async function PaymentDetailPage({
             )}
           </dl>
         </div>
-        <Activity targets={[{ entityType: "SupplierPayment", ids: [p.id] }]} viewer={user} />
-      </div>
 
       <PillTabs
         active={tab}
@@ -127,6 +124,7 @@ export default async function PaymentDetailPage({
           { key: "overview", label: "Overview", href: `/payables/payments/${id}` },
           { key: "allocations", label: "Allocations", count: p.allocations.length, href: `/payables/payments/${id}?tab=allocations` },
           { key: "2307", label: "2307", count: p.withholdings.filter((w) => Number(w.amount) > 0).length, href: `/payables/payments/${id}?tab=2307` },
+          { key: "activity", label: "Activity", href: `/payables/payments/${id}?tab=activity` },
           { key: "attachments", label: "Attachments", count: p.attachments.length, href: `/payables/payments/${id}?tab=attachments` },
         ]}
       />
@@ -235,6 +233,10 @@ export default async function PaymentDetailPage({
             Status only — the app does not generate BIR Form 2307.
           </p>
         </div>
+      )}
+
+      {tab === "activity" && (
+        <Activity targets={[{ entityType: "SupplierPayment", ids: [p.id] }]} viewer={user} />
       )}
 
       {tab === "attachments" && (
