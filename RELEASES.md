@@ -6,9 +6,29 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 14 — Row fade softened (2026-12-01)
+
+Status: in preparation (entry completed at go-live handover).
+PRs: #418 (the change), plus the release PR to main.
+
+### Changed
+- List rows now appear in one quick beat (100ms, all rows together)
+  instead of fading in one after another over up to 270ms. Jerwin
+  called the old fade slow-feeling; the fade itself came from the
+  Release 12 display fix, and Release 13 measured it as the main
+  reason lists felt slow.
+
+### Added / Fixed / Removed
+- Nothing added, fixed or removed.
+
 ## Release 13 — Look & Feel Phase 1b (2026-12-01)
 
-Status: deploying (entry completed at go-live handover).
+Status: LIVE — deployed 2026-12-01, build completed 13:43 PHT.
+Deployed head: main 6ab35982cd70a24fb560d9f24bdd974a1af561e0.
+Hostinger build: 01a2301e-b494-727b-893d-34292c5b206e (completed).
+Archive: hsa-6ab3598-r13.zip (44,873,277 bytes, sha256 9b0af0f646f8fc18c21f7bc3f412e333326284249cf4e0f0530edf5649b176fc).
+Live smoke: GET https://app.haciensolutions.com/login returned 200 on the new build.
+Deploy note: the first upload route failed three times (connection drop, then a TUS 404); the upload landed via the Location-URL route in deploy13_upload.py and the archive read back clean before the build was started.
 PRs: #414 (the batch), #416 (multi-pass fix round), #415 (release to main).
 Backup before deploy: live-backup-pre-release13-20261201.sql.gz
 (86,843 bytes, 69 tables, sha256 2de0121e3bf967c9b930f8031ae6d1393d75cc949d9cb60463e84796c5903e55).
@@ -61,8 +81,13 @@ Rollback: redeploy archive hsa-ea0dfe5-20261130.zip (Release 12).
 - (PR #416) The sound-preview page broke on browsers without Web Audio
   and leaked audio contexts on repeated clicks — fixed (local only).
 - (PR #416) One automated test closed the wrong month at calendar
-  boundaries and failed every month rollover — test fixed; the app's
-  period-close guard was verified correct.
+  boundaries (it used the UTC month; the app dates documents by
+  Manila time) and failed every month rollover — the test now closes
+  the Manila month. The app's own future-month guard in period close
+  had the same UTC skew in the first hours of the 1st (it could refuse
+  to close the current Manila month as future) — the guard now also
+  uses Manila time. It only ever refused a close, never allowed a
+  wrong one.
 
 ### Removed
 - Nothing removed.
