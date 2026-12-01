@@ -179,7 +179,7 @@ export function CollectionForm({
   /** The ATC catalogue for the 2307 line editor (staff pick from the certificate). */
   atcOptions?: { atc: string; rate: string; label: string }[];
 }) {
-  const { state, pending, submit, saveStatus, retry } = useFormAction(action, { savedMessage: "Collection recorded" });
+  const { state, pending, submit, saveStatus, retry, formRef } = useFormAction(action, { savedMessage: "Collection recorded" });
   const e = state.fieldErrors ?? {};
   const [method, setMethod] = useState(defaults.method || "CASH");
   const [amount, setAmount] = useState(defaults.amountReceived);
@@ -397,6 +397,7 @@ export function CollectionForm({
 
   return (
     <form
+      ref={formRef}
       noValidate
       onSubmit={(ev) => {
         ev.preventDefault();

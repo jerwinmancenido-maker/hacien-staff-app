@@ -29,7 +29,7 @@ export function SupplierForm({
   canSeeTin?: boolean;
   isAdmin?: boolean;
 }) {
-  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: "Supplier saved" });
+  const { state, pending, onSubmit, saveStatus, retry, formRef } = useFormAction(action, { savedMessage: "Supplier saved" });
   const v = (k: keyof Supplier) => state.values?.[k] ?? (supplier?.[k] as string | null) ?? "";
   const [name, setName] = useState(v("name"));
   const [accountName, setAccountName] = useState(v("bankAccountName"));
@@ -58,7 +58,7 @@ export function SupplierForm({
   const noBank = !chosenBank || !accountName.trim() || (!hasNumber && !bankNumber.trim());
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form ref={formRef} onSubmit={onSubmit} noValidate>
       <FirstErrorFocus watch={state} />
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
@@ -68,7 +68,7 @@ export function SupplierForm({
       {state.warning && state.warning !== dismissedWarning && (
         <div className="alert warn" role="alert">
           <p>{state.warning}</p>
-          <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" />
+          <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" data-dirty-exempt="true" />
           <div className="form-actions">
             <button
               className="btn"

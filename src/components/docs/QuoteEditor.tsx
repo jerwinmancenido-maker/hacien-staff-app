@@ -6,7 +6,7 @@
 // quote-trow, quote-int2, quote-tbox, edit-topbar, quote-fg, quote-f, quote-f-w2, quote-f-w3
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition, type FormEvent, type KeyboardEvent } from "react";
 import { signalSessionExpired, useFormAction } from "@/components/useFormAction";
 import { SaveStatus } from "@/components/SaveStatus";
 import { FirstErrorFocus } from "@/components/FirstErrorFocus";
@@ -354,7 +354,16 @@ export function QuoteEditor({
   initialBusinessId = null,
 }: QuoteEditorProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const { state, pending, onSubmit, saveStatus, retry } = useFormAction(action, { savedMessage: "Quote saved" });
+  const { state, pending, onSubmit, saveStatus, retry, formRef: trackFormRef } = useFormAction(action, { savedMessage: "Quote saved" });
+  // #52: one element, two refs — this editor's own formRef plus the
+  // unsaved-changes tracker returned by useFormAction.
+  const setTrackedFormEl = useCallback(
+    (el: HTMLFormElement | null) => {
+      formRef.current = el;
+      trackFormRef(el);
+    },
+    [trackFormRef],
+  );
   const skipCostWarn = useRef(false);
   /** Set when "Yes, none" is confirmed on a draft save, so the re-submit saves. */
   const skipWhNoneWarn = useRef(false);
@@ -1493,11 +1502,11 @@ export function QuoteEditor({
 
   return (
     <>
-      <form ref={formRef} className="quote-editor" onSubmit={onSubmitMaybeWarn} noValidate>
+      <form ref={setTrackedFormEl} className="quote-editor" onSubmit={onSubmitMaybeWarn} noValidate>
         <FirstErrorFocus watch={state} />
         <input type="hidden" name="payload" value={JSON.stringify(payload)} />
-        <input ref={alsoMarkSentRef} type="hidden" name="alsoMarkSent" value="" />
-        <input ref={alsoMarkSentConfirmedRef} type="hidden" name="alsoMarkSentConfirmed" value="" />
+        <input ref={alsoMarkSentRef} type="hidden" name="alsoMarkSent" value="" data-dirty-exempt="true" />
+        <input ref={alsoMarkSentConfirmedRef} type="hidden" name="alsoMarkSentConfirmed" value="" data-dirty-exempt="true" />
         {state.message && (
           <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
             {state.message}
@@ -1506,7 +1515,7 @@ export function QuoteEditor({
         {state.warning && state.warning !== dismissedDupeWarning && (
           <div className="alert warn" role="alert">
             <p>{state.warning}</p>
-            <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" />
+            <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" data-dirty-exempt="true" />
             <div className="form-actions">
               <button
                 className="btn"

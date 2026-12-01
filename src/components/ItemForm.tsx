@@ -16,7 +16,7 @@ export function ItemForm({
   action: (state: FormState, form: FormData) => Promise<FormState>;
   canEdit: boolean;
 }) {
-  const { state, pending, onSubmit } = useFormAction(action);
+  const { state, pending, onSubmit, formRef } = useFormAction(action);
   const v = (k: keyof Item) => state.values?.[k] ?? (item?.[k] as string | null) ?? "";
   const [name, setName] = useState(v("name"));
   const e = state.fieldErrors ?? {};
@@ -25,7 +25,7 @@ export function ItemForm({
   const priceDefault = state.values?.defaultUnitPrice ?? (item?.defaultUnitPrice ? item.defaultUnitPrice.toString() : "");
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form ref={formRef} onSubmit={onSubmit} noValidate>
       {item?.updatedAt && <input type="hidden" name="updatedAt" value={new Date(item.updatedAt).toISOString()} />}
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
@@ -35,7 +35,7 @@ export function ItemForm({
       {state.warning && state.warning !== dismissedWarning && (
         <div className="alert warn" role="alert">
           <p>{state.warning}</p>
-          <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" />
+          <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" data-dirty-exempt="true" />
           <div className="form-actions">
             <button
               className="btn"

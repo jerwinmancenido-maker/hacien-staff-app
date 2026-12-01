@@ -15,6 +15,7 @@ import { IdleSignOut } from "@/components/IdleSignOut";
 import { Toaster } from "@/components/Toaster";
 import { SessionExpiredBanner } from "@/components/SessionExpiredBanner";
 import { OfflineNotice } from "@/components/OfflineNotice";
+import { UnsavedChangesGuard } from "@/components/UnsavedChangesGuard";
 import { idleRemainingMs, signOut } from "../auth-actions";
 import { AccountMenu } from "@/components/AccountMenu";
 import { AppFrame } from "@/components/AppFrame";
@@ -148,6 +149,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <IdleSignOut idleMs={sessionLimits.idleMs} signOutAction={signOut} remainingMs={idleRemainingMs} />
         <SessionExpiredBanner />
         <OfflineNotice />
+        <UnsavedChangesGuard />
         <Toaster />
         <Suspense fallback={null}>
           <ListQueryRecorder />

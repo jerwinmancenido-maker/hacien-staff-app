@@ -50,7 +50,7 @@ export function BillingForm({
   deliveryWarning?: boolean;
   creditWarning?: string | null;
 }) {
-  const { state, pending, submit, saveStatus, retry } = useFormAction(action, { savedMessage: "Billing saved" });
+  const { state, pending, submit, saveStatus, retry, formRef } = useFormAction(action, { savedMessage: "Billing saved" });
   const e = state.fieldErrors ?? {};
   const v = (name: keyof typeof defaults) => state.values?.[name] ?? defaults[name];
 
@@ -60,6 +60,7 @@ export function BillingForm({
 
   return (
     <form
+      ref={formRef}
       noValidate
       onSubmit={(ev) => {
         ev.preventDefault();
