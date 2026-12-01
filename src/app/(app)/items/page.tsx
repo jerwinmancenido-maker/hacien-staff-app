@@ -72,26 +72,32 @@ export default async function ItemsPage({
       />
       {activeTab === "catalog" ? (
         <>
-          <form className="toolbar" method="get" role="search">
-            <label className="sr-only" htmlFor="cq">
-              Search catalog
-            </label>
-            <span className="search-box">
+          {/* P2-G #42: the shared list pattern — search-pill first, toggles
+              as filter-chips on the right (same shape as Customers). */}
+          <div className="toolbar">
+            <form className="search-pill" action="/items" role="search">
               <SearchIcon />
+              <label className="sr-only" htmlFor="cq">
+                Search catalog
+              </label>
               <input id="cq" name="cq" type="search" defaultValue={cq ?? ""} placeholder="Search name, brand, model, SKU" />
-            </span>
-            <button className="btn secondary" type="submit">
-              Search
-            </button>
-            <label className="check">
-              <input type="checkbox" name="showInactive" value="1" defaultChecked={includeInactive} /> Show inactive
-            </label>
-            {cq ? (
-              <Link className="btn secondary" href="/items">
-                Clear
+              {includeInactive && <input type="hidden" name="showInactive" value="1" />}
+            </form>
+            <div className="right">
+              <Link
+                className={`filter-chip${includeInactive ? " active" : ""}`}
+                href={includeInactive ? (cq ? `/items?cq=${encodeURIComponent(cq)}` : "/items") : `/items?showInactive=1${cq ? `&cq=${encodeURIComponent(cq)}` : ""}`}
+                aria-pressed={includeInactive}
+              >
+                {includeInactive ? "Showing inactive" : "Show inactive"}
               </Link>
-            ) : null}
-          </form>
+              {cq ? (
+                <Link className="filter-chip" href="/items">
+                  Clear
+                </Link>
+              ) : null}
+            </div>
+          </div>
           {items.length === 0 ? (
             <EmptyState line={`No items in the catalog${cq ? ` for “${cq}”.` : " yet — add the first one with + New item."}`} />
           ) : (
@@ -142,24 +148,24 @@ export default async function ItemsPage({
         </>
       ) : (
         <>
-          <form className="toolbar" method="get" role="search">
-            <input type="hidden" name="tab" value="history" />
-            <label className="sr-only" htmlFor="q">
-              Search items
-            </label>
-            <span className="search-box">
+          {/* P2-G #42: same shared list pattern as the catalog tab. */}
+          <div className="toolbar">
+            <form className="search-pill" action="/items" role="search">
               <SearchIcon />
+              <label className="sr-only" htmlFor="q">
+                Search items
+              </label>
               <input id="q" name="q" type="search" defaultValue={q ?? ""} placeholder="Search item description" />
-            </span>
-            <button className="btn secondary" type="submit">
-              Search
-            </button>
+              <input type="hidden" name="tab" value="history" />
+            </form>
             {q ? (
-              <Link className="btn secondary" href="/items?tab=history">
-                Clear
-              </Link>
+              <div className="right">
+                <Link className="filter-chip" href="/items?tab=history">
+                  Clear
+                </Link>
+              </div>
             ) : null}
-          </form>
+          </div>
           {rows.length === 0 ? (
             <EmptyState line={`No items found${q ? ` for “${q}”.` : " yet — items appear here once a quote, sales order or PO has a line."}`} />
           ) : (
