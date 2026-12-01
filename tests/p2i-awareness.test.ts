@@ -105,14 +105,19 @@ describe("P2-I #53 live relative times", () => {
 });
 
 describe("P2-I #39 bulk actions — census-pinned shape", () => {
-  it("mark-all-read is ONE request carrying every key, never a per-item loop", () => {
+  it("mark-all-read is ONE request; the server marks its own full feed, never a per-item loop", () => {
     const bell = src("src/components/NotificationsBell.tsx");
     const region = bell.slice(bell.indexOf("async function markAllRead"), bell.indexOf("async function markAllRead") + 1200);
     expect(region).toContain("/api/notifications/mark-all-read");
-    expect(region).toContain("itemKeys");
+    // Fix round F1: no client-built key list — the endpoint computes
+    // the key set from the server's own current feed.
+    expect(region).not.toContain("itemKeys");
     expect(region).not.toContain("for (");
     // Exactly one call site for the bulk endpoint in the whole client.
     expect(bell.split("mark-all-read").length - 1).toBe(1);
+    const route = src("src/app/api/notifications/mark-all-read/route.ts");
+    expect(route).toContain("getNotifications(user)");
+    expect(route).not.toContain("req.json");
     const lib = src("src/lib/notification-reads.ts");
     expect(lib).toContain("markAllNotificationsRead");
   });

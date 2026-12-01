@@ -45,8 +45,9 @@ export function SoundSwitch({ userId }: { userId: string }) {
     try {
       writeSoundEnabled(window.localStorage, userId, !on);
     } catch {
-      // Storage itself is unreachable: the change event below still
-      // flips the switch for this session.
+      // Storage itself is unreachable: the value lives in lib/sound's
+      // session fallback (F5), and the change event below still flips
+      // the switch for this session.
     }
     window.dispatchEvent(new Event(SOUND_CHANGE_EVENT));
   }

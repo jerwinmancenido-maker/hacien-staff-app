@@ -10269,8 +10269,13 @@ a.home-count {
    (#232b3b, 14.19:1 under #fff). Everything else measured past 4.5:1 as
    it stands (own-background pairs, the #8a8a8a chart labels at 5.24:1,
    print-only paper colours) and is locked by tests/p2e-dark-contrast.
-   Light values are all untouched. */
-@media (prefers-color-scheme: dark) {
+   Light values are all untouched.
+   Fix round S-C: the block is SCREEN-scoped. Without `screen`, a
+   dark-mode browser printing an app screen itself (not a print
+   document) would resolve these colours for paper and wash the
+   text out; print documents never carried these classes and are
+   untouched either way. */
+@media screen and (prefers-color-scheme: dark) {
   .home-kl,
   .home-pipeline-row-caption,
   .home-kpi-sub,

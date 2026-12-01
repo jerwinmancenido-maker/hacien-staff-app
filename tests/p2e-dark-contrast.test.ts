@@ -385,3 +385,17 @@ describe("P2-E full-class sweep: every hard-coded colour in globals.css", () => 
     expect(contrast("#777777", paper)).toBeCloseTo(4.48, 1);
   });
 });
+
+describe("P2-E fix round S-C: the override block is screen-scoped", () => {
+  it("opens with @media screen and (prefers-color-scheme: dark), so app-screen prints stay light", () => {
+    const overrideAt = css.indexOf("P2-E dark polish (R2 code census defects)");
+    expect(overrideAt).toBeGreaterThan(-1);
+    const mediaAt = css.indexOf("@media", overrideAt);
+    // Without `screen`, a dark-mode browser printing an app screen
+    // itself would resolve these colours for white paper and wash
+    // the text out. (The dark :root token block is a different,
+    // pre-existing block and is out of this fix's scope.)
+    expect(css.slice(mediaAt, mediaAt + 46)).toBe("@media screen and (prefers-color-scheme: dark)");
+    expect(css).toContain("Fix round S-C: the block is SCREEN-scoped");
+  });
+});

@@ -222,3 +222,34 @@ describe("sound kit wiring", () => {
     expect(toast).toContain("window.dispatchEvent");
   });
 });
+
+describe("sound preference session fallback (fix round F5)", () => {
+  const throwing = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+  };
+
+  it("a blocked write keeps the choice in memory for the session — reads check it first", () => {
+    writeSoundEnabled(throwing, "user-blocked", true);
+    expect(readSoundEnabled(throwing, "user-blocked")).toBe(true);
+    // Even with no storage object at all, the session value answers.
+    expect(readSoundEnabled(null, "user-blocked")).toBe(true);
+    writeSoundEnabled(throwing, "user-blocked", false);
+    expect(readSoundEnabled(throwing, "user-blocked")).toBe(false);
+  });
+
+  it("a later successful write clears the fallback — persisted truth wins again", () => {
+    writeSoundEnabled(throwing, "user-blocked", true);
+    expect(readSoundEnabled(throwing, "user-blocked")).toBe(true);
+    const ok = fakeStorage();
+    writeSoundEnabled(ok, "user-blocked", false);
+    expect(readSoundEnabled(ok, "user-blocked")).toBe(false);
+    // The fallback is gone: a blocked read is OFF again, not the stale
+    // session value.
+    expect(readSoundEnabled(throwing, "user-blocked")).toBe(false);
+  });
+});

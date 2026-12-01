@@ -12,6 +12,9 @@
  * persist), keyed by user id so two people sharing a browser keep their
  * own choice. No sound ever plays while the switch is off, and a sound is
  * always an addition to the existing visual signal, never a replacement.
+ * Fix round F5: a blocked write now ALSO leaves the value in a
+ * module-level session fallback that reads consult first, so the switch
+ * genuinely flips for the session instead of snapping back on re-read.
  */
 
 export type SoundName = "won" | "save" | "alert";
@@ -46,8 +49,20 @@ export function soundStorageKey(userId: string): string {
 type StorageReader = Pick<Storage, "getItem">;
 type StorageWriter = Pick<Storage, "setItem">;
 
-/** Guarded read: anything but the stored "on" — or a blocked read — is OFF. */
+/**
+ * Fix round F5: the session fallback. When a storage write is blocked
+ * (private mode, quota, a hard storage block), the value storage
+ * refused is kept here for the rest of the session and reads consult
+ * it first — the switch flips for the session instead of snapping
+ * back when the re-read hits the still-empty storage. A later
+ * successful write clears the entry: persisted truth wins again.
+ */
+const sessionFallback = new Map<string, boolean>();
+
+/** Guarded read: the session fallback first, then storage; anything but the stored "on" — or a blocked read — is OFF. */
 export function readSoundEnabled(storage: StorageReader | null, userId: string): boolean {
+  const session = sessionFallback.get(userId);
+  if (session !== undefined) return session;
   if (!storage) return false;
   try {
     return storage.getItem(soundStorageKey(userId)) === "on";
@@ -56,13 +71,18 @@ export function readSoundEnabled(storage: StorageReader | null, userId: string):
   }
 }
 
-/** Guarded write: a blocked write just doesn't persist; it never throws. */
+/** Guarded write: a blocked write never throws — the value is kept in the session fallback instead. */
 export function writeSoundEnabled(storage: StorageWriter | null, userId: string, on: boolean): void {
-  if (!storage) return;
+  if (!storage) {
+    sessionFallback.set(userId, on);
+    return;
+  }
   try {
     storage.setItem(soundStorageKey(userId), on ? "on" : "off");
+    sessionFallback.delete(userId);
   } catch {
-    // Not persisted; the change event still applies it for this session.
+    // Not persisted; kept in memory for this session (F5).
+    sessionFallback.set(userId, on);
   }
 }
 
@@ -99,10 +119,17 @@ function sharedContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
-  if (!sharedCtx) sharedCtx = new AC();
-  // Any non-running state — "suspended" before the first interaction, or
-  // iOS's "interrupted" after a call/notification — gets a resume attempt.
-  if (sharedCtx.state !== "running") void sharedCtx.resume();
+  try {
+    if (!sharedCtx) sharedCtx = new AC();
+    // Any non-running state — "suspended" before the first interaction, or
+    // iOS's "interrupted" after a call/notification — gets a resume attempt.
+    if (sharedCtx.state !== "running") void sharedCtx.resume();
+  } catch {
+    // Fix round S-D: a throwing constructor (or a throwing resume) must
+    // never propagate into the toast/save callers of the play functions —
+    // no context simply means no sound, like an unavailable Web Audio.
+    return null;
+  }
   return sharedCtx;
 }
 

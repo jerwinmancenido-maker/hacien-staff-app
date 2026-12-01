@@ -267,18 +267,23 @@ export async function listStoreOrderConversionOptions() {
 }
 
 /** Bell section data: the oldest PAID orders first (they wait longest). */
-export async function storeOrderBellData(): Promise<{ count: number; items: { label: string; href: string }[] }> {
+export async function storeOrderBellData(): Promise<{
+  count: number;
+  items: { label: string; href: string; key: string }[];
+}> {
   const [count, oldest] = await Promise.all([
     countPaidStoreOrders(),
     db.storeOrder.findMany({
       where: { status: "PAID" },
       orderBy: { createdAt: "asc" },
-      take: 5,
+      // Fix round F1: the bell's read state covers the FULL list (the
+      // panel renders at most five), so no take here. Items carry the
+      // order id as their read-state identity (F2).
       select: { id: true, number: true, buyerName: true },
     }),
   ]);
   return {
     count,
-    items: oldest.map((o) => ({ label: `${o.number} · ${o.buyerName}`, href: `/store-orders/${o.id}` })),
+    items: oldest.map((o) => ({ label: `${o.number} · ${o.buyerName}`, href: `/store-orders/${o.id}`, key: o.id })),
   };
 }

@@ -5,8 +5,11 @@ import Link from "next/link";
 import { BellIcon } from "./Icons";
 import { showToast } from "@/lib/toast";
 import {
+  NOTIFICATION_DISPLAY_LIMIT,
+  notificationDisplayedItems,
   notificationItemKey,
   notificationUnreadTotal,
+  responseIsCurrent,
   sectionsWithAllItemsRead,
   shouldPopUnreadBadge,
   shouldRollbackMarkAll,
@@ -21,11 +24,11 @@ const IDLE_POLL_MS = 5 * 60_000;
 /**
  * S-57: the topbar bell — counts and links, no new page.
  * Phase 2 P2-A: the badge counts UNREAD items. Read state is per user
- * (NotificationRead rows, keyed by section + item href). A light
- * count-only poll keeps the badge fresh — every 60s while the tab is
- * visible, no fetches while hidden, backing off to 5 min after 30 min
- * without interaction. The full feed loads only when the panel opens;
- * the server-rendered sections are the initial paint.
+ * (NotificationRead rows, keyed by section + the item's identity
+ * fragment). A light count-only poll keeps the badge fresh — every 60s
+ * while the tab is visible, no fetches while hidden, backing off to
+ * 5 min after 30 min without interaction. The full feed loads only when
+ * the panel opens; the server-rendered sections are the initial paint.
  * Phase 2 P2-B: a poll-driven INCREASE plays one pop beat on the badge
  * (the number bump of #50 is the same beat). Decreases, first paint,
  * panel open/close and this tab's own mark-read actions stay silent,
@@ -34,10 +37,18 @@ const IDLE_POLL_MS = 5 * 60_000;
  * to all-read first and the save runs behind it; on failure the
  * pre-click state returns with an error toast, unless a newer state
  * has already replaced the flipped one (the last user action wins).
+ * Fix round (F1–F4, S-A): sections carry their FULL item lists — the
+ * badge, the read state and the mark-all save cover every item, while
+ * the panel renders at most NOTIFICATION_DISPLAY_LIMIT per section.
+ * Fresh server props resync the bell (F3) unless a mark-all flip is in
+ * flight; poll and feed responses apply only while the state
+ * generation they were requested at is still current (F4, see
+ * responseIsCurrent in notification-types); mark-all ignores clicks
+ * while its save is in flight (S-A).
  */
-export function NotificationsBell({ sections: initialSections }: { sections: NotificationSection[] }) {
-  const [sections, setSections] = useState(initialSections);
-  const [unread, setUnread] = useState(() => notificationUnreadTotal(initialSections));
+export function NotificationsBell({ sections: serverSections }: { sections: NotificationSection[] }) {
+  const [sections, setSections] = useState(serverSections);
+  const [unread, setUnread] = useState(() => notificationUnreadTotal(serverSections));
   const [open, setOpen] = useState(false);
   const [popSeq, setPopSeq] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -46,16 +57,31 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
   // polled value is compared against. Every path that changes the badge
   // (poll, feed refresh, this tab's mark-read actions) moves the baseline,
   // so only a genuine poll-driven rise above what was last shown can pop.
-  const baselineRef = useRef(notificationUnreadTotal(initialSections));
+  const baselineRef = useRef(notificationUnreadTotal(serverSections));
   // P2-D: mirror of the sections on screen, so a failed mark-all save
   // can tell at failure time whether its own flipped state is still
   // the current one (see shouldRollbackMarkAll).
-  const sectionsRef = useRef(initialSections);
+  const sectionsRef = useRef(serverSections);
   useEffect(() => {
     sectionsRef.current = sections;
   }, [sections]);
 
+  // Fix round F4: the state generation. Every path that applies state
+  // advances it; async responses carry the generation they were
+  // requested at and apply only while it is still current.
+  const epochRef = useRef(0);
+  // Fix round S-A: mirrors ReminderDoneButton's busyRef — while a
+  // mark-all save is in flight, further mark-all clicks are ignored.
+  // F3 reads it too: server props that arrive during the flight are
+  // dropped (they predate the save; the next render or poll is fresher).
+  const busyRef = useRef(false);
+  // Fix round F3: the server props this state has already absorbed.
+  const appliedPropsRef = useRef(serverSections);
+
   function applyPolledUnread(next: number) {
+    // Applying a snapshot advances the generation (F4): anything
+    // requested before this moment is now older than the screen.
+    epochRef.current += 1;
     const reduced =
       document.documentElement.dataset.motion === "reduce" ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -70,6 +96,20 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
     baselineRef.current = next;
     setUnread(next);
   }
+
+  // Fix round F3: when the layout re-renders with fresh sections (an
+  // action elsewhere on the page ends in router.refresh()), the bell
+  // adopts them — the pre-batch component derived everything from
+  // props on every render, and freezing the first paint until the next
+  // poll was a regression.
+  useEffect(() => {
+    if (serverSections === appliedPropsRef.current) return;
+    if (busyRef.current) return; // dropped on purpose — see busyRef above
+    appliedPropsRef.current = serverSections;
+    epochRef.current += 1;
+    setSections(serverSections);
+    applyLocalUnread(notificationUnreadTotal(serverSections));
+  }, [serverSections]);
 
   useEffect(() => {
     if (!open) return;
@@ -111,11 +151,16 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
     async function tick() {
       if (cancelled) return;
       if (!document.hidden) {
+        const requestEpoch = epochRef.current;
         try {
           const res = await fetch("/api/notifications/count", { headers: { accept: "application/json" } });
           if (res.ok) {
             const data = (await res.json()) as { unread?: unknown };
-            if (!cancelled && typeof data.unread === "number") applyPolledUnread(data.unread);
+            // F4: a local action landed while this poll was in flight —
+            // its count is older than the screen; drop it.
+            if (!cancelled && typeof data.unread === "number" && responseIsCurrent(requestEpoch, epochRef.current)) {
+              applyPolledUnread(data.unread);
+            }
           }
         } catch {
           // Keep the last known count; the next tick retries.
@@ -139,11 +184,16 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
   }, []);
 
   async function refreshFeed() {
+    const requestEpoch = epochRef.current;
     try {
       const res = await fetch("/api/notifications/feed", { headers: { accept: "application/json" } });
       if (!res.ok) return;
       const data = (await res.json()) as { sections?: NotificationSection[] };
+      // F4: a local action landed while the feed was in flight — the
+      // response is older than the screen; drop it.
+      if (!responseIsCurrent(requestEpoch, epochRef.current)) return;
       if (Array.isArray(data.sections)) {
+        epochRef.current += 1;
         setSections(data.sections);
         applyLocalUnread(notificationUnreadTotal(data.sections));
       }
@@ -158,28 +208,41 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
   }
 
   async function markAllRead() {
+    // S-A: a second click while the save is in flight is ignored — a
+    // double save could otherwise race its own failure toast.
+    if (busyRef.current) return;
     const previous = sections;
-    const itemKeys = previous.flatMap((s) => s.items.map((i) => notificationItemKey(s.key, i.href)));
-    if (itemKeys.length === 0) return;
-    // P2-D #33 instant-show: flip first, save behind it.
+    if (notificationUnreadTotal(previous) === 0) return;
+    busyRef.current = true;
+    // P2-D #33 instant-show: flip first, save behind it. The flip is a
+    // local action, so it advances the generation (F4): any poll or
+    // feed response gathered before the click can no longer apply.
+    epochRef.current += 1;
     const flipped = sectionsWithAllItemsRead(previous);
     setSections(flipped);
     applyLocalUnread(0);
     let saved = false;
     try {
-      const res = await fetch("/api/notifications/mark-all-read", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ itemKeys }),
-      });
+      // F1: no key list from the client — the endpoint marks the
+      // server's own current feed, all of it.
+      const res = await fetch("/api/notifications/mark-all-read", { method: "POST" });
       saved = res.ok;
     } catch {
       saved = false;
     }
-    if (saved) return;
+    busyRef.current = false;
+    if (saved) {
+      // The save completing advances the generation again (F4):
+      // responses gathered during the flight predate the save.
+      epochRef.current += 1;
+      return;
+    }
     // Failure: restore the pre-click state — unless a newer state has
     // already replaced the flipped one — and say so with an error toast
-    // (which also plays the soft alert, per P2-C #37).
+    // (which also plays the soft alert, per P2-C #37). The rollback
+    // does NOT advance the generation: it restores the pre-click
+    // state, and responses gathered during the flight reflect the
+    // server's unchanged truth, which is exactly that state.
     if (shouldRollbackMarkAll(sectionsRef.current, flipped)) {
       setSections(previous);
       applyLocalUnread(notificationUnreadTotal(previous));
@@ -196,14 +259,21 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
       void fetch("/api/notifications/mark-read", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ itemKey: notificationItemKey(section.key, item.href) }),
+        body: JSON.stringify({ itemKey: notificationItemKey(section.key, item) }),
         keepalive: true,
       }).catch(() => {});
+      // F2: match by the item's read-state key, not its href — two
+      // items can share an href and must flip independently.
+      const clickedKey = notificationItemKey(section.key, item);
       const next = sections.map((s) =>
         s.key !== section.key
           ? s
-          : { ...s, items: s.items.map((i) => (i.href === item.href ? { ...i, read: true } : i)) },
+          : {
+              ...s,
+              items: s.items.map((i) => (notificationItemKey(s.key, i) === clickedKey ? { ...i, read: true } : i)),
+            },
       );
+      epochRef.current += 1;
       setSections(next);
       applyLocalUnread(notificationUnreadTotal(next));
     }
@@ -252,9 +322,9 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
                     See all →
                   </Link>
                 </div>
-                {section.items.map((item) => (
+                {notificationDisplayedItems(section).map((item) => (
                   <Link
-                    key={item.href}
+                    key={notificationItemKey(section.key, item)}
                     href={item.href}
                     className={item.read === true ? "notif-item" : "notif-item notif-item-unread"}
                     onClick={() => onItemClick(section, item)}
@@ -263,9 +333,9 @@ export function NotificationsBell({ sections: initialSections }: { sections: Not
                     {item.label}
                   </Link>
                 ))}
-                {section.count > section.items.length ? (
+                {section.items.length > NOTIFICATION_DISPLAY_LIMIT ? (
                   <div className="small faint" style={{ padding: "2px 12px 6px" }}>
-                    +{section.count - section.items.length} more
+                    +{section.items.length - NOTIFICATION_DISPLAY_LIMIT} more
                   </div>
                 ) : null}
               </div>
