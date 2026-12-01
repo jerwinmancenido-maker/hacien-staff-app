@@ -3,13 +3,32 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BellIcon } from "./Icons";
-import { notificationBadgeTotal, type NotificationSection } from "@/lib/notification-types";
+import {
+  notificationItemKey,
+  notificationUnreadTotal,
+  type NotificationItem,
+  type NotificationSection,
+} from "@/lib/notification-types";
 
-/** S-57: the topbar bell, now real — counts and links, no new page. */
-export function NotificationsBell({ sections }: { sections: NotificationSection[] }) {
+const POLL_MS = 60_000;
+const IDLE_AFTER_MS = 30 * 60_000;
+const IDLE_POLL_MS = 5 * 60_000;
+
+/**
+ * S-57: the topbar bell — counts and links, no new page.
+ * Phase 2 P2-A: the badge counts UNREAD items. Read state is per user
+ * (NotificationRead rows, keyed by section + item href). A light
+ * count-only poll keeps the badge fresh — every 60s while the tab is
+ * visible, no fetches while hidden, backing off to 5 min after 30 min
+ * without interaction. The full feed loads only when the panel opens;
+ * the server-rendered sections are the initial paint.
+ */
+export function NotificationsBell({ sections: initialSections }: { sections: NotificationSection[] }) {
+  const [sections, setSections] = useState(initialSections);
+  const [unread, setUnread] = useState(() => notificationUnreadTotal(initialSections));
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const total = notificationBadgeTotal(sections);
+  const lastActivityRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -27,22 +46,136 @@ export function NotificationsBell({ sections }: { sections: NotificationSection[
     };
   }, [open ]);
 
+  // User activity drives the poll's idle back-off.
+  useEffect(() => {
+    lastActivityRef.current = Date.now();
+    function bump() {
+      lastActivityRef.current = Date.now();
+    }
+    window.addEventListener("pointerdown", bump);
+    window.addEventListener("keydown", bump);
+    return () => {
+      window.removeEventListener("pointerdown", bump);
+      window.removeEventListener("keydown", bump);
+    };
+  }, []);
+
+  // Light count-only poll: badge freshness without refetching the feed.
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+    function schedule(delay: number) {
+      timer = window.setTimeout(() => void tick(), delay);
+    }
+    async function tick() {
+      if (cancelled) return;
+      if (!document.hidden) {
+        try {
+          const res = await fetch("/api/notifications/count", { headers: { accept: "application/json" } });
+          if (res.ok) {
+            const data = (await res.json()) as { unread?: unknown };
+            if (!cancelled && typeof data.unread === "number") setUnread(data.unread);
+          }
+        } catch {
+          // Keep the last known count; the next tick retries.
+        }
+      }
+      if (cancelled) return;
+      schedule(Date.now() - lastActivityRef.current >= IDLE_AFTER_MS ? IDLE_POLL_MS : POLL_MS);
+    }
+    function onVisibility() {
+      if (document.hidden || cancelled) return;
+      if (timer !== undefined) window.clearTimeout(timer);
+      schedule(1_000);
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule(POLL_MS);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  async function refreshFeed() {
+    try {
+      const res = await fetch("/api/notifications/feed", { headers: { accept: "application/json" } });
+      if (!res.ok) return;
+      const data = (await res.json()) as { sections?: NotificationSection[] };
+      if (Array.isArray(data.sections)) {
+        setSections(data.sections);
+        setUnread(notificationUnreadTotal(data.sections));
+      }
+    } catch {
+      // Keep the last known feed.
+    }
+  }
+
+  function toggleOpen() {
+    if (!open) void refreshFeed();
+    setOpen((prev) => !prev);
+  }
+
+  async function markAllRead() {
+    const itemKeys = sections.flatMap((s) => s.items.map((i) => notificationItemKey(s.key, i.href)));
+    try {
+      const res = await fetch("/api/notifications/mark-all-read", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ itemKeys }),
+      });
+      if (!res.ok) return;
+    } catch {
+      return;
+    }
+    const next = sections.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, read: true })) }));
+    setSections(next);
+    setUnread(0);
+  }
+
+  function onItemClick(section: NotificationSection, item: NotificationItem) {
+    if (item.read !== true) {
+      // Fire and forget (keepalive): the row is written while navigation proceeds.
+      void fetch("/api/notifications/mark-read", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ itemKey: notificationItemKey(section.key, item.href) }),
+        keepalive: true,
+      }).catch(() => {});
+      const next = sections.map((s) =>
+        s.key !== section.key
+          ? s
+          : { ...s, items: s.items.map((i) => (i.href === item.href ? { ...i, read: true } : i)) },
+      );
+      setSections(next);
+      setUnread(notificationUnreadTotal(next));
+    }
+    setOpen(false);
+  }
+
   return (
     <div className="notif-bell" ref={ref}>
       <button
         type="button"
         className="topbar-icon-btn"
-        aria-label={total > 0 ? `${total} notifications` : "Notifications"}
+        aria-label={unread > 0 ? `${unread} unread notifications` : "Notifications"}
         title="Notifications"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={toggleOpen}
       >
         <BellIcon size={16} />
-        {total > 0 ? <span className="notif-badge">{total > 99 ? "99+" : total}</span> : null}
+        {unread > 0 ? <span className="notif-badge">{unread > 99 ? "99+" : unread}</span> : null}
       </button>
       {open ? (
         <div className="notif-panel" role="menu">
+          {unread > 0 ? (
+            <div className="notif-panel-head">
+              <button type="button" className="btn-link small" onClick={() => void markAllRead()}>
+                Mark all read
+              </button>
+            </div>
+          ) : null}
           {sections.length === 0 ? (
             <p className="faint small" style={{ padding: "8px 12px" }}>
               Nothing needs attention right now.
@@ -59,7 +192,13 @@ export function NotificationsBell({ sections }: { sections: NotificationSection[
                   </Link>
                 </div>
                 {section.items.map((item) => (
-                  <Link key={item.href} href={item.href} className="notif-item" onClick={() => setOpen(false)}>
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={item.read === true ? "notif-item" : "notif-item notif-item-unread"}
+                    onClick={() => onItemClick(section, item)}
+                  >
+                    {item.read === true ? null : <span className="notif-dot" aria-hidden="true" />}
                     {item.label}
                   </Link>
                 ))}

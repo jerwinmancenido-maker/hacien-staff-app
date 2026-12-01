@@ -8,6 +8,7 @@ import { money } from "@/lib/documents/common";
 import { countWarrantiesEndingSoon, listWarrantiesEndingSoon } from "@/lib/purchasing/views";
 import { storeOrderBellData } from "@/lib/store-orders/views";
 import type { NotificationSection } from "./notification-types";
+import { annotateNotificationReads } from "./notification-reads";
 export type { NotificationItem, NotificationSection } from "./notification-types";
 
 /**
@@ -27,7 +28,7 @@ export type { NotificationItem, NotificationSection } from "./notification-types
  *   warranty ends in the next 30 Manila days (everyone with view).
  */
 
-export async function getNotifications(user: PermissionUser): Promise<NotificationSection[]> {
+export async function getNotifications(user: PermissionUser & { id: string }): Promise<NotificationSection[]> {
   const today = manilaToday();
   const sections: NotificationSection[] = [];
 
@@ -212,5 +213,6 @@ export async function getNotifications(user: PermissionUser): Promise<Notificati
     });
   }
 
-  return sections;
+  // P2-A: flag each listed item read/unread for this user (one query).
+  return annotateNotificationReads(user.id, sections);
 }

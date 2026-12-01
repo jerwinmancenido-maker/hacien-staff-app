@@ -2811,6 +2811,23 @@ pre.json {
 .notif-item:hover {
   background: var(--hover);
 }
+.notif-panel-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: calc(2px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+}
+.notif-item-unread {
+  font-weight: 600;
+}
+.notif-dot {
+  display: inline-block;
+  width: calc(7px * var(--ui-scale, 1));
+  height: calc(7px * var(--ui-scale, 1));
+  margin-right: calc(7px * var(--ui-scale, 1));
+  border-radius: 50%;
+  background: var(--blue);
+  vertical-align: middle;
+}
 /* Desktop: inline search field only (must follow .topbar-icon-btn so display wins). */
 .topbar-search-toggle {
   display: none;
