@@ -41,7 +41,7 @@ describe("F16 list tables join the no-wrap protection", () => {
 describe("F16 audit log fits the settings column", () => {
   it("DataTable accepts a wrap class and the audit log removes the 640px floor", () => {
     expect(read("src/components/DataTable.tsx")).toContain("wrapClassName");
-    expect(read("src/app/(app)/settings/AuditLogTab.tsx")).toContain('wrapClassName="audit-log-table"');
+    expect(read("src/app/(app)/settings/AuditLogTab.tsx")).toContain('wrapClassName="audit-log-table phone-cards"');
     expect(css).toMatch(/\.table-wrap\.audit-log-table table\.list \{\s*min-width: 0;/);
   });
 });

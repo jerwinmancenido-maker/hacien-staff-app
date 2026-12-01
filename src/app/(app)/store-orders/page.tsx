@@ -88,7 +88,7 @@ export default async function StoreOrdersPage({
           }
         />
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap phone-cards">
           <table className="list" aria-label="Store orders">
             <thead>
               <tr>
@@ -103,21 +103,21 @@ export default async function StoreOrdersPage({
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td data-col="number">
+                  <td data-col="number" data-label="Order">
                     <Link href={`/store-orders/${r.id}`}>{r.number}</Link>
                     <div className="small faint">Paid {formatDateTime(r.paidAt)}</div>
                     {renewalsOnly && r.nextTermEndDate ? (
                       <div className="small faint">Term ends {formatDate(r.nextTermEndDate)}</div>
                     ) : null}
                   </td>
-                  <td className="col-phone-cap">
+                  <td className="col-phone-cap" data-label="Buyer">
                     {r.buyerName}
                     <div className="small faint">
                       {r.matchedCustomerName ? `Match proposed: ${r.matchedCustomerName}` : "No customer match proposed"}
                     </div>
                   </td>
-                  <td className="col-phone-hide">{r.gatewayName}</td>
-                  <td className="num col-phone-hide">
+                  <td className="col-phone-hide" data-label="Gateway">{r.gatewayName}</td>
+                  <td className="num col-phone-hide" data-label="Lines">
                     {r.lineCount}
                     {r.unmappedCount > 0 ? (
                       <div>
@@ -125,8 +125,8 @@ export default async function StoreOrdersPage({
                       </div>
                     ) : null}
                   </td>
-                  <td className="num">{formatPeso(r.amountPaid)}</td>
-                  <td data-col="status">
+                  <td className="num" data-label="Amount paid">{formatPeso(r.amountPaid)}</td>
+                  <td data-col="status" data-label="Status">
                     <Chip tone={r.displayStatus === "PAID" ? "amber" : r.displayStatus === "DONE" ? "green" : "grey"}>
                       {storeOrderDisplayLabel(r.displayStatus)}
                     </Chip>

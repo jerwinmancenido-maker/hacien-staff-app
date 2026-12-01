@@ -117,7 +117,7 @@ export async function AuditLogTab({ search }: { search: Search }) {
       ) : (
         <>
           <DataTable
-            wrapClassName="audit-log-table"
+            wrapClassName="audit-log-table phone-cards"
             label="Audit log"
             columns={[
               { key: "when", label: "When" },

@@ -74,6 +74,7 @@ export default async function MessagesPage() {
       ) : (
         <DataTable
           label="Message send log"
+          wrapClassName="phone-cards"
           columns={[
             { key: "when", label: "When" },
             { key: "channel", label: "Channel" },

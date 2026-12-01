@@ -46,22 +46,22 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
           <table className="list" aria-label="Operational profit by business">
             <thead>
               <tr>
-                <th>Business</th>
-                <th className="num">Orders</th>
+                <th className="col-phone-cap">Business</th>
+                <th className="num col-phone-hide">Orders</th>
                 <th className="num">Recorded sales</th>
                 <th className="num col-phone-hide col-tab-hide">Supplier costs</th>
-                <th className="num">Expenses</th>
+                <th className="num col-phone-hide">Expenses</th>
                 <th className="num">Profit</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.label} style={r.label === "All businesses" ? { fontWeight: 600 } : undefined}>
-                  <td>{r.label}</td>
-                  <td className="num">{r.orderCount}</td>
+                  <td className="col-phone-cap">{r.label}</td>
+                  <td className="num col-phone-hide">{r.orderCount}</td>
                   <td className="num">{formatPeso(r.sales)}</td>
                   <td className="num col-phone-hide col-tab-hide">{formatPeso(r.supplierCosts)}</td>
-                  <td className="num">{formatPeso(r.expenses)}</td>
+                  <td className="num col-phone-hide">{formatPeso(r.expenses)}</td>
                   <td className="num">{formatPeso(r.profit)}</td>
                 </tr>
               ))}

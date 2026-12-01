@@ -94,7 +94,7 @@ export function DataTable({ columns, rows, label, wrapClassName }: { columns: Co
               }}
             >
               {columns.map((c, i) => (
-                <td key={c.key} className={cellClass(c)} data-col={c.key}>
+                <td key={c.key} className={cellClass(c)} data-col={c.key} data-label={c.label || undefined}>
                   {i === 0 && row.href ? <a href={row.href} className="row-stretched-link" tabIndex={-1} aria-hidden /> : null}
                   {row.cells[c.key]}
                 </td>

@@ -64,7 +64,7 @@ export default async function PaymentRequestsPage() {
           {queue.pending.length === 0 ? (
             <EmptyState line="Nothing is waiting for approval." />
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap phone-cards">
               <table className="list" aria-label="Payment requests waiting for approval">
                 <thead>
                   <tr>
@@ -78,13 +78,13 @@ export default async function PaymentRequestsPage() {
                 <tbody>
                   {queue.pending.map((r) => (
                     <tr key={r.id}>
-                      <td>
+                      <td data-label="Supplier / bill">
                         <BillCell r={r} />
                         {r.note && <div className="small faint">“{r.note}”</div>}
                       </td>
-                      <td className="num strong">{formatPeso(r.amount)}</td>
-                      <td data-col="date">{day(r.dueDate)}</td>
-                      <td className="small">{r.requestedBy.name}</td>
+                      <td className="num strong" data-label="Amount">{formatPeso(r.amount)}</td>
+                      <td data-col="date" data-label="Pay by">{day(r.dueDate)}</td>
+                      <td className="small" data-label="Requested by">{r.requestedBy.name}</td>
                       <td style={{ textAlign: "right" }}>
                         <PaymentRequestActions
                           approveAction={approvePaymentRequestAction.bind(null, r.id)}
@@ -111,7 +111,7 @@ export default async function PaymentRequestsPage() {
           {queue.approved.length === 0 ? (
             <EmptyState line="No approved requests are waiting to be paid." />
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap phone-cards">
               <table className="list" aria-label="Approved payment requests">
                 <thead>
                   <tr>
@@ -125,12 +125,12 @@ export default async function PaymentRequestsPage() {
                 <tbody>
                   {queue.approved.map((r) => (
                     <tr key={r.id}>
-                      <td>
+                      <td data-label="Supplier / bill">
                         <BillCell r={r} />
                       </td>
-                      <td className="num strong">{formatPeso(r.amount)}</td>
-                      <td data-col="date">{day(r.dueDate)}</td>
-                      <td className="small">{r.decidedBy?.name ?? "—"}</td>
+                      <td className="num strong" data-label="Amount">{formatPeso(r.amount)}</td>
+                      <td data-col="date" data-label="Pay by">{day(r.dueDate)}</td>
+                      <td className="small" data-label="Approved by">{r.decidedBy?.name ?? "—"}</td>
                       {canPay && (
                         <td style={{ textAlign: "right" }}>
                           <Link
@@ -158,7 +158,7 @@ export default async function PaymentRequestsPage() {
         {queue.mine.length === 0 ? (
           <EmptyState line="You haven't requested any payments yet. Open a purchase order's Bills tab and choose “Request payment” on a bill." />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list" aria-label="My payment requests">
               <thead>
                 <tr>
@@ -172,15 +172,15 @@ export default async function PaymentRequestsPage() {
               <tbody>
                 {queue.mine.map((r) => (
                   <tr key={r.id}>
-                    <td>
+                    <td data-label="Supplier / bill">
                       <BillCell r={r} />
                     </td>
-                    <td className="num strong">{formatPeso(r.amount)}</td>
-                    <td data-col="date">{day(r.dueDate)}</td>
-                    <td>
+                    <td className="num strong" data-label="Amount">{formatPeso(r.amount)}</td>
+                    <td data-col="date" data-label="Pay by">{day(r.dueDate)}</td>
+                    <td data-label="Status">
                       <PaymentRequestStatusChip status={r.status} />
                     </td>
-                    <td className="small">
+                    <td className="small" data-label="Decision / payment">
                       {r.status === "PAID" && r.payment ? (
                         <>
                           Paid by <Link href={`/payables/payments/${r.payment.id}`}>{r.payment.number}</Link>
