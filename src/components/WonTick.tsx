@@ -13,8 +13,15 @@ export function WonTick() {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (window.sessionStorage.getItem("hacien-won-tick") !== "1") return;
-    window.sessionStorage.removeItem("hacien-won-tick");
+    let won = false;
+    try {
+      won = window.sessionStorage.getItem("hacien-won-tick") === "1";
+      if (won) window.sessionStorage.removeItem("hacien-won-tick");
+    } catch {
+      // Storage blocked: the tick is a nicety — never take the page down.
+      return;
+    }
+    if (!won) return;
     const el = ref.current;
     if (!el) return;
     el.classList.add("won-tick-show");

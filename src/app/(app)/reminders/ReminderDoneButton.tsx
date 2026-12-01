@@ -55,6 +55,8 @@ export function ReminderDoneButton({
     busyRef.current = true;
     try {
       await undoAction();
+    } catch {
+      showToast({ message: "Could not undo. The reminder is unchanged — try again.", kind: "error" });
     } finally {
       busyRef.current = false;
       setPending(false);
@@ -87,6 +89,8 @@ export function ReminderDoneButton({
           },
         });
       }
+    } catch {
+      showToast({ message: "Could not save. The reminder is unchanged — try again.", kind: "error" });
     } finally {
       savingRef.current = false;
       if (saved && !isDone) {

@@ -21,7 +21,15 @@ export function CountUpPeso({ amount }: { amount: number }) {
     const reduced =
       document.documentElement.dataset.motion === "reduce" ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || window.sessionStorage.getItem("hacien-counted") === "1") return;
+    let counted = false;
+    try {
+      counted = window.sessionStorage.getItem("hacien-counted") === "1";
+    } catch {
+      // Storage blocked: treat as counted — the final value is already
+      // rendered, so simply skip the animation.
+      counted = true;
+    }
+    if (reduced || counted) return;
     // Every KPI on the page must count together on the first visit: the
     // first counter to mount opens a short claim window instead of
     // setting the session flag at once (the first version set it in the
@@ -30,7 +38,11 @@ export function CountUpPeso({ amount }: { amount: number }) {
     if (!claimWindowOpen) {
       claimWindowOpen = true;
       window.setTimeout(() => {
-        window.sessionStorage.setItem("hacien-counted", "1");
+        try {
+          window.sessionStorage.setItem("hacien-counted", "1");
+        } catch {
+          // Storage blocked: the flag simply never persists.
+        }
         claimWindowOpen = false;
       }, 100);
     }

@@ -7,9 +7,14 @@
  *  B save pop — triangle 620 → 310 Hz, 90ms, gain 0.25
  *  C soft alert — sine E4 → C4, 220ms, gain 0.20
  */
-function ctx(): AudioContext {
-  const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  return new AC();
+let sharedCtx: AudioContext | null = null;
+
+function ctx(): AudioContext | null {
+  const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return null;
+  if (!sharedCtx) sharedCtx = new AC();
+  if (sharedCtx.state !== "running") void sharedCtx.resume();
+  return sharedCtx;
 }
 
 function tone(
@@ -39,15 +44,18 @@ function tone(
 export function SoundPreview() {
   const playA = () => {
     const ac = ctx();
+    if (!ac) return;
     tone(ac, "sine", 659.25, 659.25, 0, 160, 0.25);
     tone(ac, "sine", 880, 880, 0.16, 160, 0.25);
   };
   const playB = () => {
     const ac = ctx();
+    if (!ac) return;
     tone(ac, "triangle", 620, 310, 0, 90, 0.25);
   };
   const playC = () => {
     const ac = ctx();
+    if (!ac) return;
     tone(ac, "sine", 329.63, 261.63, 0, 220, 0.2);
   };
   return (

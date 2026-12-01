@@ -20,7 +20,18 @@ export function Toaster() {
     function onToast(e: Event) {
       const req = (e as CustomEvent<ToastRequest>).detail;
       const id = nextId.current++;
-      setToasts((cur) => [...cur.slice(-2), { ...req, id }]);
+      setToasts((cur) => {
+        const next = [...cur, { ...req, id }];
+        // Cap at 3, but errors stay until closed by contract, and a
+        // toast carrying an action (Undo) must live out its window:
+        // evict the oldest toast that is neither kind; a protected
+        // toast is evicted only when all three slots hold protected ones.
+        while (next.length > 3) {
+          const idx = next.findIndex((t) => t.kind !== "error" && !t.actionLabel);
+          next.splice(idx === -1 ? 0 : idx, 1);
+        }
+        return next;
+      });
       if (req.kind !== "error") {
         const ms = req.durationMs ?? 5000;
         window.setTimeout(() => {
