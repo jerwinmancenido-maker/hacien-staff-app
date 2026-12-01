@@ -107,3 +107,9 @@ export const ChevronRightIcon = ({ size }: P) => (
 export const PanelLeftIcon = ({ size }: P) => (
   <svg {...base(size)}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9.5 4v16" /></svg>
 );
+export const SoundOnIcon = ({ size }: P) => (
+  <svg {...base(size)}><path d="M11 5 6 9H3v6h3l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8" /></svg>
+);
+export const SoundOffIcon = ({ size }: P) => (
+  <svg {...base(size)}><path d="M11 5 6 9H3v6h3l5 4z" /><path d="m16 9.5 5 5M21 9.5l-5 5" /></svg>
+);

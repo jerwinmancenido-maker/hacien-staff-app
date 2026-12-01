@@ -22,6 +22,7 @@ import { Breadcrumb, BreadcrumbLabelProvider, ListQueryRecorder, SidebarNav } fr
 import { setSidebarHiddenAction } from "./account/actions";
 import { Avatar } from "@/components/ui";
 import { NotificationsBell } from "@/components/NotificationsBell";
+import { SoundSwitch } from "@/components/SoundSwitch";
 import { getNotifications } from "@/lib/notifications";
 import { countPaidStoreOrders } from "@/lib/store-orders/views";
 import { TopbarSearch } from "@/components/TopbarSearch";
@@ -124,6 +125,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <>
       <TopbarSearch />
       <NotificationsBell sections={notifications} />
+      <SoundSwitch userId={user.id} />
       <AccountMenu
         name={user.name}
         role={roleLabel(user)}

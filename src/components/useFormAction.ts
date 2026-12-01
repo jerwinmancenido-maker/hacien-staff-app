@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { showToast } from "@/lib/toast";
+import { playSavePop } from "@/lib/sound";
 import type { FormState } from "@/lib/validation/forms";
 
 /** Fired when a form save comes back session-expired; SessionExpiredBanner listens. */
@@ -59,6 +60,9 @@ export function useFormAction(
     toasted.current = state;
     if (state.ok) {
       showToast({ message: opts.savedMessage, kind: "ok" });
+      // Phase 2 P2-C #36: the save pop (sound B) rides the same
+      // established save-feedback point, when the user's switch is on.
+      playSavePop();
     } else if (state.fieldErrors && Object.keys(state.fieldErrors).length > 0) {
       showToast({ message: "Not saved. Fix the marked fields and try again.", kind: "error" });
     } else if (state.message) {
