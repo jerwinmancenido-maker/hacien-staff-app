@@ -33,6 +33,11 @@ const nextConfig: NextConfig = {
   experimental: {
     cpus: 1,
     workerThreads: false,
+    // #45 (instant second visit): a repeat visit within 30 s renders from
+    // the client router cache instead of re-fetching. Saves still call
+    // router.refresh() and a hard reload always fetches fresh; pages stay
+    // force-dynamic on the server — this governs only the client cache.
+    staleTimes: { dynamic: 30 },
     serverActions: { bodySizeLimit: bodyLimit },
     proxyClientMaxBodySize: bodyLimit,
   },
