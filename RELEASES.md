@@ -6,6 +6,31 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 15 — Dependency security bumps (2026-12-01)
+
+Status: LIVE — deployed 2026-12-01, build completed ~22:02 PHT.
+Deployed head: main 1dc560ecad9659d6cf1f6cdef4eb26efbd960fb1.
+Hostinger build: 01a231e5-cbf0-7203-9459-29d0b91fcf46 (completed).
+Archive: hsa-1dc560e-20261201.zip (44,874,231 bytes, sha256 babc4cda899ae2af7e5e0bb4c81fe1226c395a1faee1b8268d36108bbda6d945).
+Live smoke: GET https://app.haciensolutions.com/login returned 200 on the new build.
+Backup: live-backup-pre-release13-20261201.sql.gz (proven for Release 13; this release changes no data and has no migration).
+Rollback: redeploy archive hsa-1be867e-20261201.zip (Release 14).
+PRs: #421 (the change), #422 (release to main).
+
+### Fixed
+- Two packages under the app carried known security flaws, found by
+  Hostinger's 2026-12-01 scan and triaged under dependency_vuln_triage:
+  cross-spawn 7.0.6 -> 7.1.2 (critical on paper — a Windows-only flaw in a
+  dev-only tool; not reachable on the live Linux app) and glob
+  14.0.4 -> 14.0.7 (moderate; build-time tooling only). Lockfile only —
+  no app code changed.
+
+### Added / Changed / Removed
+- Nothing added, changed or removed. The Prisma/effect item from the
+  same scan stays parked by triage verdict: not reachable in the running
+  app, waiting on a Prisma release whose @prisma/config pins
+  effect >= 3.22.1.
+
 ## Release 14 — Row fade softened (2026-12-01)
 
 Status: LIVE — deployed 2026-12-01, build completed ~17:09 PHT.
