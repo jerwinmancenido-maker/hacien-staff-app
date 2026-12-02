@@ -10965,3 +10965,175 @@ a.home-count {
     max-height: 62vh;
   }
 }
+
+/* ==========================================================================
+   Release 19 (Done Review Step 3) — unified checkbox look.
+   Approved by Jerwin at the Step 2 prototype tap (2026-12-03), bulk
+   confirmation included. One look for Kind A (.check) + Kind B (bare
+   native) — census: step2-census.md, 37 inputs; the real input stays in
+   the DOM as the form's source of truth, only its paint changes.
+   Screen-only: prints keep the incumbent rendering.
+
+   FORM: check draw — the tick draws in over --motion-slow (250ms) while
+   the blue fill fades in over --motion-fast (100ms), both ease-out,
+   echoing the app's own won-draw stroke precedent. No stagger.
+   SIZES: 18px desktop (the incumbent .check size), 32px phone (the
+   incumbent phone rule — restated here so this block owns its phone
+   size); the phone hit area is the label row around the 32px box.
+   Radius 5px desktop / 8px phone: the UNSLOP Soft scale has no
+   sub-control step; 5px is its proportion at 18px.
+   Kind C (.create-pos, .wh-pick-row) is handed back to its incumbent
+   native rendering further down — bespoke, out of this restyle.
+   ========================================================================== */
+@media screen {
+  input[type="checkbox"] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    width: calc(18px * var(--ui-scale, 1));
+    height: calc(18px * var(--ui-scale, 1));
+    flex: 0 0 auto;
+    margin: 0;
+    vertical-align: middle;
+    background: var(--card);
+    border: calc(1.5px * var(--ui-scale, 1)) solid var(--text-3);
+    border-radius: calc(5px * var(--ui-scale, 1));
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      border-color var(--motion-fast) var(--motion-ease);
+  }
+  input[type="checkbox"]::before {
+    content: "";
+    width: calc(9px * var(--ui-scale, 1));
+    height: calc(5px * var(--ui-scale, 1));
+    border-left: calc(2px * var(--ui-scale, 1)) solid #fff;
+    border-bottom: calc(2px * var(--ui-scale, 1)) solid #fff;
+    transform: rotate(-45deg) translateY(calc(-1px * var(--ui-scale, 1)));
+    clip-path: inset(0 100% 0 0);
+  }
+  input[type="checkbox"]:hover {
+    border-color: var(--text-2);
+  }
+  input[type="checkbox"]:checked {
+    background: var(--blue);
+    border-color: var(--blue);
+  }
+  input[type="checkbox"]:checked::before {
+    clip-path: inset(0 0 0 0);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    input[type="checkbox"]:checked::before {
+      animation: check-draw var(--motion-slow) var(--motion-ease);
+    }
+  }
+  @keyframes check-draw {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+  input[type="checkbox"]:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+  input[type="checkbox"]:disabled {
+    background: var(--fill);
+    border-color: var(--border);
+    cursor: not-allowed;
+  }
+  input[type="checkbox"]:disabled:checked {
+    background: var(--fill);
+  }
+  input[type="checkbox"]:disabled:checked::before {
+    border-color: var(--text-3);
+  }
+
+  /* Phone: the box is 32px, as the incumbent phone rule already holds
+     every checkbox; the tick scales with the box. */
+  @media (max-width: 640px) {
+    input[type="checkbox"] {
+      width: 32px;
+      height: 32px;
+      border-width: 2px;
+      border-radius: 8px;
+    }
+    input[type="checkbox"]::before {
+      width: 15px;
+      height: 8px;
+      border-left-width: 3px;
+      border-bottom-width: 3px;
+    }
+  }
+
+  /* Kind C hand-back — Create POs + the withholding picker keep their
+     incumbent native rendering (bespoke, out of the restyle). Only the
+     properties the unified look paints are handed back; each surface's
+     own sizing rules (Create POs 18px, picker auto) are left to govern. */
+  .create-pos input[type="checkbox"],
+  .wh-pick-row input[type="checkbox"] {
+    -webkit-appearance: auto;
+    appearance: auto;
+    display: revert;
+    margin: revert;
+    vertical-align: revert;
+    background: revert;
+    border: revert;
+    border-radius: revert;
+    box-shadow: none;
+    transition: none;
+  }
+  .wh-pick-row input[type="checkbox"] {
+    width: auto;
+    height: auto;
+  }
+  .create-pos input[type="checkbox"]::before,
+  .wh-pick-row input[type="checkbox"]::before {
+    content: none;
+  }
+
+  /* Create POs bulk confirmation (Step 2 tap ruled it in): when every
+     selectable line is selected, the select-all row itself confirms —
+     blue-tint wash + a state label. Pure CSS on purpose: the toggle-all
+     input is controlled, checked={allChecked} where allChecked is
+     derived in CreatePosForm as "at least one open line and every open
+     line checked" — so this row's :checked IS "all open lines
+     selected", and the confirmation appears and clears the instant the
+     selection changes, with no script. The row boxes are Kind C native
+     and change instantly: on this bulk surface nothing animates. */
+  .select-all-row {
+    border-radius: var(--radius-sm);
+    transition: background-color var(--motion-base) var(--motion-ease);
+  }
+  .select-all-row:has(input[type="checkbox"]:checked) {
+    background: var(--blue-tint);
+  }
+  .select-all-row:has(input[type="checkbox"]:checked) label::after {
+    content: " — all open lines selected";
+    color: var(--blue-dark);
+    font-weight: 600;
+  }
+
+  /* Reduced motion = instant, fill and tick alike. */
+  @media (prefers-reduced-motion: reduce) {
+    input[type="checkbox"],
+    .select-all-row {
+      transition: none;
+    }
+  }
+
+  /* Forced colours (Windows High Contrast): hand the control back to
+     the OS palette — native rendering, no custom paint. */
+  @media (forced-colors: active) {
+    input[type="checkbox"] {
+      -webkit-appearance: auto;
+      appearance: auto;
+    }
+    input[type="checkbox"]::before {
+      content: none;
+    }
+  }
+}
