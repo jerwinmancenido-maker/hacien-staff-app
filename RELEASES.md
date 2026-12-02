@@ -6,6 +6,33 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 18 — Editor phone fix (2026-12-02)
+
+Status: LIVE — deployed 2026-12-02, build completed 21:37 PHT.
+Deployed head: main 72c4ae17d628ac262d94b0922cc6299ef51d88e7.
+Hostinger build: 01a236f7-4ac8-71b0-9f63-455dada88c4d (completed 2026-12-02 21:37:33 PHT).
+Archive: hsa-72c4ae1-20261202.zip (sha256 fd8c80656c87639c467b21913c62dc4e059ca21e7e33283b5995fbf501c3cc4e).
+Live smoke: GET https://app.haciensolutions.com/login returned 200 on the new build.
+Backup: live-backup-pre-release18-20261202.sql.gz (71 tables, sha256 83a50f62d5aa0676f65f8ac4c03d2cbda4385c36e9262a88a0205faec1780b76) — a fresh export taken before this deploy.
+Rollback: redeploy archive hsa-1c58ae6-20261202.zip (Release 17).
+PRs: #432 (editor phone fix to staging), #433 (release to main).
+Migration: none — CSS-only change.
+Known limits: the other entry tables (receiving, returns, supplier bills/payments, collections, create-POs, delivery entry) still side-scroll on phones — a named follow-up batch, not part of this release; the closed-select company-name truncation at 390px is pre-existing and out of scope.
+
+### Added
+- Nothing added.
+
+### Changed
+- Nothing changed beyond the fix below.
+
+### Fixed
+- On phones, the quote editor's item cards now use the approved layout: the product sits on top, then Qty / Unit / Price full-width underneath, the item actions live in a proper 40px button row instead of a cramped block over the search box, and the card layout now covers screens up to 767px wide — the in-between squeeze zone Jerwin's screenshot showed is gone.
+- The Sales Order and Purchase Order editors stack their fields on phones, but Qty, Unit, Supplier, Unit cost, Price and withholding were crushed to a few pixels wide — a line could be read but barely edited. They now open at full usable width.
+- The editor top bar's hint text was clipped at the phone screen's right edge; it now gets its own full-width row on phones.
+
+### Removed
+- Nothing removed.
+
 ## Release 17 — Look & Feel Phase 3 (phone batch) (2026-12-02)
 
 Status: LIVE — deployed 2026-12-02, build completed 20:35 PHT.
