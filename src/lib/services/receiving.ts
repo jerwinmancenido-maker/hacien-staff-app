@@ -19,6 +19,7 @@ import { voidReasonSchema } from "../validation/quotes";
 import { normalizeSerialNumbers } from "../serials";
 import { createAttachments, discardUploads, prepareUploads, type UploadFile } from "./attachments";
 import { notifyGoodsReceived } from "./receiving-notify";
+import { notifyPushForSection } from "./push";
 import { assertPeriodOpen } from "./period-close";
 import { autoCloseReminders } from "./reminders";
 
@@ -156,6 +157,8 @@ export async function postReceivingReport(purchaseOrderId: string, input: Receip
     // mail failure is logged + audited, the receiving stands) - the extra
     // catch is belt-and-braces so the posting path cannot change.
     await notifyGoodsReceived(posted.id).catch(() => {});
+    // Phase 3 P3-E (#64): phone push for the same event (post-commit, never throws).
+    await notifyPushForSection("goods-received").catch(() => {});
     return posted;
   } catch (e) {
     await discardUploads(uploads);

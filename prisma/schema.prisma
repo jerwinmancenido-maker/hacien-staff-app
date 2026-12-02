@@ -57,6 +57,7 @@ model User {
   auditLogs     AuditLog[]
   settingsSaves SettingsVersion[]
   notificationReads NotificationRead[]
+  pushSubscriptions PushSubscription[]
 
   quotesCreated      Quote[]            @relation("QuoteCreatedBy")
   quotesUpdated      Quote[]            @relation("QuoteUpdatedBy")
@@ -118,6 +119,30 @@ model NotificationRead {
   readAt  DateTime @default(now())
 
   @@unique([userId, itemKey])
+  @@index([userId])
+}
+
+// Phase 3 P3-E (#64): one row per opted-in device for Web Push. A row
+// exists only while the user keeps phone alerts ON for that device —
+// turning the toggle off deletes the row, so presence IS the opt-in.
+// The endpoint + keys are the browser's push subscription, not secrets
+// of ours; they are still never logged or printed.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @db.VarChar(512)
+  p256dh    String   @db.VarChar(191)
+  auth      String   @db.VarChar(191)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  // Set when the user turns phone alerts off on this device, or when
+  // the push service reports the subscription gone (404/410). A live
+  // (null) row IS the opt-in; this app never hard-deletes
+  // (src/lib/no-delete.ts), so opt-out is a revoke, not a delete.
+  revokedAt DateTime?
+
+  @@unique([userId, endpoint])
   @@index([userId])
 }
 
