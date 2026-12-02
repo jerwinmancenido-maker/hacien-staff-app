@@ -48,7 +48,7 @@ export default async function Withholding2307Page({
           <table className="list" aria-label="2307s">
             <thead>
               <tr>
-                <th>Customer</th>
+                <th className="col-phone-cap col-tab-cap">Customer</th>
                 <th>Billing</th>
                 <th className="col-phone-hide">Collection</th>
                 <th className="col-phone-hide">ATC</th>
@@ -69,10 +69,10 @@ export default async function Withholding2307Page({
               ) : (
                 rows.map((r) => (
                   <tr key={`${r.parentId}-${r.id}`}>
-                    <td>
+                    <td className="col-phone-cap col-tab-cap">
                       <Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link>
                     </td>
-                    <td data-col="number">
+                    <td>
                       {r.billing ? (
                         <Link href={`/billing/billings/${r.billing.id}`}>
                           #{formatBookletNumber(r.billing.invoiceNo)} · {r.billing.number}

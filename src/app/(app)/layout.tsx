@@ -28,6 +28,8 @@ import { SoundSwitch } from "@/components/SoundSwitch";
 import { getNotifications } from "@/lib/notifications";
 import { countPaidStoreOrders } from "@/lib/store-orders/views";
 import { TopbarSearch } from "@/components/TopbarSearch";
+import { FinderPalette } from "@/components/FinderPalette";
+import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
 
 export const dynamic = "force-dynamic";
 
@@ -150,6 +152,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <SessionExpiredBanner />
         <OfflineNotice />
         <UnsavedChangesGuard />
+        <FinderPalette />
+        <KeyboardShortcuts />
         <Toaster />
         <Suspense fallback={null}>
           <ListQueryRecorder />

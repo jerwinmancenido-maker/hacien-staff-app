@@ -42,6 +42,12 @@
   /* 1 on desktop and tablet. Phones (screen ≤640px) set 0.65. Lengths are
      calc(Npx * var(--ui-scale, 1)), so a missing variable still means Npx. */
   --ui-scale: 1;
+  /* Text has its own variable (Phase 3 #58): font-size is
+     calc(Npx * var(--ui-text-scale, 1)). It is 1 at EVERY width — the
+     phone 0.65 scale shrinks geometry only, never text, so phone text
+     keeps its desktop size. The phone block below pins body text to
+     13px and floors the smallest text at 11px. */
+  --ui-text-scale: 1;
   --ink: #0a0a0a;
   --white: #ffffff;
   --grey-50: #fafafa;
@@ -125,7 +131,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -181,7 +187,7 @@ textarea {
   color: var(--text-3);
 }
 .small {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .sr-only {
   position: absolute;
@@ -279,7 +285,7 @@ textarea {
 }
 
 .nav-label {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -366,7 +372,7 @@ textarea {
 }
 .nav-item .soon-tag {
   margin-left: auto;
-  font-size: calc(10px * var(--ui-scale, 1));
+  font-size: calc(10px * var(--ui-text-scale, 1));
   color: var(--text-3);
   background: var(--fill);
   border-radius: calc(999px * var(--ui-scale, 1));
@@ -383,7 +389,7 @@ textarea {
   background: var(--card);
   border: 1px solid var(--danger-outline);
   color: var(--red);
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   line-height: calc(16px * var(--ui-scale, 1));
   text-align: center;
   white-space: nowrap;
@@ -407,7 +413,7 @@ a.tracker-card:hover {
   border-color: var(--text-3);
 }
 .tracker-card .label {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-2);
 }
 .tracker-card .value {
@@ -479,14 +485,14 @@ a.tracker-card:hover {
   color: var(--text);
   display: inline-grid;
   place-items: center;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   font-weight: 600;
   flex-shrink: 0;
 }
 .avatar.sm {
   width: calc(28px * var(--ui-scale, 1));
   height: calc(28px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
 }
 .avatar.dark {
   background: #0a0a0a;
@@ -512,7 +518,7 @@ a.tracker-card:hover {
 }
 .crumbs {
   color: var(--text-3);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .crumbs b {
   color: var(--text);
@@ -560,7 +566,7 @@ a.tracker-card:hover {
 }
 .account-menu-name {
   font-weight: 500;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   max-width: 10rem;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -583,12 +589,12 @@ a.tracker-card:hover {
 }
 .account-menu-who-name {
   font-weight: 600;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text);
 }
 .account-menu-who-role {
   margin-top: calc(2px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
 }
 .account-menu-divider {
@@ -610,7 +616,7 @@ a.tracker-card:hover {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   text-align: left;
   text-decoration: none;
   cursor: pointer;
@@ -646,7 +652,7 @@ a.tracker-card:hover {
   min-width: 0;
 }
 .page-header .greeting {
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text-2);
   margin-bottom: calc(4px * var(--ui-scale, 1));
 }
@@ -654,7 +660,7 @@ a.tracker-card:hover {
   /* Round 1 D2: Archivo Black is wordmark-only — page headings use the
      standard heading font (Inter) at semibold, like .card h2. */
   font-family: var(--font);
-  font-size: calc(30px * var(--ui-scale, 1));
+  font-size: calc(30px * var(--ui-text-scale, 1));
   font-weight: 600;
   margin: 0;
   display: flex;
@@ -692,7 +698,7 @@ a.tracker-card:hover {
   background: var(--blue);
   color: #fff;
   font-weight: 500;
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
   cursor: pointer;
   white-space: nowrap;
 }
@@ -826,7 +832,7 @@ a.tracker-card:hover {
 .btn-sm {
   height: calc(30px * var(--ui-scale, 1));
   padding: 0 calc(12px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .btn-link {
   background: none;
@@ -849,7 +855,7 @@ a.tracker-card:hover {
   margin-top: calc(14px * var(--ui-scale, 1));
 }
 .card h2 {
-  font-size: calc(15px * var(--ui-scale, 1));
+  font-size: calc(15px * var(--ui-text-scale, 1));
   font-weight: 600;
   margin: 0 0 calc(12px * var(--ui-scale, 1));
 }
@@ -892,17 +898,17 @@ a.tracker-card:hover {
 }
 .stat .label {
   color: var(--text-2);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .stat .value {
-  font-size: calc(22px * var(--ui-scale, 1));
+  font-size: calc(22px * var(--ui-text-scale, 1));
   font-weight: 600;
   margin-top: calc(6px * var(--ui-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 .stat .foot {
   color: var(--text-3);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   margin-top: calc(6px * var(--ui-scale, 1));
 }
 
@@ -915,7 +921,7 @@ a.tracker-card:hover {
   height: calc(22px * var(--ui-scale, 1));
   padding: 0 calc(9px * var(--ui-scale, 1));
   border-radius: var(--radius-sm);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   font-weight: 500;
   background: var(--grey-100);
   color: var(--grey-700);
@@ -979,7 +985,7 @@ a.tracker-card:hover {
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--text-2);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   cursor: pointer;
 }
 .filter-chip:hover {
@@ -1005,10 +1011,10 @@ a.tracker-card:hover {
    one-height discipline itself is unchanged. */
 .toolbar .search-pill {
   height: calc(44px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .toolbar .search-pill input {
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .toolbar .btn {
   height: calc(44px * var(--ui-scale, 1));
@@ -1031,7 +1037,7 @@ a.tracker-card:hover {
 }
 .toolbar .filter-chip {
   height: calc(44px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .toolbar .pill-tabs-wrap {
   margin-bottom: 0;
@@ -1044,13 +1050,13 @@ a.tracker-card:hover {
   min-height: 0;
   height: calc(36px * var(--ui-scale, 1));
   padding: 0 calc(12px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .toggle {
   display: inline-flex;
   align-items: center;
   gap: calc(8px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text-2);
 }
 
@@ -1226,7 +1232,7 @@ table.list th {
   top: 0;
   z-index: 2;
   background: var(--grey-100);
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -1395,7 +1401,7 @@ table.list tr.inactive .avatar {
   font-weight: 600;
 }
 .cell-primary .sub {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
 }
 tr.inactive .cell-primary .title,
@@ -1480,7 +1486,7 @@ tr.inactive .cell-primary .sub {
 .field label,
 .field .label {
   display: block;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
   margin-bottom: calc(6px * var(--ui-scale, 1));
 }
@@ -1548,12 +1554,12 @@ tr.inactive .cell-primary .sub {
 }
 .field .error {
   color: var(--red);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   margin-top: calc(5px * var(--ui-scale, 1));
 }
 .field .hint {
   color: var(--text-3);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   margin-top: calc(5px * var(--ui-scale, 1));
   line-height: 1.35;
 }
@@ -1580,7 +1586,7 @@ tr.inactive .cell-primary .sub {
   margin-top: calc(18px * var(--ui-scale, 1));
 }
 .section-title {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-3);
@@ -1597,7 +1603,7 @@ tr.inactive .cell-primary .sub {
   line-height: 1.15;
 }
 .settings-shell .page-header .subtitle {
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   margin-top: calc(2px * var(--ui-scale, 1));
 }
 .settings-shell .settings-pill-tabs {
@@ -1611,7 +1617,7 @@ tr.inactive .cell-primary .sub {
   margin: calc(8px * var(--ui-scale, 1)) 0 calc(16px * var(--ui-scale, 1));
 }
 .settings-section-title {
-  font-size: calc(15px * var(--ui-scale, 1));
+  font-size: calc(15px * var(--ui-text-scale, 1));
   font-weight: 600;
   margin: 0 0 calc(12px * var(--ui-scale, 1));
 }
@@ -1637,7 +1643,7 @@ tr.inactive .cell-primary .sub {
 .settings-tax-cal-intro {
   margin: 0 0 calc(10px * var(--ui-scale, 1));
   width: 100%;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   line-height: 1.4;
   color: var(--text-2);
 }
@@ -1664,7 +1670,7 @@ tr.inactive .cell-primary .sub {
 .settings-cor-row .hint {
   margin-top: calc(2px * var(--ui-scale, 1));
   margin-left: calc(26px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-3);
 }
 .settings-section.tax-cal-card {
@@ -1695,7 +1701,7 @@ tr.inactive .cell-primary .sub {
   border-radius: var(--radius-sm);
   padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
   margin-bottom: calc(14px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text);
   line-height: 1.45;
 }
@@ -1709,7 +1715,7 @@ tr.inactive .cell-primary .sub {
   table-layout: fixed;
 }
 .tax-cal-settings-table th {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -1726,7 +1732,7 @@ tr.inactive .cell-primary .sub {
   /* Shared default hints once under Due day / Due month headers (desktop). */
   display: block;
   margin-top: calc(3px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -1764,7 +1770,7 @@ tr.inactive .cell-primary .sub {
 .tax-cal-settings-form .strong {
   display: block;
   line-height: 1.2;
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1773,7 +1779,7 @@ tr.inactive .cell-primary .sub {
   /* One muted line under the form name (form-column width). */
   display: block;
   margin-top: calc(2px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-3);
   line-height: 1.3;
   white-space: normal;
@@ -1789,7 +1795,7 @@ tr.inactive .cell-primary .sub {
 .tax-cal-show-text {
   /* Column header already says Show; keep text for stacked phone rows only. */
   display: none;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .tax-cal-settings-day,
 .tax-cal-settings-month {
@@ -1815,12 +1821,12 @@ tr.inactive .cell-primary .sub {
 .tax-cal-settings-day .hint,
 .tax-cal-settings-month .hint {
   margin-top: calc(2px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-3);
   line-height: 1.25;
 }
 .print-company-preview > .pp-label {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   letter-spacing: 0.04em;
   color: var(--text-2);
   margin-bottom: calc(8px * var(--ui-scale, 1));
@@ -1850,7 +1856,7 @@ tr.inactive .cell-primary .sub {
   padding: calc(8px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   border-radius: calc(6px * var(--ui-scale, 1));
   color: var(--ink);
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
 }
 .settings-nav-link:hover {
   background: var(--grey-100);
@@ -1892,13 +1898,13 @@ tr.inactive .cell-primary .sub {
   }
   .settings-pill-tabs .pill-tab {
     padding: calc(4px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1));
-    font-size: calc(12px * var(--ui-scale, 1));
+    font-size: calc(12px * var(--ui-text-scale, 1));
     min-height: calc(40px * var(--ui-scale, 1));
     letter-spacing: -0.01em;
   }
   .settings-pill-tabs .pill-tabs-track.track-sm .pill-tab {
     padding: calc(4px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1));
-    font-size: calc(12px * var(--ui-scale, 1));
+    font-size: calc(12px * var(--ui-text-scale, 1));
     border-radius: calc(8px * var(--ui-scale, 1));
   }
   .settings-pill-tabs .pill-tabs-arrow {
@@ -1921,7 +1927,7 @@ tr.inactive .cell-primary .sub {
   table-layout: fixed;
 }
 .numbering-settings-table th {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1961,7 +1967,7 @@ tr.inactive .cell-primary .sub {
 }
 .numbering-doc .strong {
   display: block;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
@@ -1978,14 +1984,14 @@ tr.inactive .cell-primary .sub {
   min-height: calc(40px * var(--ui-scale, 1));
   min-width: calc(40px * var(--ui-scale, 1));
   margin: 0 auto;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
   font-weight: 400;
 }
 .numbering-reset-text {
   /* Header already names the column; keep label for stacked phone rows. */
   display: none;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .numbering-prefix input,
 .numbering-digits input {
@@ -1998,7 +2004,7 @@ tr.inactive .cell-primary .sub {
   background: var(--card);
 }
 .numbering-example-code {
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   font-variant-numeric: tabular-nums;
   color: var(--text);
   background: transparent;
@@ -2084,7 +2090,7 @@ tr.inactive .cell-primary .sub {
   vertical-align: middle;
 }
 .edit-table.withholding-settings-table table.list thead th {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   letter-spacing: 0.02em;
   line-height: 1.2;
 }
@@ -2129,7 +2135,7 @@ tr.inactive .cell-primary .sub {
   border-radius: var(--radius-sm);
   background: var(--card);
   font: inherit;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .withholding-code-input {
   font-variant-numeric: tabular-nums;
@@ -2138,7 +2144,7 @@ tr.inactive .cell-primary .sub {
 }
 .withholding-applies-select {
   padding-right: calc(18px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .withholding-rate-input {
   text-align: right;
@@ -2177,7 +2183,7 @@ tr.inactive .cell-primary .sub {
   overflow-wrap: anywhere;
   word-break: break-word;
   line-height: 1.2;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-family: inherit;
 }
 
@@ -2192,7 +2198,7 @@ tr.inactive .cell-primary .sub {
 }
 .tax-cal-hint-cell .hint {
   margin: 0;
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-3);
   line-height: 1.3;
   white-space: nowrap;
@@ -2250,7 +2256,7 @@ tr.inactive .cell-primary .sub {
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -2288,7 +2294,7 @@ tr.inactive .cell-primary .sub {
   border-radius: var(--radius);
   padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
   margin-bottom: calc(14px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .alert.error {
   background: var(--red-bg);
@@ -2317,7 +2323,7 @@ tr.inactive .cell-primary .sub {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 .quote-wh-pct-suffix {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: #1d4ed8;
   margin-right: calc(2px * var(--ui-scale, 1));
@@ -2345,17 +2351,17 @@ tr.inactive .cell-primary .sub {
 .activity li {
   padding: calc(10px * var(--ui-scale, 1)) 0;
   border-top: 1px solid var(--divider);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .activity li:first-child {
   border-top: none;
 }
 .activity .when {
   color: var(--text-3);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .diff {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
   margin-top: calc(4px * var(--ui-scale, 1));
   word-break: break-word;
@@ -2369,7 +2375,7 @@ tr.inactive .cell-primary .sub {
   display: grid;
   grid-template-columns: calc(140px * var(--ui-scale, 1)) 1fr;
   gap: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .kv dt {
   color: var(--text-2);
@@ -2398,7 +2404,7 @@ tr.inactive .cell-primary .sub {
 }
 .modal h3 {
   margin: 0 0 calc(6px * var(--ui-scale, 1));
-  font-size: calc(17px * var(--ui-scale, 1));
+  font-size: calc(17px * var(--ui-text-scale, 1));
   font-weight: 600;
 }
 .modal p {
@@ -2433,7 +2439,7 @@ tr.inactive .cell-primary .sub {
 .auth-card h1 {
   /* Round 1 D2: same heading treatment as .page-header h1 (Inter, not Archivo). */
   font-family: var(--font);
-  font-size: calc(24px * var(--ui-scale, 1));
+  font-size: calc(24px * var(--ui-text-scale, 1));
   font-weight: 600;
   margin: 0 0 calc(4px * var(--ui-scale, 1));
 }
@@ -2462,7 +2468,7 @@ tr.inactive .cell-primary .sub {
   right: calc(10px * var(--ui-scale, 1));
   top: 50%;
   transform: translateY(-50%);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 600;
   background: none;
   border: 0;
@@ -2477,7 +2483,7 @@ tr.inactive .cell-primary .sub {
 .auth-card .links {
   margin-top: calc(14px * var(--ui-scale, 1));
   text-align: center;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .auth-card .links a {
   color: var(--blue);
@@ -2489,7 +2495,7 @@ tr.inactive .cell-primary .sub {
 }
 pre.json {
   margin: 0;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   white-space: pre-wrap;
   font-family: var(--font);
   color: var(--text-2);
@@ -2572,7 +2578,7 @@ pre.json {
   border: none;
   background: transparent;
   color: var(--text-2);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -2582,7 +2588,7 @@ pre.json {
 }
 .pill-tabs-track.track-sm .pill-tab {
   padding: calc(5px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   border-radius: calc(999px * var(--ui-scale, 1));
 }
 .pill-tab:hover {
@@ -2629,7 +2635,7 @@ pre.json {
   }
 }
 .pill-tab-count {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   padding: 1px calc(6px * var(--ui-scale, 1));
   border-radius: calc(999px * var(--ui-scale, 1));
@@ -2657,7 +2663,7 @@ pre.json {
   background: var(--green);
 }
 .pill-tab-chip {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   padding: 1px calc(7px * var(--ui-scale, 1));
   border-radius: calc(999px * var(--ui-scale, 1));
@@ -2724,7 +2730,7 @@ pre.json {
   align-items: center;
   width: 100%;
   padding: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text);
   background: transparent;
   border: none;
@@ -2763,7 +2769,7 @@ pre.json {
   border-radius: var(--radius);
   background: var(--grey-50);
   color: var(--text-3);
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   min-width: calc(260px * var(--ui-scale, 1));
 }
 .topbar-search input {
@@ -2771,12 +2777,12 @@ pre.json {
   background: transparent;
   outline: none;
   color: var(--text);
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   width: 100%;
   min-width: 0;
 }
 .kbd-shortcut {
-  font-size: calc(10.5px * var(--ui-scale, 1));
+  font-size: calc(10.5px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text-3);
   background: var(--card);
@@ -2818,7 +2824,7 @@ pre.json {
   background: var(--card);
   border: 1px solid var(--danger-outline);
   color: var(--red);
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   line-height: calc(16px * var(--ui-scale, 1));
   text-align: center;
 }
@@ -2867,13 +2873,13 @@ pre.json {
   justify-content: space-between;
   align-items: center;
   padding: calc(6px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 600;
 }
 .notif-item {
   display: block;
   padding: calc(6px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text);
 }
 .notif-item:hover {
@@ -2947,7 +2953,7 @@ pre.json {
   flex-wrap: wrap;
 }
 .sort-label {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-3);
   font-weight: 500;
   margin-right: calc(2px * var(--ui-scale, 1));
@@ -2959,7 +2965,7 @@ pre.json {
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--text-2);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   border-radius: calc(999px * var(--ui-scale, 1));
   cursor: pointer;
@@ -2992,7 +2998,7 @@ pre.json {
   border: none;
   background: transparent;
   color: var(--text-2);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   font-weight: 500;
   border-radius: calc(7px * var(--ui-scale, 1));
   cursor: pointer;
@@ -3048,12 +3054,12 @@ pre.json {
   flex: 1 1 calc(200px * var(--ui-scale, 1));
 }
 .card-row-title {
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text);
 }
 .card-row-sub {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
   margin-top: calc(2px * var(--ui-scale, 1));
 }
@@ -3070,12 +3076,12 @@ pre.json {
   margin-left: auto;
 }
 .card-row-amount-label {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-3);
   margin-bottom: calc(2px * var(--ui-scale, 1));
 }
 .card-row-amount-val {
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
   color: var(--text);
 }
 .card-row-menu {
@@ -3129,12 +3135,12 @@ pre.json {
   flex: 1 1 calc(200px * var(--ui-scale, 1));
 }
 .compact-title {
-  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-size: calc(13.5px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text);
 }
 .compact-sub {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
 }
 .compact-chips {
@@ -3145,7 +3151,7 @@ pre.json {
 }
 .compact-amount {
   margin-left: auto;
-  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-size: calc(13.5px * var(--ui-text-scale, 1));
   font-weight: 600;
   text-align: right;
   flex-shrink: 0;
@@ -3200,12 +3206,12 @@ pre.json {
   gap: calc(12px * var(--ui-scale, 1));
 }
 .tile-title {
-  font-size: calc(15px * var(--ui-scale, 1));
+  font-size: calc(15px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text);
 }
 .tile-sub {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
   margin-top: calc(2px * var(--ui-scale, 1));
 }
@@ -3219,7 +3225,7 @@ pre.json {
   display: flex;
   flex-direction: column;
   gap: calc(4px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .tile-meta-row {
   display: flex;
@@ -3241,11 +3247,11 @@ pre.json {
   border-top: 1px solid var(--divider);
 }
 .tile-foot-label {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-3);
 }
 .tile-foot-val {
-  font-size: calc(15px * var(--ui-scale, 1));
+  font-size: calc(15px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text);
 }
@@ -3295,7 +3301,7 @@ pre.json {
   display: flex;
   align-items: center;
   gap: calc(8px * var(--ui-scale, 1));
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text);
   flex-wrap: wrap;
@@ -3307,7 +3313,7 @@ pre.json {
   display: flex;
   flex-direction: column;
   gap: calc(6px * var(--ui-scale, 1));
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   padding-top: calc(10px * var(--ui-scale, 1));
   border-top: 1px solid var(--divider);
 }
@@ -3340,7 +3346,7 @@ pre.json {
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
 }
 .copy-btn:hover {
   background: var(--fill);
@@ -3365,7 +3371,7 @@ pre.json {
   border-radius: var(--radius-card);
   color: var(--text-2);
   font-weight: 600;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   cursor: pointer;
   transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
@@ -3383,7 +3389,7 @@ pre.json {
   border: none;
   color: var(--text-2);
   font-weight: 600;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   cursor: pointer;
   padding: calc(4px * var(--ui-scale, 1)) 0;
 }
@@ -3415,7 +3421,7 @@ pre.json {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: calc(18px * var(--ui-scale, 1));
+  font-size: calc(18px * var(--ui-text-scale, 1));
   font-weight: 700;
   flex-shrink: 0;
 }
@@ -3431,7 +3437,7 @@ pre.json {
 }
 .overview-title {
   margin: 0;
-  font-size: calc(20px * var(--ui-scale, 1));
+  font-size: calc(20px * var(--ui-text-scale, 1));
   font-weight: 700;
   color: var(--text);
   letter-spacing: -0.02em;
@@ -3441,10 +3447,10 @@ pre.json {
   grid-template-columns: repeat(auto-fit, minmax(calc(180px * var(--ui-scale, 1)), 1fr));
   gap: calc(10px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1));
   margin-top: calc(14px * var(--ui-scale, 1));
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
 }
 .meta-label {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-3);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -3485,13 +3491,13 @@ pre.json {
   gap: 0.35em;
 }
 .aging-bucket {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .aging-dot-label {
   display: flex;
   align-items: center;
   gap: calc(5px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-2);
 }
 .aging-dot {
@@ -3526,14 +3532,14 @@ pre.json {
   flex: 1 1 calc(240px * var(--ui-scale, 1));
 }
 .bank-warning-desc {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   margin-top: calc(2px * var(--ui-scale, 1));
 }
 .bank-details-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(calc(180px * var(--ui-scale, 1)), 1fr));
   gap: calc(10px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 
 /* Contacts Strip */
@@ -3557,7 +3563,7 @@ pre.json {
   display: flex;
   align-items: center;
   gap: calc(6px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .strip-sub {
   margin-top: 1px;
@@ -3600,11 +3606,11 @@ pre.json {
   min-width: 0;
 }
 .timeline-heading {
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text);
 }
 .timeline-when {
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-3);
   margin-top: calc(2px * var(--ui-scale, 1));
 }
@@ -3629,7 +3635,7 @@ pre.json {
   background: var(--hover);
   padding: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
   border-radius: calc(8px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .changelog-diff-row {
   display: flex;
@@ -3807,7 +3813,7 @@ pre.json {
     display: none;
   }
   .topbar-search input {
-    font-size: calc(14px * var(--ui-scale, 1));
+    font-size: calc(14px * var(--ui-text-scale, 1));
   }
   /* Books / tax section tabs: keep one row, scroll instead of wrapping cramped */
   .pill-tabs-wrap {
@@ -3840,7 +3846,7 @@ pre.json {
   }
   .tax-cal-shared-hints-mobile .hint {
     margin: 0;
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
     color: var(--text-3);
     line-height: 1.35;
   }
@@ -4026,7 +4032,7 @@ pre.json {
   .withholding-settings-table table.list td::before {
     content: attr(data-label);
     display: block;
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -4148,7 +4154,7 @@ pre.json {
   display: block;
   padding: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
   border-radius: calc(8px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   cursor: pointer;
 }
 .menu-item:hover,
@@ -4201,7 +4207,7 @@ table.list.collections-table td {
   background: var(--hover);
   border-radius: var(--radius);
   padding: calc(12px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .totals-row {
   display: flex;
@@ -4211,7 +4217,7 @@ table.list.collections-table td {
 }
 .totals-row.strong {
   font-weight: 600;
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
 }
 .totals-row.sub {
   padding-left: calc(12px * var(--ui-scale, 1));
@@ -4294,7 +4300,7 @@ table.list.collections-table td {
   min-width: 5.65rem;
   width: 5.65rem;
   text-align: right;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 .edit-table.items-edit .col-kind {
@@ -4341,7 +4347,7 @@ table.list.collections-table td {
   box-sizing: border-box;
   text-align: right;
   padding: calc(3px * var(--ui-scale, 1)) calc(3px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
 }
 .edit-table.items-edit .w-atc {
   text-align: left;
@@ -4352,7 +4358,7 @@ table.list.collections-table td {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   padding: calc(4px * var(--ui-scale, 1)) 1px;
 }
 .edit-table.items-edit .col-supplier select {
@@ -4360,7 +4366,7 @@ table.list.collections-table td {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   padding: calc(4px * var(--ui-scale, 1)) 1px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4370,7 +4376,7 @@ table.list.collections-table td {
   width: 100%;
   max-width: none;
   box-sizing: border-box;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   font-variant-numeric: tabular-nums;
   padding: calc(4px * var(--ui-scale, 1)) calc(3px * var(--ui-scale, 1));
 }
@@ -4379,14 +4385,14 @@ table.list.collections-table td {
   max-width: none;
   box-sizing: border-box;
   padding: calc(4px * var(--ui-scale, 1)) calc(2px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .edit-table.items-edit .w-unit {
   width: 100%;
   max-width: none;
   box-sizing: border-box;
   padding: calc(4px * var(--ui-scale, 1)) calc(2px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .wh-computed {
   display: flex;
@@ -4469,7 +4475,7 @@ table.list.collections-table td {
   }
   .edit-table.so-items-edit td::before {
     content: attr(data-label);
-    font-size: calc(12px * var(--ui-scale, 1));
+    font-size: calc(12px * var(--ui-text-scale, 1));
     font-weight: 600;
     color: var(--text-2);
     padding-top: calc(8px * var(--ui-scale, 1));
@@ -4637,7 +4643,7 @@ table.list.collections-table td {
   .edit-table.items-edit table.list th.col-wh {
     white-space: nowrap;
     letter-spacing: 0;
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
   }
   .edit-table.items-edit .col-actions,
   .edit-table.items-edit td.line-actions {
@@ -4843,7 +4849,7 @@ table.list.collections-table td {
 }
 .prog-label {
   flex: 0 0 calc(46px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -4867,7 +4873,7 @@ table.list.collections-table td {
   flex: 0 0 auto;
   min-width: calc(30px * var(--ui-scale, 1));
   text-align: right;
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   font-weight: 600;
 }
 @media (max-width: 640px) {
@@ -4891,7 +4897,7 @@ table.list.collections-table td {
 .stage-line {
   display: block;
   margin-top: calc(3px * var(--ui-scale, 1));
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -4899,7 +4905,7 @@ table.list.collections-table td {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
 }
 .attach-list li + li {
   margin-top: calc(2px * var(--ui-scale, 1));
@@ -5090,7 +5096,7 @@ td.has-error input {
   border-radius: var(--radius);
   padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
   box-shadow: var(--shadow-overlay);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .toast-error {
   border-left-color: var(--danger);
@@ -5114,7 +5120,7 @@ td.has-error input {
   background: none;
   border: none;
   color: var(--text-2);
-  font-size: calc(16px * var(--ui-scale, 1));
+  font-size: calc(16px * var(--ui-text-scale, 1));
   line-height: 1;
   cursor: pointer;
   padding: 0;
@@ -5167,7 +5173,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
 
 /* B21: inline save status beside the Save button. */
 .save-status {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
   align-self: center;
 }
@@ -5183,7 +5189,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
 .reminder-btn {
   height: calc(30px * var(--ui-scale, 1));
   padding: 0 calc(12px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 @media (max-width: 640px) {
   /* The pill box stays ~30px (a later phone floor pins it at 32px);
@@ -5425,11 +5431,11 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
 }
 .address-label {
   font-weight: 600;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .address-text {
   white-space: pre-line;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text-2);
   line-height: 1.5;
 }
@@ -5456,7 +5462,7 @@ button.contact-card-add {
 }
 .upload-form h3 {
   margin: 0 0 calc(6px * var(--ui-scale, 1));
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
 }
 .txn-tab {
   display: flex;
@@ -5515,7 +5521,7 @@ button.contact-card-add {
   align-items: center;
   justify-content: center;
   border-radius: calc(6px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   font-variant-numeric: tabular-nums;
   border: 1px solid var(--border, #e5e5e0);
 }
@@ -5565,7 +5571,7 @@ button.contact-card-add {
 }
 .top-search-group-title {
   margin: 0 0 calc(8px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -5578,7 +5584,7 @@ button.contact-card-add {
   display: block;
   color: var(--text, #0a0a0a);
   text-decoration: none;
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
   line-height: 1.4;
   padding: calc(4px * var(--ui-scale, 1)) 0;
 }
@@ -5588,7 +5594,7 @@ button.contact-card-add {
 .top-search-see-all {
   display: inline-block;
   margin-top: calc(8px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 500;
   color: var(--blue);
   text-decoration: none;
@@ -5624,7 +5630,7 @@ button.contact-card-add {
 }
 .books-register-table thead th {
   background: #f3f3f0;
-  font-size: calc(10px * var(--ui-scale, 1));
+  font-size: calc(10px * var(--ui-text-scale, 1));
   text-transform: uppercase;
   letter-spacing: 0.04em;
   font-weight: 600;
@@ -6723,7 +6729,7 @@ button.contact-card-add {
   --text-2: #525252;
   --text-3: #707070;
   color: var(--text);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   max-width: calc(420px * var(--ui-scale, 1));
 }
 .print-preview-card .pp-nonvat {
@@ -6742,7 +6748,7 @@ button.contact-card-add {
   border-radius: var(--radius);
   background: var(--fill);
   color: var(--text-2);
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   line-height: 1.45;
 }
 .tax-cal-notice-line {
@@ -6793,7 +6799,7 @@ button.contact-card-add {
   overflow: visible;
 }
 .tax-cal-table th {
-  font-size: calc(10px * var(--ui-scale, 1));
+  font-size: calc(10px * var(--ui-text-scale, 1));
 }
 /*
  * Default desktop (≥1150): Worksheet column visible; width 100% of card.
@@ -6866,7 +6872,7 @@ button.contact-card-add {
   min-height: calc(22px * var(--ui-scale, 1));
   line-height: 1.25;
   padding: calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
-  font-size: calc(10px * var(--ui-scale, 1));
+  font-size: calc(10px * var(--ui-text-scale, 1));
   flex-shrink: 0;
   box-sizing: border-box;
   overflow: visible;
@@ -6879,7 +6885,7 @@ button.contact-card-add {
   min-height: calc(22px * var(--ui-scale, 1));
   line-height: calc(22px * var(--ui-scale, 1));
   padding: 0 calc(6px * var(--ui-scale, 1));
-  font-size: calc(10px * var(--ui-scale, 1));
+  font-size: calc(10px * var(--ui-text-scale, 1));
   flex-shrink: 0;
   box-sizing: border-box;
   overflow: visible;
@@ -6910,12 +6916,12 @@ button.contact-card-add {
 .tax-cal-desc-worksheet {
   display: none;
   margin-top: calc(4px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .tax-cal-table td.tax-cal-worksheet a,
 .tax-cal-desc-worksheet a {
   white-space: nowrap;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .tax-cal-done-date {
   /* Keep YYYY-MM-DD whole; note text may wrap after the date. */
@@ -6926,7 +6932,7 @@ button.contact-card-add {
 .tax-cal-done .btn {
   height: calc(28px * var(--ui-scale, 1));
   padding: 0 calc(8px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   white-space: nowrap;
 }
 .tax-cal-done .btn.btn-secondary {
@@ -6989,10 +6995,10 @@ button.contact-card-add {
   gap: calc(2px * var(--ui-scale, 1));
 }
 .tax-cal-card-desc {
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
 }
 .tax-cal-card-period {
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   color: var(--text-2);
 }
 .tax-cal-card-due {
@@ -7005,7 +7011,7 @@ button.contact-card-add {
   align-items: center;
 }
 .tax-cal-card-worksheet {
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 .tax-cal-card-action {
   margin-top: calc(2px * var(--ui-scale, 1));
@@ -7103,7 +7109,7 @@ button.contact-card-add {
     overflow: visible;
     text-overflow: unset;
     line-height: 1.2;
-    font-size: calc(13px * var(--ui-scale, 1));
+    font-size: calc(13px * var(--ui-text-scale, 1));
   }
   /* Row 2: Prefix | Number length half width; values visible; ≥40px inputs */
   .numbering-prefix {
@@ -7125,7 +7131,7 @@ button.contact-card-add {
     white-space: normal;
     border: 0;
     display: block;
-    font-size: calc(12px * var(--ui-scale, 1));
+    font-size: calc(12px * var(--ui-text-scale, 1));
     color: var(--text-2);
   }
   .numbering-prefix input,
@@ -7138,7 +7144,7 @@ button.contact-card-add {
     height: calc(40px * var(--ui-scale, 1)) !important;
     min-height: calc(40px * var(--ui-scale, 1)) !important;
     padding: 0 calc(10px * var(--ui-scale, 1));
-    font-size: calc(13px * var(--ui-scale, 1));
+    font-size: calc(13px * var(--ui-text-scale, 1));
   }
   /* Row 3: Example one line, monospace, no wrap */
   .numbering-example {
@@ -7148,7 +7154,7 @@ button.contact-card-add {
   .numbering-example-code {
     display: block;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-    font-size: calc(12px * var(--ui-scale, 1));
+    font-size: calc(12px * var(--ui-text-scale, 1));
     line-height: 1.2;
     white-space: nowrap !important;
     overflow: hidden;
@@ -7224,7 +7230,7 @@ button.contact-card-add {
   }
   .tax-cal-table td.tax-cal-status .chip {
     padding: calc(3px * var(--ui-scale, 1)) calc(5px * var(--ui-scale, 1));
-    font-size: calc(10px * var(--ui-scale, 1));
+    font-size: calc(10px * var(--ui-text-scale, 1));
     white-space: normal; /* wrap at spaces — never clip */
     height: auto;
     min-height: calc(22px * var(--ui-scale, 1));
@@ -7235,7 +7241,7 @@ button.contact-card-add {
   }
   .tax-cal-table td.tax-cal-applies .chip {
     padding: 0 calc(5px * var(--ui-scale, 1));
-    font-size: calc(10px * var(--ui-scale, 1));
+    font-size: calc(10px * var(--ui-text-scale, 1));
     white-space: nowrap;
     height: calc(22px * var(--ui-scale, 1));
     min-height: calc(22px * var(--ui-scale, 1));
@@ -7246,7 +7252,7 @@ button.contact-card-add {
   }
   .tax-cal-done .btn {
     padding: 0 calc(5px * var(--ui-scale, 1));
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
     max-width: 100%;
   }
 }
@@ -7306,7 +7312,7 @@ button.contact-card-add {
   }
   .tax-cal-table td.tax-cal-status .chip {
     padding: calc(3px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
-    font-size: calc(10px * var(--ui-scale, 1));
+    font-size: calc(10px * var(--ui-text-scale, 1));
     white-space: normal;
     height: auto;
     min-height: calc(22px * var(--ui-scale, 1));
@@ -7317,7 +7323,7 @@ button.contact-card-add {
   }
   .tax-cal-table td.tax-cal-applies .chip {
     padding: 0 calc(6px * var(--ui-scale, 1));
-    font-size: calc(10px * var(--ui-scale, 1));
+    font-size: calc(10px * var(--ui-text-scale, 1));
     white-space: nowrap;
     height: calc(22px * var(--ui-scale, 1));
     min-height: calc(22px * var(--ui-scale, 1));
@@ -7327,11 +7333,11 @@ button.contact-card-add {
     overflow: visible;
   }
   .tax-cal-table td.tax-cal-worksheet a {
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
   }
   .tax-cal-done .btn {
     padding: 0 calc(6px * var(--ui-scale, 1));
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
     max-width: 100%;
   }
 }
@@ -7411,7 +7417,7 @@ button.contact-card-add {
   align-items: center;
   color: #525252;
   font-weight: 600;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   text-align: left;
   /* Five-col strip: allow “Owed by customers” to wrap instead of clipping. */
   white-space: normal;
@@ -7419,7 +7425,7 @@ button.contact-card-add {
   line-height: 1.25;
 }
 .home-kv {
-  font-size: calc(22px * var(--ui-scale, 1));
+  font-size: calc(22px * var(--ui-text-scale, 1));
   font-weight: 900;
   letter-spacing: -0.02em;
   margin: calc(6px * var(--ui-scale, 1)) 0;
@@ -7433,7 +7439,7 @@ button.contact-card-add {
 /* Sales “N orders” / YTD and Billed % sit under the amount — not a footer
    (.home-ks has margin-top:auto). */
 .home-kpi-sub {
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   color: #737373;
   line-height: 1.25;
   text-align: left;
@@ -7442,7 +7448,7 @@ button.contact-card-add {
   margin-top: calc(-2px * var(--ui-scale, 1));
 }
 .home-ks {
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   color: #737373;
   display: flex;
   align-items: center;
@@ -7497,7 +7503,7 @@ button.contact-card-add {
   display: inline-flex;
   align-items: center;
   gap: calc(3px * var(--ui-scale, 1));
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   font-weight: 700;
   padding: calc(2px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
   border-radius: calc(99px * var(--ui-scale, 1));
@@ -7588,7 +7594,7 @@ a.home-count {
 }
 .home-ct h3 {
   margin: 0;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 800;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7602,14 +7608,14 @@ a.home-count {
   color: var(--blue);
   font-weight: 600;
   text-decoration: none;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   flex: none;
 }
 .home-lk:hover {
   text-decoration: underline;
 }
 .home-sales-sub {
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   margin-top: 1px;
   white-space: nowrap;
 }
@@ -7647,7 +7653,7 @@ a.home-count {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  font-size: calc(10.5px * var(--ui-scale, 1));
+  font-size: calc(10.5px * var(--ui-text-scale, 1));
   color: #8a8a8a;
   pointer-events: none;
   z-index: 1;
@@ -7671,7 +7677,7 @@ a.home-count {
   gap: calc(12px * var(--ui-scale, 1));
   align-items: center;
   padding: 0 calc(14px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   color: #525252;
   font-weight: 600;
 }
@@ -7746,7 +7752,7 @@ a.home-count {
   color: #fff;
   border-radius: calc(7px * var(--ui-scale, 1));
   padding: calc(4px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
-  font-size: calc(10.5px * var(--ui-scale, 1));
+  font-size: calc(10.5px * var(--ui-text-scale, 1));
   line-height: 1.3;
   display: flex;
   flex-direction: column;
@@ -7754,14 +7760,14 @@ a.home-count {
   z-index: 2;
 }
 .home-sales-tip b {
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   font-weight: 700;
 }
 .home-sales-ml {
   display: flex;
   justify-content: space-between;
   padding: calc(6px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1)) calc(48px * var(--ui-scale, 1));
-  font-size: calc(10.5px * var(--ui-scale, 1));
+  font-size: calc(10.5px * var(--ui-text-scale, 1));
   color: #8a8a8a;
 }
 .home-sales-chart.is-empty .home-sales-ml {
@@ -7786,7 +7792,7 @@ a.home-count {
 .home-sales-empty-copy {
   margin: 0;
   color: #737373;
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   line-height: 1.35;
 }
 
@@ -7835,12 +7841,12 @@ a.home-count {
   flex: 1;
   line-height: 1.25;
   font-weight: 500;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   min-width: 0;
 }
 .home-na-c {
   font-weight: 900;
-  font-size: calc(15px * var(--ui-scale, 1));
+  font-size: calc(15px * var(--ui-text-scale, 1));
   min-width: calc(24px * var(--ui-scale, 1));
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -7886,7 +7892,7 @@ a.home-count {
   padding: calc(6px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1)) 0;
 }
 .home-pipeline-desktop .home-ct h3 {
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
 }
 .home-pipeline-rows {
   display: flex;
@@ -7913,14 +7919,14 @@ a.home-count {
 .home-pipeline-row-label {
   grid-column: 1;
   grid-row: 1;
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   font-weight: 600;
   min-width: 0;
 }
 .home-pipeline-row-caption {
   grid-column: 1;
   grid-row: 2;
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   color: #525252;
   white-space: normal;
   overflow: visible;
@@ -7977,7 +7983,7 @@ a.home-count {
 .home-tax-strip-text {
   flex: 1;
   min-width: 0;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 650;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8000,19 +8006,19 @@ a.home-count {
 .home-db div {
   background: var(--blue);
   color: #fff;
-  font-size: calc(9px * var(--ui-scale, 1));
+  font-size: calc(9px * var(--ui-text-scale, 1));
   font-weight: 800;
   padding: calc(2px * var(--ui-scale, 1)) 0;
   letter-spacing: 0.08em;
 }
 .home-db b {
   display: block;
-  font-size: calc(18px * var(--ui-scale, 1));
-  line-height: calc(30px * var(--ui-scale, 1));
+  font-size: calc(18px * var(--ui-text-scale, 1));
+  line-height: calc(30px * var(--ui-text-scale, 1));
   font-weight: 900;
 }
 .home-tax-kicker {
-  font-size: calc(10.5px * var(--ui-scale, 1));
+  font-size: calc(10.5px * var(--ui-text-scale, 1));
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -8022,7 +8028,7 @@ a.home-count {
 }
 .home-tax-form {
   font-weight: 800;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   margin: 1px 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8094,7 +8100,7 @@ a.home-count {
 }
 .home-ra-summary {
   font-weight: 600;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8118,7 +8124,7 @@ a.home-count {
 .home-ra-when {
   margin-left: auto;
   white-space: nowrap;
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   flex: none;
 }
 
@@ -8145,7 +8151,7 @@ a.home-count {
 }
 .home-section-head h2 {
   margin: 0;
-  font-size: calc(15px * var(--ui-scale, 1));
+  font-size: calc(15px * var(--ui-text-scale, 1));
   font-weight: 650;
   color: var(--text);
 }
@@ -8182,7 +8188,7 @@ a.home-count {
 }
 .home-money-overdue {
   color: var(--red);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   font-weight: 600;
 }
 .home-nonvat-figures {
@@ -8226,7 +8232,7 @@ a.home-count {
     padding: calc(14px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   }
   .home-kps .home-kv {
-    font-size: calc(15px * var(--ui-scale, 1));
+    font-size: calc(15px * var(--ui-text-scale, 1));
   }
 }
 
@@ -8256,12 +8262,12 @@ a.home-count {
     gap: 1px;
   }
   .home-page-header .greeting {
-    font-size: calc(11.5px * var(--ui-scale, 1));
+    font-size: calc(11.5px * var(--ui-text-scale, 1));
     margin-bottom: 0;
     line-height: 1.2;
   }
   .home-page-header h1 {
-    font-size: calc(20px * var(--ui-scale, 1));
+    font-size: calc(20px * var(--ui-text-scale, 1));
     line-height: 1.1;
   }
   .home-page-header .actions {
@@ -8279,7 +8285,7 @@ a.home-count {
     padding: 0 calc(10px * var(--ui-scale, 1));
     /* No radius override: the shared .btn full pill holds at phone width
        too (finding 1104 — the old 8px override rendered 5px @ 32px). */
-    font-size: calc(13px * var(--ui-scale, 1));
+    font-size: calc(13px * var(--ui-text-scale, 1));
   }
 
   .home-dashboard {
@@ -8328,7 +8334,7 @@ a.home-count {
     box-sizing: border-box;
   }
   .home-pipeline-phone .home-kl {
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
     line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
@@ -8336,7 +8342,7 @@ a.home-count {
     min-height: 1.2em;
   }
   .home-pipeline-phone .home-pipeline-caption {
-    font-size: calc(13px * var(--ui-scale, 1));
+    font-size: calc(13px * var(--ui-text-scale, 1));
     font-weight: 800;
     margin: calc(2px * var(--ui-scale, 1)) 0 0;
     line-height: 1.35;
@@ -8358,14 +8364,14 @@ a.home-count {
     align-self: stretch;
   }
   .home-kl {
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
     gap: calc(4px * var(--ui-scale, 1));
   }
   .home-kl svg {
     display: none; /* tighter KPI labels on phone */
   }
   .home-kv {
-    font-size: calc(18px * var(--ui-scale, 1));
+    font-size: calc(18px * var(--ui-text-scale, 1));
     margin: calc(2px * var(--ui-scale, 1)) 0 1px;
     line-height: 1.15;
   }
@@ -8374,7 +8380,7 @@ a.home-count {
     flex-wrap: wrap;
     white-space: normal;
     overflow: visible;
-    font-size: calc(11px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-text-scale, 1));
     min-height: 0;
     margin-top: 0; /* do not push chips to a tall empty floor */
     line-height: 1.2;
@@ -8390,7 +8396,7 @@ a.home-count {
     gap: calc(6px * var(--ui-scale, 1));
   }
   .home-chip {
-    font-size: calc(10.5px * var(--ui-scale, 1));
+    font-size: calc(10.5px * var(--ui-text-scale, 1));
     padding: 1px calc(6px * var(--ui-scale, 1));
   }
 
@@ -8408,7 +8414,7 @@ a.home-count {
     padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1)) 0;
   }
   .home-ct h3 {
-    font-size: calc(13px * var(--ui-scale, 1));
+    font-size: calc(13px * var(--ui-text-scale, 1));
   }
   /* Sales billed + Needs action: same 12px pad as KPI cards. */
   .home-sales > .home-ct,
@@ -8446,7 +8452,7 @@ a.home-count {
     max-height: calc(110px * var(--ui-scale, 1));
   }
   .home-sales-ml {
-    font-size: calc(10px * var(--ui-scale, 1));
+    font-size: calc(10px * var(--ui-text-scale, 1));
     padding-top: 0;
     padding-bottom: calc(12px * var(--ui-scale, 1)); /* card bottom matches KPI 12px */
   }
@@ -8483,10 +8489,10 @@ a.home-count {
     border-radius: calc(6px * var(--ui-scale, 1));
   }
   .home-na-t {
-    font-size: calc(13px * var(--ui-scale, 1));
+    font-size: calc(13px * var(--ui-text-scale, 1));
   }
   .home-na-c {
-    font-size: calc(14px * var(--ui-scale, 1));
+    font-size: calc(14px * var(--ui-text-scale, 1));
   }
 
   /* Tax: slim one-line strip ~48px. */
@@ -8517,7 +8523,7 @@ a.home-count {
     height: calc(20px * var(--ui-scale, 1));
   }
   .home-ra-summary {
-    font-size: calc(12.5px * var(--ui-scale, 1));
+    font-size: calc(12.5px * var(--ui-text-scale, 1));
     white-space: nowrap;
   }
   .home-ra-meta {
@@ -8644,7 +8650,7 @@ a.home-count {
   .quote-tab {
     padding-left: calc(8px * var(--ui-scale, 1));
     padding-right: calc(8px * var(--ui-scale, 1));
-    font-size: calc(13px * var(--ui-scale, 1));
+    font-size: calc(13px * var(--ui-text-scale, 1));
   }
 }
 .quote-tab {
@@ -8668,7 +8674,7 @@ a.home-count {
   border-bottom-color: var(--blue);
 }
 .quote-tab-badge {
-  font-size: calc(10.5px * var(--ui-scale, 1));
+  font-size: calc(10.5px * var(--ui-text-scale, 1));
   font-style: normal;
   font-weight: 700;
   background: #f1f2f4;
@@ -8718,7 +8724,7 @@ a.home-count {
 .quote-int2 .alert {
   margin: calc(8px * var(--ui-scale, 1)) 0;
   padding: calc(8px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .quote-readonly-block {
   white-space: pre-wrap;
@@ -8751,7 +8757,7 @@ a.home-count {
 }
 .quote-sticky-status {
   flex: 1;
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-text-scale, 1));
   color: var(--text-2);
   min-width: calc(140px * var(--ui-scale, 1));
 }
@@ -8801,11 +8807,11 @@ a.home-count {
 }
 .quote-drawer-head h2 {
   margin: 0;
-  font-size: calc(16px * var(--ui-scale, 1));
+  font-size: calc(16px * var(--ui-text-scale, 1));
   font-weight: 800;
 }
 .quote-drawer-x {
-  font-size: calc(22px * var(--ui-scale, 1));
+  font-size: calc(22px * var(--ui-text-scale, 1));
   line-height: 1;
   min-width: calc(40px * var(--ui-scale, 1));
   min-height: calc(40px * var(--ui-scale, 1));
@@ -8890,7 +8896,7 @@ a.home-count {
   border-radius: 50%;
   background: #f1f2f4;
   color: var(--text-2);
-  font-size: calc(10px * var(--ui-scale, 1));
+  font-size: calc(10px * var(--ui-text-scale, 1));
   font-weight: 700;
   line-height: 1;
   cursor: help;
@@ -8909,7 +8915,7 @@ a.home-count {
 }
 .quote-lh {
   padding: calc(7px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
-  font-size: calc(10.5px * var(--ui-scale, 1));
+  font-size: calc(10.5px * var(--ui-text-scale, 1));
   font-weight: 700;
   color: var(--text-3);
   border-bottom: 1px solid #f1f2f4;
@@ -8938,7 +8944,7 @@ a.home-count {
   gap: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   align-items: center;
   margin-top: calc(4px * var(--ui-scale, 1));
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
 }
 .quote-picker-opt {
   display: block;
@@ -8960,12 +8966,12 @@ a.home-count {
   justify-content: space-between;
   gap: calc(12px * var(--ui-scale, 1));
   font-weight: 600;
-  font-size: calc(13.5px * var(--ui-scale, 1));
+  font-size: calc(13.5px * var(--ui-text-scale, 1));
 }
 .quote-picker-meta {
   display: block;
   margin-top: 1px;
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
 }
 .quote-picker-meta b {
@@ -9017,7 +9023,7 @@ a.home-count {
   border-radius: calc(6px * var(--ui-scale, 1));
   background: #fff;
   font: inherit;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text);
   cursor: pointer;
@@ -9043,7 +9049,7 @@ a.home-count {
   transform: translateY(-50%);
   color: var(--text-2);
   pointer-events: none;
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
 }
 .search-picker-list {
   max-height: calc(248px * var(--ui-scale, 1));
@@ -9104,7 +9110,7 @@ a.home-count {
 .quote-tg {
   appearance: none;
   font: inherit;
-  font-size: calc(10.5px * var(--ui-scale, 1));
+  font-size: calc(10.5px * var(--ui-text-scale, 1));
   font-weight: 700;
   padding: 1px calc(7px * var(--ui-scale, 1));
   border-radius: calc(99px * var(--ui-scale, 1));
@@ -9129,7 +9135,7 @@ a.home-count {
 /* One chip per applied ATC — stacked picks never show a combined % beside one code. */
 .quote-tg-wh.is-chip {
   white-space: nowrap;
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   padding: calc(2px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
   pointer-events: none;
@@ -9152,7 +9158,7 @@ a.home-count {
   max-width: 2.75rem;
   text-align: right;
   padding: 1px calc(4px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   border: 1px solid #bfdbfe;
   border-radius: calc(4px * var(--ui-scale, 1));
   background: #fff;
@@ -9163,7 +9169,7 @@ a.home-count {
   width: 3.5rem;
   max-width: 3.5rem;
   padding: 1px calc(4px * var(--ui-scale, 1));
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   border: 1px solid #bfdbfe;
   border-radius: calc(4px * var(--ui-scale, 1));
   background: #fff;
@@ -9244,7 +9250,7 @@ a.home-count {
   background: var(--blue);
   color: #fff;
   font-weight: 700;
-  font-size: calc(11px * var(--ui-scale, 1));
+  font-size: calc(11px * var(--ui-text-scale, 1));
   border-radius: calc(6px * var(--ui-scale, 1));
   padding: calc(2px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
   letter-spacing: 0.04em;
@@ -9255,7 +9261,7 @@ a.home-count {
   border: 1px solid var(--border);
   border-radius: calc(6px * var(--ui-scale, 1));
   font: inherit;
-  font-size: calc(12.5px * var(--ui-scale, 1));
+  font-size: calc(12.5px * var(--ui-text-scale, 1));
   max-width: calc(132px * var(--ui-scale, 1));
   background: var(--white);
 }
@@ -9365,7 +9371,7 @@ a.home-count {
 }
 .quote-line-card-total {
   flex: none;
-  font-size: calc(14px * var(--ui-scale, 1));
+  font-size: calc(14px * var(--ui-text-scale, 1));
   white-space: nowrap;
 }
 .quote-line-card-meta {
@@ -9377,7 +9383,7 @@ a.home-count {
   border-radius: calc(6px * var(--ui-scale, 1));
   background: var(--fill);
   color: var(--text-2);
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
 }
 .quote-line-card-wh {
   display: inline-flex;
@@ -9390,14 +9396,14 @@ a.home-count {
   max-width: 3.25rem;
   text-align: right;
   padding: calc(2px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   box-sizing: border-box;
 }
 .quote-line-card-wh .w-atc {
   width: 4.5rem;
   max-width: 4.5rem;
   padding: calc(2px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
-  font-size: calc(12px * var(--ui-scale, 1));
+  font-size: calc(12px * var(--ui-text-scale, 1));
   box-sizing: border-box;
 }
 .quote-line-card .field input,
@@ -9411,7 +9417,7 @@ a.home-count {
   border-radius: var(--radius-sm);
   background: var(--card);
   font: inherit;
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
 }
 
 @media (max-width: 639px) {
@@ -9486,11 +9492,17 @@ a.home-count {
 /* Phone scale (REQ-STAFF-PHONE-SCALE-001).
    --ui-scale is 1 above 640px, so desktop and tablet keep today's pixels.
    On a phone screen it is 0.65, and every calc(Npx * var(--ui-scale, 1))
-   shrinks with it. rem lengths follow html's font-size, which uses the
-   same variable. 1px borders stay 1px so hairlines do not disappear.
+   shrinks with it. rem lengths follow html's font-size (pinned to 13px
+   on a phone by the #58 rules below). 1px borders stay 1px so hairlines
+   do not disappear.
    Print is media type "print", not "screen", so paper stays at scale 1.
    Floors below are literal px: tap targets stay at least 32px tall, and
-   text fields stay at 16px so iOS Safari does not zoom on focus. */
+   text fields stay at 16px so iOS Safari does not zoom on focus.
+   Phase 3 (#58/#59): text no longer shrinks with the geometry scale —
+   font-size reads --ui-text-scale (1 at every width), body text is
+   pinned to 13px, the smallest text is floored at 11px, and the tap
+   floor rises to 40px through an invisible overlay (the visible box
+   still floors at 32px). */
 @media screen and (max-width: 640px) {
   :root {
     --ui-scale: 0.65;
@@ -9559,6 +9571,105 @@ a.home-count {
   body .row-menu-btn,
   body .account-menu-trigger {
     min-width: 32px;
+  }
+
+  /* Phase 3 #58: phone text floors. Body text is 13px; all other text
+     keeps its desktop size (font-size reads --ui-text-scale, which is
+     1 here as everywhere). The classes below are the whole census of
+     text that sits under 11px at desktop size (9-10.5px, plus one
+     0.8rem label that lands at 10.4px under the 13px root); they are
+     floored to 11px. The Books register is the one named exception:
+     it keeps its print-fit sizes (its own pt rules and the S-97 fit
+     fixes), so .books-register-table is not in this list. */
+  html,
+  body {
+    font-size: 13px;
+  }
+
+  .nav-item .soon-tag,
+  .kbd-shortcut,
+  .tax-cal-table th,
+  .tax-cal-table td.tax-cal-status .chip,
+  .tax-cal-table td.tax-cal-applies .chip,
+  .home-sales-yl,
+  .home-sales-tip,
+  .home-sales-ml,
+  .home-db div,
+  .home-tax-kicker,
+  .home-chip,
+  .quote-tab-badge,
+  .quote-wh-tip,
+  .quote-lh,
+  .quote-tg,
+  .wh-internal-panel-label {
+    font-size: 11px;
+  }
+
+  /* .kbd-shortcut is the one floored class whose line-height is a
+     scaled calc (14px -> 9.1px); hold it at its desktop 14px so the
+     floored 11px text is not clipped. */
+  .kbd-shortcut {
+    line-height: 14px;
+  }
+
+  /* Phase 3 #59: the 40px tap floor, through an invisible overlay —
+     the B22 .reminder-btn pattern generalised to the same selector
+     list the 32px visible floor above uses. The visible box does not
+     change; only the tap area grows, to exactly 40px tall, centred on
+     the box. Busy buttons keep their spinner ::after, so they are
+     excluded while busy. body .input is the one list member left
+     out: inputs are replaced elements, a ::after does not render on
+     them, and fields keep their 32px box + 16px text. The search
+     result row (.top-search-hit, a link) joins the list: it is a
+     navigation surface whose row is ~25px tall on a phone. */
+  body button,
+  body .btn,
+  body .nav-item,
+  body .nav-toggle,
+  body .topbar-icon-btn,
+  body .account-menu-trigger,
+  body .filter-chip,
+  body .pill-tab,
+  body .tab,
+  body .search-pill,
+  body .row-menu-btn,
+  body .top-search-hit,
+  body summary,
+  body .check,
+  body table.list th button,
+  body .toolbar .pill-tabs-track.track-sm .pill-tab,
+  body .home-header-actions .btn,
+  body .settings-pill-tabs .pill-tab,
+  body .settings-shell .pill-tab {
+    position: relative;
+  }
+
+  body button:not([aria-busy="true"])::after,
+  body .btn:not([aria-busy="true"])::after,
+  body .nav-item:not([aria-busy="true"])::after,
+  body .nav-toggle:not([aria-busy="true"])::after,
+  body .topbar-icon-btn:not([aria-busy="true"])::after,
+  body .account-menu-trigger:not([aria-busy="true"])::after,
+  body .filter-chip:not([aria-busy="true"])::after,
+  body .pill-tab:not([aria-busy="true"])::after,
+  body .tab:not([aria-busy="true"])::after,
+  body .search-pill:not([aria-busy="true"])::after,
+  body .row-menu-btn:not([aria-busy="true"])::after,
+  body .top-search-hit:not([aria-busy="true"])::after,
+  body summary:not([aria-busy="true"])::after,
+  body .check:not([aria-busy="true"])::after,
+  body table.list th button:not([aria-busy="true"])::after,
+  body .toolbar .pill-tabs-track.track-sm .pill-tab:not([aria-busy="true"])::after,
+  body .home-header-actions .btn:not([aria-busy="true"])::after,
+  body .settings-pill-tabs .pill-tab:not([aria-busy="true"])::after,
+  body .settings-shell .pill-tab:not([aria-busy="true"])::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 40px;
+    transform: translateY(-50%);
   }
 
   /* 18px boxes would become ~12px. Hold the control itself at 32px. */
@@ -9789,6 +9900,134 @@ a.home-count {
   .home-sales-ml {
     padding-left: 0 !important;
     padding-right: 0 !important;
+  }
+}
+
+/* Phone card lists (Phase 3 #56): a .table-wrap.phone-cards list trades the
+   sideways-scrolling table for stacked cards at phone width — the Quotes
+   list treatment below, generalised into one shared mechanism. The header
+   row is clipped visually (it stays in the accessibility tree, so the sort
+   buttons a DataTable puts there keep working for keyboard and screen
+   reader users), each row becomes a card: the first cell is the title, the
+   first money cell is the headline figure at the top right, and every
+   remaining cell becomes a labelled line (the label rides data-label, set
+   from the column's header). Column demotions (col-phone-hide and friends)
+   are lifted inside cards — a card shows every field the row has. No field
+   is dropped and nothing scrolls sideways. Above 640px the table renders
+   exactly as before. */
+@media (max-width: 640px) {
+  .phone-cards {
+    position: relative;
+  }
+  .phone-cards table.list {
+    min-width: 0;
+  }
+  .phone-cards table.list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .phone-cards table.list tbody tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: calc(12px * var(--ui-scale, 1));
+    row-gap: calc(2px * var(--ui-scale, 1));
+    align-items: center;
+    padding: calc(10px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
+    border-top: 1px solid var(--divider);
+  }
+  .phone-cards table.list tbody tr:first-child {
+    border-top: none;
+  }
+  .phone-cards table.list tbody td {
+    display: block;
+    grid-column: 1 / -1;
+    height: auto;
+    width: auto;
+    padding: 0;
+    border: none;
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+  .phone-cards table.list tbody td.col-phone-hide,
+  .phone-cards table.list tbody td.col-tab-hide {
+    display: block;
+  }
+  .phone-cards table.list tbody td.col-phone-cap,
+  .phone-cards table.list tbody td.col-tab-cap {
+    max-width: none;
+  }
+  .phone-cards table.list tbody td.num {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .phone-cards table.list tbody td.num ~ td.num {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .phone-cards table.list tbody td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+    position: static;
+    background: transparent;
+    z-index: auto;
+  }
+  .phone-cards table.list tbody td[data-label]:not(:first-child) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: calc(12px * var(--ui-scale, 1));
+  }
+  .phone-cards table.list tbody td[data-label]:not(:first-child)::before {
+    content: attr(data-label);
+    font-size: calc(12px * var(--ui-text-scale, 1));
+    color: var(--text-2);
+  }
+  .phone-cards table.list tr.clickable:hover td,
+  .phone-cards table.list tr.clickable:focus-visible td {
+    background: transparent;
+    border-radius: 0;
+  }
+  .phone-cards table.list tr.clickable:hover,
+  .phone-cards table.list tr.clickable:focus-visible {
+    background: var(--hover);
+    border-radius: var(--radius);
+  }
+}
+
+/* Phone record slide-in (Phase 3 #55): at phone width a record page
+   enters from the right on the shared base motion token. AppFrame puts
+   .record-enter on <main> while a record route is shown (the route set
+   lives in src/lib/record-routes.ts); this is an entry animation — it
+   runs as the record view arrives, on full document loads and on
+   client-side navigations alike, and it never blocks input: the
+   content is live throughout, only its paint is offset for one beat.
+   Desktop keeps the existing arrival behaviour untouched. Reduced
+   motion makes the entry instant — the OS setting via the
+   no-preference gate below, the in-app B2 switch via its global kill
+   rule. */
+@keyframes record-slide-in {
+  from {
+    transform: translateX(64px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@media screen and (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .content.record-enter {
+    animation: record-slide-in var(--motion-base) var(--motion-ease);
   }
 }
 
@@ -10453,7 +10692,7 @@ a.home-count {
   .po-editor .edit-table.po-items-edit td::before {
     content: attr(data-label);
     grid-column: 1;
-    font-size: calc(12px * var(--ui-scale, 1));
+    font-size: calc(12px * var(--ui-text-scale, 1));
     font-weight: 600;
     color: var(--text-2);
     padding-top: calc(8px * var(--ui-scale, 1));
@@ -10542,7 +10781,7 @@ a.home-count {
   border: 1px solid var(--amber);
   border-radius: var(--radius);
   padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 .offline-banner-back {
@@ -10568,6 +10807,72 @@ a.home-count {
   border: 1px solid var(--amber);
   border-radius: var(--radius);
   padding: calc(10px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1));
-  font-size: calc(13px * var(--ui-scale, 1));
+  font-size: calc(13px * var(--ui-text-scale, 1));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+/* ---------- Finder palette + shortcut help (Phase 3 P3-F #61/#62) ---------- */
+/* The palette reuses the /search group styles (.top-search-group-title,
+   .top-search-hit, .top-search-see-all) so a hit reads identically on both
+   surfaces — they come from the same getTopSearchResults core. The panel
+   anchors to the top of the screen, the finder convention, not the centre
+   like a confirm dialog. It renders only while open (never in print). */
+.modal-backdrop.finder {
+  place-items: start center;
+  padding-top: calc(10vh);
+}
+.modal.finder-palette {
+  width: min(calc(620px * var(--ui-scale, 1)), calc(100vw - calc(32px * var(--ui-scale, 1))));
+  padding: calc(14px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+}
+.finder-input-row {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
+  border-bottom: 1px solid var(--border);
+  padding-bottom: calc(10px * var(--ui-scale, 1));
+  color: var(--text-2);
+}
+.finder-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(15px * var(--ui-text-scale, 1));
+  outline: none;
+}
+.finder-results {
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-top: calc(6px * var(--ui-scale, 1));
+}
+.finder-group {
+  margin-top: calc(14px * var(--ui-scale, 1));
+}
+.finder-note {
+  color: var(--text-2);
+  font-size: calc(13.5px * var(--ui-text-scale, 1));
+  margin: calc(10px * var(--ui-scale, 1)) 0;
+}
+.finder-footer {
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-text-scale, 1));
+  margin: calc(10px * var(--ui-scale, 1)) 0 0;
+  padding-top: calc(8px * var(--ui-scale, 1));
+}
+.shortcut-help-list li {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+}
+@media (max-width: 640px) {
+  .modal-backdrop.finder {
+    padding-top: calc(12px * var(--ui-scale, 1));
+  }
+  .finder-results {
+    max-height: 62vh;
+  }
 }

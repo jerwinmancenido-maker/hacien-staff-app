@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { showToast } from "@/lib/toast";
 import { playSavePop } from "@/lib/sound";
+import { buzzSave } from "@/lib/vibrate";
 import type { FormState } from "@/lib/validation/forms";
 import { dirtyForms, snapshotEntries, snapshotsEqual, type FormSnapshot } from "@/lib/dirty-forms";
 
@@ -195,6 +196,10 @@ export function useFormAction(
       // Phase 2 P2-C #36: the save pop (sound B) rides the same
       // established save-feedback point, when the user's switch is on.
       playSavePop();
+      // Phase 3 P3-G #57: the save buzz rides the same point, gated by
+      // the same switch (see lib/vibrate) — alongside the toast and the
+      // pop, never the only signal.
+      buzzSave();
     } else if (state.fieldErrors && Object.keys(state.fieldErrors).length > 0) {
       showToast({ message: "Not saved. Fix the marked fields and try again.", kind: "error" });
     } else if (state.message) {

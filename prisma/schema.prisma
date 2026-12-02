@@ -57,6 +57,7 @@ model User {
   auditLogs     AuditLog[]
   settingsSaves SettingsVersion[]
   notificationReads NotificationRead[]
+  pushSubscriptions PushSubscription[]
 
   quotesCreated      Quote[]            @relation("QuoteCreatedBy")
   quotesUpdated      Quote[]            @relation("QuoteUpdatedBy")
@@ -118,6 +119,34 @@ model NotificationRead {
   readAt  DateTime @default(now())
 
   @@unique([userId, itemKey])
+  @@index([userId])
+}
+
+// Phase 3 P3-E (#64): one row per opted-in device for Web Push. A
+// LIVE row (revokedAt null) IS the opt-in — turning the toggle off
+// REVOKES the row (stamps revokedAt), it does not delete it: this app
+// never hard-deletes (src/lib/no-delete.ts), so a row's mere presence
+// is NOT an opt-in and the fan-out sends only to live rows. A revoked
+// row comes back only when the user opts in again on that device,
+// which revives it with fresh keys. The endpoint + keys are the
+// browser's push subscription, not secrets of ours; they are still
+// never logged or printed.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @db.VarChar(512)
+  p256dh    String   @db.VarChar(191)
+  auth      String   @db.VarChar(191)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  // Set when the user turns phone alerts off on this device, or when
+  // the push service reports the subscription gone (404/410). A live
+  // (null) row IS the opt-in; this app never hard-deletes
+  // (src/lib/no-delete.ts), so opt-out is a revoke, not a delete.
+  revokedAt DateTime?
+
+  @@unique([userId, endpoint])
   @@index([userId])
 }
 

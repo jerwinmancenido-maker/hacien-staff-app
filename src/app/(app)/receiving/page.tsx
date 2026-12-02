@@ -57,6 +57,7 @@ export default async function ReceivingPage({
         ) : (
           <DataTable
             label="Warranty claims"
+            wrapClassName="phone-cards"
             columns={[
               { key: "filed", label: "Filed" },
               { key: "item", label: "Item" },
@@ -138,6 +139,7 @@ export default async function ReceivingPage({
         ) : (
           <DataTable
             label="Warranties ending soon"
+            wrapClassName="phone-cards"
             columns={[
               { key: "ends", label: "Ends" },
               { key: "item", label: "Item" },
@@ -208,6 +210,7 @@ export default async function ReceivingPage({
       ) : (
         <DataTable
           label="POs to receive"
+          wrapClassName="phone-cards"
           columns={[
             { key: "number", label: "PO no." },
             { key: "supplier", label: "Supplier" },

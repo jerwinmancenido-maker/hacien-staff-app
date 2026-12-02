@@ -59,7 +59,7 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
         </div>
       ) : (
         <div className="card payments-table-card">
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list" aria-label="Supplier payments">
               <thead>
                 <tr>
@@ -76,20 +76,20 @@ export default async function PaymentsListPage({ searchParams }: { searchParams:
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
-                    <td data-col="number">
+                    <td data-col="number" data-label="Number">
                       <Link href={`/payables/payments/${r.id}`}>{r.number}</Link>
                     </td>
-                    <td data-col="date">{day(r.date)}</td>
-                    <td>
+                    <td data-col="date" data-label="Date">{day(r.date)}</td>
+                    <td data-label="Supplier">
                       <Link href={`/suppliers/${r.supplier.id}`}>{r.supplier.name}</Link>
                     </td>
-                    <td data-col="method">
+                    <td data-col="method" data-label="Method">
                       <PaymentMethodLabel method={r.method} />
                     </td>
-                    <td>{r.reference ?? "—"}</td>
-                    <td className="num">{formatPeso(r.amountPaid)}</td>
-                    <td className="num">{formatPeso(r.withholdingTotal)}</td>
-                    <td data-col="status">
+                    <td data-label="Reference">{r.reference ?? "—"}</td>
+                    <td className="num" data-label="Paid">{formatPeso(r.amountPaid)}</td>
+                    <td className="num" data-label="EWT">{formatPeso(r.withholdingTotal)}</td>
+                    <td data-col="status" data-label="Status">
                       <PaymentStatusChip status={r.status} />
                     </td>
                   </tr>

@@ -103,10 +103,10 @@ export default async function ReconciliationPage({
                   <thead>
                     <tr>
                       <th>Document</th>
-                      <th>Party</th>
+                      <th className="col-phone-cap">Party</th>
                       {businesses.length > 0 && <th className="col-phone-hide">Business</th>}
                       <th className="col-phone-hide">Gap opened</th>
-                      <th>Days open</th>
+                      <th className="col-phone-hide">Days open</th>
                       <th>Aging</th>
                       <th className="num">Amount</th>
                       <th className="col-phone-hide">Detail</th>
@@ -119,10 +119,10 @@ export default async function ReconciliationPage({
                         <td data-col="number">
                           <Link href={r.href}>{r.number}</Link>
                         </td>
-                        <td>{r.party}</td>
+                        <td className="col-phone-cap">{r.party}</td>
                         {businesses.length > 0 && <td className="col-phone-hide">{r.businessLabel ?? "—"}</td>}
                         <td data-col="date" className="col-phone-hide">{formatDate(new Date(`${r.openedYmd}T00:00:00.000Z`))}</td>
-                        <td className="num">{r.daysOpen}</td>
+                        <td className="num col-phone-hide">{r.daysOpen}</td>
                         <td>{r.bucket}</td>
                         <td className="num">{formatPeso(r.amount)}</td>
                         <td className="col-phone-hide">{r.detail}</td>

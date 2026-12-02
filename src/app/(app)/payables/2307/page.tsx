@@ -48,7 +48,7 @@ export default async function Supplier2307Page({ searchParams }: { searchParams:
           <table className="list" aria-label="2307 to issue">
             <thead>
               <tr>
-                <th>Supplier</th>
+                <th className="col-phone-cap col-tab-cap">Supplier</th>
                 <th>Payment</th>
                 <th>Bill</th>
                 <th className="num">Amount</th>
@@ -85,7 +85,7 @@ export default async function Supplier2307Page({ searchParams }: { searchParams:
               ) : (
                 rows.map((r) => (
                   <tr key={r.id}>
-                    <td>
+                    <td className="col-phone-cap col-tab-cap">
                       <Link href={`/suppliers/${r.supplier.id}`}>{r.supplier.name}</Link>
                     </td>
                     <td data-col="number">{r.payment ? <Link href={`/payables/payments/${r.payment.id}`}>{r.payment.number}</Link> : "—"}</td>

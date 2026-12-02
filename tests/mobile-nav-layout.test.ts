@@ -32,7 +32,11 @@ describe("skip link guard (run-87 F9-C, findings 1295/1302/1304)", () => {
     expect(skip).toBeGreaterThan(-1);
     expect(frame).toMatch(/<a className="skip-link" href="#main-content">/);
     expect(skip).toBeLessThan(frame.indexOf("nav-backdrop"));
-    expect(frame).toMatch(/<main className="content" id="main-content" tabIndex={-1}>/);
+    // Phase 3 #55: <main> now takes a per-route key and a conditional
+    // record-enter class; the guard's facts are unchanged — the skip
+    // link's target keeps its id and its -1 tab index.
+    expect(frame).toMatch(/<main[\s\S]{0,200}?id="main-content"[\s\S]{0,60}?tabIndex=\{-1\}/);
+    expect(frame).toContain("className={`content${");
   });
 });
 

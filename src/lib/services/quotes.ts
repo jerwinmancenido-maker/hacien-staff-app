@@ -45,6 +45,7 @@ import {
 import { buildWithholdingSnapshot, listWithholdingRates, snapshotList } from "./withholding";
 import { notifyOrderConfirmed } from "../messaging/order-text-triggers";
 import { notifyQuoteApproved, notifySalesOrderConfirmed } from "./alerts";
+import { notifyPushForSection } from "./push";
 import { assertPeriodOpen } from "./period-close";
 import { autoCloseReminders } from "./reminders";
 
@@ -375,7 +376,7 @@ export async function createQuote(
   const format = snap.settings.numbering.quote;
 
   await ensureSeries(db, "QUOTE", year, format);
-  return withTxRetry(() =>
+  const createdQuote = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       const number = await allocateDocNumber(tx, "QUOTE", year, format);
       // New-catalog lines get their item created here; planned items share
@@ -427,6 +428,12 @@ export async function createQuote(
       return quote;
     }, DOC_TX),
   );
+  // Phase 3 P3-E (#64): a quote created already waiting for approval
+  // pushes the approvals section (post-commit, never throws).
+  if (createdQuote.approvalStatus === "PENDING") {
+    await notifyPushForSection("approvals").catch(() => {});
+  }
+  return createdQuote;
 }
 
 /**
@@ -459,7 +466,7 @@ export async function copyQuote(id: string, actor: DocActor, revision: number): 
   const year = today.getUTCFullYear();
   const format = snap.settings.numbering.quote;
   await ensureSeries(db, "QUOTE", year, format);
-  return withTxRetry(() =>
+  const createdCopy = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       const number = await allocateDocNumber(tx, "QUOTE", year, format);
       const copy = await tx.quote.create({
@@ -546,6 +553,12 @@ export async function copyQuote(id: string, actor: DocActor, revision: number): 
       return copy;
     }, DOC_TX),
   );
+  // Phase 3 P3-E (#64): a copy/revision that starts out waiting for
+  // approval pushes the approvals section (post-commit, never throws).
+  if (createdCopy.approvalStatus === "PENDING") {
+    await notifyPushForSection("approvals").catch(() => {});
+  }
+  return createdCopy;
 }
 
 export async function updateQuote(
@@ -594,7 +607,7 @@ export async function updateQuote(
     }
   }
 
-  return withTxRetry(() =>
+  const updated = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       const before = await lockQuote(tx, id);
       if (!(EDITABLE_QUOTE_STATUSES as readonly string[]).includes(before.status)) {
@@ -805,6 +818,13 @@ export async function updateQuote(
       return after;
     }, DOC_TX),
   );
+  // Phase 3 P3-E (#64): a money edit that sends a decided quote BACK
+  // to waiting pushes the approvals section (post-commit, never
+  // throws). A quote that was already waiting does not push again.
+  if (current.approvalStatus !== "PENDING" && updated.approvalStatus === "PENDING") {
+    await notifyPushForSection("approvals").catch(() => {});
+  }
+  return updated;
 }
 
 // ---------------------------------------------------------------------------

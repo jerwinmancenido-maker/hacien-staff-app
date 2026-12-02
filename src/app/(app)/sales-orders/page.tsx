@@ -140,7 +140,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       ) : (
         <DataTable
           label="Sales orders"
-          wrapClassName="so-list-table"
+          wrapClassName="so-list-table phone-cards"
           columns={[
             { key: "number", label: "SO no." },
             { key: "customer", label: "Customer" },

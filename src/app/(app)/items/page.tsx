@@ -105,6 +105,7 @@ export default async function ItemsPage({
           ) : (
             <DataTable
               label="Item catalog"
+              wrapClassName="phone-cards"
               columns={[
                 { key: "item", label: "Item", sortable: false },
                 { key: "brand", label: "Brand / Model", sortable: false },

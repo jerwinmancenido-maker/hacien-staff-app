@@ -41,7 +41,7 @@ export default async function TransfersPage() {
             )}
           </div>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list">
               <thead>
                 <tr>
@@ -56,18 +56,18 @@ export default async function TransfersPage() {
               <tbody>
                 {rows.map((t) => (
                   <tr key={t.id}>
-                    <td>
+                    <td data-label="Number">
                       <Link href={`/cash/transfers/${t.id}`}>{t.number}</Link>
                     </td>
-                    <td>{formatDate(t.date)}</td>
-                    <td>
+                    <td data-label="Date">{formatDate(t.date)}</td>
+                    <td data-label="From">
                       <Link href={`/cash/accounts/${t.fromAccount.id}`}>{t.fromAccount.name}</Link>
                     </td>
-                    <td>
+                    <td data-label="To">
                       <Link href={`/cash/accounts/${t.toAccount.id}`}>{t.toAccount.name}</Link>
                     </td>
-                    <td className="num">{formatPeso(money(t.amount))}</td>
-                    <td>
+                    <td className="num" data-label="Amount">{formatPeso(money(t.amount))}</td>
+                    <td data-label="Status">
                       <TransferStatusChip status={t.status} />
                     </td>
                   </tr>

@@ -34,6 +34,7 @@ describe("proxy public-asset allowlist (security)", () => {
       "/icon.png",
       "/apple-icon.png",
       "/site.webmanifest",
+      "/sw.js",
     ]);
     expect(PUBLIC_ASSET_PREFIXES).toEqual(["/_next/static", "/_next/image", "/brand/"]);
     const matcherLine = Array.isArray(config.matcher) ? config.matcher[0] : config.matcher;
@@ -45,6 +46,7 @@ describe("proxy public-asset allowlist (security)", () => {
     expect(matcherLine).toContain("icon\\.png$");
     expect(matcherLine).toContain("apple-icon\\.png$");
     expect(matcherLine).toContain("site\\.webmanifest$");
+    expect(matcherLine).toContain("sw\\.js$");
     // Bare /icon and /apple-icon are not allowlisted.
     expect(matcherLine).not.toMatch(/(?<![\w.-])icon\$/);
     expect(matcherLine).not.toMatch(/apple-icon\$/);
@@ -59,6 +61,7 @@ describe("proxy public-asset allowlist (security)", () => {
       "/icon.png",
       "/apple-icon.png",
       "/site.webmanifest",
+      "/sw.js",
       "/_next/static/chunks/app.js",
       "/_next/image",
     ];
@@ -77,6 +80,7 @@ describe("proxy public-asset allowlist (security)", () => {
       "/login.png",
       "/evil.ico",
       "/site.webmanifest.bak",
+      "/sw.json",
       "/icon",
       "/apple-icon",
       "/brand",
@@ -90,8 +94,8 @@ describe("proxy public-asset allowlist (security)", () => {
     }
   });
 
-  it("logged out: /icon.png, /apple-icon.png, /favicon.ico and /site.webmanifest are open (200, not 307)", () => {
-    for (const path of ["/icon.png", "/apple-icon.png", "/favicon.ico", "/site.webmanifest"]) {
+  it("logged out: /icon.png, /apple-icon.png, /favicon.ico and /site.webmanifest and /sw.js are open (200, not 307)", () => {
+    for (const path of ["/icon.png", "/apple-icon.png", "/favicon.ico", "/site.webmanifest", "/sw.js"]) {
       expect(shouldCheckSession(path), path).toBe(false);
       expect(matcherHits(path), `matcher should skip ${path}`).toBe(false);
       const res = proxy(loggedOut(`http://localhost${path}`));
@@ -107,6 +111,7 @@ describe("proxy public-asset allowlist (security)", () => {
       "/icon.png/x",
       "/apple-icon.png/x",
       "/site.webmanifest/x",
+      "/sw.js/x",
       "/icon/x",
     ]) {
       expect(isPublicAssetPath(path), path).toBe(false);

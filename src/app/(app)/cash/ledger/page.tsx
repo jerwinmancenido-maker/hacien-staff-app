@@ -95,7 +95,7 @@ export default async function CashLedgerPage({
         {rows.length === 0 ? (
           <p className="faint">No rows in this date range.</p>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list" aria-label="Account ledger">
               <thead>
                 <tr>
@@ -115,13 +115,13 @@ export default async function CashLedgerPage({
                   const out = signed < 0n ? fromScaled(-signed, 2) : "";
                   return (
                     <tr key={r.id}>
-                      <td data-col="date">{day(r.date)}</td>
-                      <td className="col-tab-hide">{r.kind.replace(/_/g, " ")}</td>
-                      <td data-col="number">{r.href ? <Link href={r.href}>{r.number}</Link> : r.number}</td>
-                      <td className="col-phone-hide">{r.description}</td>
-                      <td className="num">{inn ? formatPeso(inn) : ""}</td>
-                      <td className="num">{out ? formatPeso(out) : ""}</td>
-                      <td className="num strong">{formatPeso(r.runningBalance)}</td>
+                      <td data-col="date" data-label="Date">{day(r.date)}</td>
+                      <td className="col-tab-hide" data-label="Type">{r.kind.replace(/_/g, " ")}</td>
+                      <td data-col="number" data-label="Number">{r.href ? <Link href={r.href}>{r.number}</Link> : r.number}</td>
+                      <td className="col-phone-hide" data-label="Description">{r.description}</td>
+                      <td className="num" data-label="In">{inn ? formatPeso(inn) : ""}</td>
+                      <td className="num" data-label="Out">{out ? formatPeso(out) : ""}</td>
+                      <td className="num strong" data-label="Balance">{formatPeso(r.runningBalance)}</td>
                     </tr>
                   );
                 })}
