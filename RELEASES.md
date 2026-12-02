@@ -6,6 +6,38 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 17 — Look & Feel Phase 3 (phone batch) (2026-12-02)
+
+Status: LIVE — deployed 2026-12-02, build completed 20:35 PHT.
+Deployed head: main 1c58ae683da9a47a22c3af4707f6738fa5edd02c.
+Hostinger build: 01a236be-6890-71a9-9135-b89101bce14c (completed 2026-12-02 20:35:24 PHT).
+Archive: hsa-1c58ae6-20261202.zip (sha256 d1a3e1a9a01bb085a2b34c9cb526941c527d5ecb85a1bbcf9ec631cb88e82c0e).
+Live smoke: GET https://app.haciensolutions.com/login returned 200 on the new build.
+Backup: live-backup-pre-release17-20261202.sql.gz (70 tables, sha256 46c1ca4fafd0570337b1e18aeb4adc3251afd84fea16bdeb274fe23304a61c99) — a fresh export taken before this deploy because the release carries a migration.
+Rollback: redeploy archive hsa-434b04c-20261202.zip (Release 16).
+PRs: #429 (Phase 3 batch to staging), #430 (release to main).
+Migration: 20261202120000_push_subscription — additive; one new table (PushSubscription) holding each device's phone-alert subscription.
+Known limits: a duplicate approvals push is possible under concurrent quote edits (worst case one extra counts-only push); if the push-status read fails, the Phone alerts toggle falls back to the browser's own state.
+
+### Added
+- Phone alerts (web push): when something needs you — approvals waiting, goods received, a collection recorded — your phone gets an alert even with the app closed. The switch is "Phone alerts" in the bell panel. The lock screen shows only the section and a count (for example "9 approvals waiting"), never customer names, amounts or document numbers. The live VAPID keys were set in hPanel the same day.
+- The installed app's home-screen icon shows an unread badge with the same count as the bell.
+- A Ctrl/⌘K search palette: press it anywhere, type, and jump straight to a record; plus safe keyboard shortcuts for common moves.
+- Record pages slide in on phones instead of cutting straight to the new page.
+- List pages become cards on phones — one record per card, everything readable without sideways scrolling; the Books registers stay tables and still fit.
+- The app is installable with a proper icon, and the installed app's title bar is Deep Navy (the installed app only — nowhere else in the app).
+- A short tap buzz on save and on error for Android phones, riding the existing sound switch (on only if your sounds are on).
+
+### Changed
+- Phone text is now 13px for body text with an 11px smallest size, set on its own — no longer tied to the old whole-screen shrink, so words are readable while the layout keeps its size.
+- Phone tap targets are floored at 40px, so small buttons are still easy to hit.
+
+### Fixed
+- The two carried-over phone fixes were folded into the tables-to-cards work: list content that used to run off the phone screen or hide columns now shows in full on the card.
+
+### Removed
+- Nothing removed.
+
 ## Release 16 — Look & Feel Phase 2 + speed & unsaved-changes additions (2026-12-02)
 
 Status: LIVE — deployed 2026-12-02, build completed ~05:36 PHT.
