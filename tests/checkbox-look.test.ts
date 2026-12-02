@@ -92,6 +92,15 @@ describe("checkbox look — the unified paint (Kinds A + B)", () => {
     expect(frames).toContain("clip-path: inset(0 0 0 0)");
   });
 
+  it("pairs every tick clip-path with its -webkit- twin for old WebKit (fix round B4)", () => {
+    const tick = blockAfter('input[type="checkbox"]::before {');
+    expect(tick).toContain("-webkit-clip-path: inset(0 100% 0 0)");
+    expect(blockAfter('input[type="checkbox"]:checked::before {')).toContain("-webkit-clip-path: inset(0 0 0 0)");
+    const frames = braceBlock(section, "@keyframes check-draw {");
+    expect(frames).toContain("-webkit-clip-path: inset(0 100% 0 0)");
+    expect(frames).toContain("-webkit-clip-path: inset(0 0 0 0)");
+  });
+
   it("keeps hover, focus and disabled states on the house tokens", () => {
     expect(blockAfter('input[type="checkbox"]:hover {')).toContain("border-color: var(--text-2)");
     const focus = blockAfter('input[type="checkbox"]:focus-visible {');
@@ -141,6 +150,28 @@ describe("checkbox look — Kind C hand-back (Create POs + withholding picker)",
     );
     expect(squash(section)).toContain(squash('.wh-pick-row input[type="checkbox"] { width: auto; height: auto; }'));
   });
+
+  it("hands the incumbent focus outline back to Kind C (fix round B1)", () => {
+    // The unified focus rule trades the global outline for the painted
+    // ring; the hand-back zeroes the ring. Both halves are pinned: the
+    // incumbent outline restored, and no painted shadow.
+    const focus = blockAfter('.create-pos input[type="checkbox"]:focus-visible,');
+    expect(focus).toContain("outline: calc(2px * var(--ui-scale, 1)) solid var(--blue)");
+    expect(focus).toContain("outline-offset: calc(2px * var(--ui-scale, 1))");
+    expect(focus).toContain("box-shadow: none");
+    expect(squash(section)).toContain(
+      squash('.wh-pick-row input[type="checkbox"]:focus-visible { outline: calc(2px * var(--ui-scale, 1)) solid var(--blue);'),
+    );
+  });
+
+  it("keeps the shared hand-back free of margin (fix round B3)", () => {
+    // A margin in the shared hand-back would override the withholding
+    // picker's own incumbent row margin and shift its box; Create POs
+    // keeps the reverted (UA) margin in its own rule instead.
+    const handBack = blockAfter('.create-pos input[type="checkbox"],');
+    expect(handBack).not.toContain("margin");
+    expect(squash(section)).toContain(squash('.create-pos input[type="checkbox"] { margin: revert; }'));
+  });
 });
 
 describe("Create POs bulk confirmation — CSS keyed on the derived toggle state", () => {
@@ -152,6 +183,12 @@ describe("Create POs bulk confirmation — CSS keyed on the derived toggle state
     expect(label).toContain('content: " — all open lines selected"');
     expect(label).toContain("color: var(--blue-dark)");
     expect(label).toContain("font-weight: 600");
+  });
+
+  it("switches the wash instantly — no transition on the select-all row (fix round B2)", () => {
+    const row = blockAfter('.select-all-row {');
+    expect(row).toContain("border-radius: var(--radius-sm)");
+    expect(row).not.toContain("transition");
   });
 
   it("keys on a state CreatePosForm derives as exactly 'every selectable line selected'", () => {

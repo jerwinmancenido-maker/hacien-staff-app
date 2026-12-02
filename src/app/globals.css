@@ -11011,6 +11011,7 @@ a.home-count {
     border-left: calc(2px * var(--ui-scale, 1)) solid #fff;
     border-bottom: calc(2px * var(--ui-scale, 1)) solid #fff;
     transform: rotate(-45deg) translateY(calc(-1px * var(--ui-scale, 1)));
+    -webkit-clip-path: inset(0 100% 0 0);
     clip-path: inset(0 100% 0 0);
   }
   input[type="checkbox"]:hover {
@@ -11021,6 +11022,7 @@ a.home-count {
     border-color: var(--blue);
   }
   input[type="checkbox"]:checked::before {
+    -webkit-clip-path: inset(0 0 0 0);
     clip-path: inset(0 0 0 0);
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -11030,9 +11032,11 @@ a.home-count {
   }
   @keyframes check-draw {
     from {
+      -webkit-clip-path: inset(0 100% 0 0);
       clip-path: inset(0 100% 0 0);
     }
     to {
+      -webkit-clip-path: inset(0 0 0 0);
       clip-path: inset(0 0 0 0);
     }
   }
@@ -11078,13 +11082,18 @@ a.home-count {
     -webkit-appearance: auto;
     appearance: auto;
     display: revert;
-    margin: revert;
     vertical-align: revert;
     background: revert;
     border: revert;
     border-radius: revert;
     box-shadow: none;
     transition: none;
+  }
+  /* Create POs keeps the reverted (UA) margin in its own rule. The
+     withholding picker must not take it: its own incumbent row
+     margin governs there, so the shared hand-back carries none. */
+  .create-pos input[type="checkbox"] {
+    margin: revert;
   }
   .wh-pick-row input[type="checkbox"] {
     width: auto;
@@ -11093,6 +11102,16 @@ a.home-count {
   .create-pos input[type="checkbox"]::before,
   .wh-pick-row input[type="checkbox"]::before {
     content: none;
+  }
+  /* Kind C focus: the unified rule trades the global outline for
+     the painted ring, and the hand-back zeroes that ring — so the
+     incumbent global :focus-visible outline is handed back here,
+     or these boxes would show no focus indicator at all. */
+  .create-pos input[type="checkbox"]:focus-visible,
+  .wh-pick-row input[type="checkbox"]:focus-visible {
+    outline: calc(2px * var(--ui-scale, 1)) solid var(--blue);
+    outline-offset: calc(2px * var(--ui-scale, 1));
+    box-shadow: none;
   }
 
   /* Create POs bulk confirmation (Step 2 tap ruled it in): when every
@@ -11106,7 +11125,6 @@ a.home-count {
      and change instantly: on this bulk surface nothing animates. */
   .select-all-row {
     border-radius: var(--radius-sm);
-    transition: background-color var(--motion-base) var(--motion-ease);
   }
   .select-all-row:has(input[type="checkbox"]:checked) {
     background: var(--blue-tint);
