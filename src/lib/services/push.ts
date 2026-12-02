@@ -112,6 +112,20 @@ export async function revokePushSubscription(userId: string, endpoint: string): 
 }
 
 /**
+ * Whether THIS user holds a live (not revoked) row for an endpoint —
+ * the server half of the bell toggle's on/off state (fix round F3).
+ * The browser alone cannot answer it: its subscription says a device
+ * is subscribed, never whose row is live for it.
+ */
+export async function hasLivePushSubscription(userId: string, endpoint: string): Promise<boolean> {
+  const row = await db.pushSubscription.findFirst({
+    where: { userId, endpoint, revokedAt: null },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
+/**
  * Push one section event to every opted-in user who may see that
  * section. Called post-commit beside the email alert calls. Never
  * throws.
@@ -162,6 +176,15 @@ export async function notifyPushForSection(
       recipients += 1;
       const payload = JSON.stringify(buildPushPayload(section, sectionCount, notificationUnreadTotal(feed)));
       for (const row of subs) {
+        // Re-check the row is still live immediately before sending
+        // (fix round F2): the rows were snapshotted at fan-out start,
+        // and a user who turns phone alerts off mid-fan-out must not
+        // receive this event on the device they just opted out.
+        const live = await db.pushSubscription.findFirst({
+          where: { id: row.id, revokedAt: null },
+          select: { id: true },
+        });
+        if (!live) continue;
         try {
           await sender({ endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth }, payload);
           sent += 1;

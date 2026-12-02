@@ -2,14 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/docs/Dialogs";
-import { SEARCH_FOCUS_EVENT, isTypingTarget, type TypingTargetLike } from "@/lib/keyboard";
+import { SEARCH_FOCUS_EVENT, isModalDialogOpen, isTypingTarget, type TypingTargetLike } from "@/lib/keyboard";
 
 /**
  * Phase 3 P3-F (#62): the printable half of the settled safe shortcut
  * set. "/" jumps to the top-bar search box and "?" opens the shortcut
  * help below. Neither ever fires while the user is typing in a field
  * (the character belongs to the field — isTypingTarget guards both),
- * and neither fires behind a modifier. Esc is NOT handled here: every
+ * neither fires behind a modifier, and neither fires while a modal
+ * dialog is open (fix round F5 — the keystroke belongs to the dialog,
+ * not to the page behind its backdrop). Esc is NOT handled here: every
  * overlay (dialog, menu, bell, palette) already closes itself on Esc,
  * typing or not, and the unsaved-changes guard keeps its own say over
  * what closing a dirty editor means. Row navigation (arrow keys,
@@ -22,6 +24,7 @@ export function KeyboardShortcuts() {
     if (helpOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isModalDialogOpen(document)) return;
       if (isTypingTarget(e.target as TypingTargetLike)) return;
       if (e.key === "/") {
         e.preventDefault();

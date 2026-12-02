@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SearchIcon } from "@/components/Icons";
 import { ModalPortal } from "@/components/ModalPortal";
-import { FINDER_OPEN_EVENT } from "@/lib/keyboard";
+import { FINDER_OPEN_EVENT, isModalDialogOpen } from "@/lib/keyboard";
+import { createLatestSearch } from "@/lib/search/latest-search";
 import { normalizeTopSearchQuery, topSearchListHref } from "@/lib/search/top-search";
 
 type PaletteHit = { id: string; href: string; line: string };
@@ -23,6 +24,20 @@ type PaletteResults = {
 };
 
 const EMPTY_RESULTS: PaletteResults = { groups: [], customerSuggestions: [], supplierSuggestions: [] };
+
+type SearchApiPayload = {
+  ok?: unknown;
+  groups?: PaletteGroup[];
+  customerSuggestions?: { id: string; name: string }[];
+  supplierSuggestions?: { id: string; name: string }[];
+};
+
+/** One palette fetch against /api/search; null when the route does not answer ok. */
+async function fetchPaletteResults(q: string, signal: AbortSignal): Promise<SearchApiPayload | null> {
+  const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal });
+  if (!res.ok) return null;
+  return (await res.json()) as SearchApiPayload;
+}
 
 /**
  * Phase 3 P3-F (#61): the Finder palette. Ctrl/Cmd+K (or clicking the
@@ -44,14 +59,20 @@ export function FinderPalette() {
   const [results, setResults] = useState<PaletteResults>(EMPTY_RESULTS);
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  // Fix round (F1): fetches run through the latest-search runner — a
+  // newer search aborts the previous one at once and a superseded
+  // response can never set state.
+  const [search] = useState(() => createLatestSearch(fetchPaletteResults));
   const router = useRouter();
 
   const close = useCallback(() => setOpen(false), []);
 
   // Every open starts from a fresh box; the reset happens here in the
-  // trigger, not in an effect.
+  // trigger, not in an effect. The opener stays quiet while a modal
+  // dialog is open (fix round F5): opening the palette under a dialog
+  // would bury it — and its Esc handling — beneath the visible layer.
   const openPalette = useCallback(() => {
+    if (isModalDialogOpen(document)) return;
     setQuery("");
     setResults(EMPTY_RESULTS);
     setLoading(false);
@@ -94,40 +115,46 @@ export function FinderPalette() {
 
   // Debounced fetch through the shared search core. Below the 2-char
   // minimum (the same TOP_SEARCH rule the page uses) nothing is fetched
-  // and the render shows the hint instead of any stale results.
+  // and the render shows the hint instead of any stale results. The
+  // effect cleanup cancels the runner on EVERY keystroke, so an
+  // in-flight fetch dies at the keystroke — not at the next timer —
+  // and the runner's currency guard drops any response that still
+  // lands late (fix round F1).
   useEffect(() => {
     if (!open) return;
     const q = normalizeTopSearchQuery(query);
     if (!q) {
-      abortRef.current?.abort();
+      search.cancel();
       return;
     }
     const timer = setTimeout(() => {
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
       setLoading(true);
-      fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: controller.signal })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (controller.signal.aborted) return;
-          if (data?.ok) {
-            setResults({
-              groups: data.groups ?? [],
-              customerSuggestions: data.customerSuggestions ?? [],
-              supplierSuggestions: data.supplierSuggestions ?? [],
-            });
-          } else {
-            setResults(EMPTY_RESULTS);
-          }
+      void search.search(q).then((result) => {
+        if (result.status === "stale") return;
+        if (result.status === "error") {
+          // A failed fetch keeps the results already on screen; only
+          // the spinner stops (the pre-fix behaviour).
           setLoading(false);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
+          return;
+        }
+        const data = result.value;
+        if (data?.ok) {
+          setResults({
+            groups: data.groups ?? [],
+            customerSuggestions: data.customerSuggestions ?? [],
+            supplierSuggestions: data.supplierSuggestions ?? [],
+          });
+        } else {
+          setResults(EMPTY_RESULTS);
+        }
+        setLoading(false);
+      });
     }, 200);
-    return () => clearTimeout(timer);
-  }, [open, query]);
+    return () => {
+      clearTimeout(timer);
+      search.cancel();
+    };
+  }, [open, query, search]);
 
   if (!open) return null;
 

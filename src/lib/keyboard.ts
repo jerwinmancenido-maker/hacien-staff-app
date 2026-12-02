@@ -30,3 +30,35 @@ export function isTypingTarget(target: TypingTargetLike): boolean {
   const tag = (target.tagName ?? "").toUpperCase();
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
+
+/**
+ * Every modal dialog in the app renders the same marker — role
+ * "dialog" (or "alertdialog" for confirms) with aria-modal="true":
+ * the shared Modal in docs/Dialogs, ConfirmDialog, the quick-add
+ * dialogs, and the Finder palette itself. One selector names them
+ * all (Phase 3 fix round F5).
+ */
+export const MODAL_DIALOG_SELECTOR =
+  '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]';
+
+/** The structural minimum of a document — enough to ask whether a modal is up, testable without a DOM. */
+export type DialogDocumentLike = {
+  querySelector: (selector: string) => unknown;
+} | null | undefined;
+
+/**
+ * True while a modal dialog is open. While one is up, the printable
+ * shortcuts (/ and ?) and the finder opener must not fire: "/" would
+ * focus the top-bar search behind the modal's backdrop, "?" would
+ * stack the shortcut help over the dialog, and ⌘K would open the
+ * palette underneath it — leaving the first Esc to close a hidden
+ * layer instead of the visible one.
+ */
+export function isModalDialogOpen(doc: DialogDocumentLike): boolean {
+  if (!doc) return false;
+  try {
+    return doc.querySelector(MODAL_DIALOG_SELECTOR) != null;
+  } catch {
+    return false;
+  }
+}

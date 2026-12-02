@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { derivePushToggleState, shouldBrowserUnsubscribe } from "@/lib/push-toggle-state";
 
 /**
  * Phase 3 P3-E (#64): the phone-alerts opt-in. It lives in the bell
@@ -11,6 +12,15 @@ import { useEffect, useState } from "react";
  * the signed-in user; turning off revokes the row and unsubscribes
  * the device. Renders nothing where push is unsupported; a server
  * without a valid VAPID pair shows the row as not set up.
+ *
+ * Fix round (F3): the on/off state is RECONCILED, not read from the
+ * browser alone — the browser subscription is checked against the
+ * server's live row for the signed-in user on this endpoint
+ * (/api/push/status). A row revoked server-side reads off even while
+ * the browser subscription still validates, and on a shared device
+ * another user's subscription no longer reads as this user's On;
+ * turning off then revokes only this user's row and leaves the
+ * browser subscription (and the other user's alerts) alone.
  */
 type ToggleState = "loading" | "unsupported" | "unconfigured" | "off" | "on" | "denied" | "busy";
 
@@ -22,6 +32,24 @@ function vapidKeyToBuffer(base64Url: string): ArrayBuffer {
   const view = new Uint8Array(buffer);
   for (let i = 0; i < raw.length; i += 1) view[i] = raw.charCodeAt(i);
   return buffer;
+}
+
+/**
+ * The server half of the toggle's state: does the signed-in user hold
+ * a live row for this endpoint? Null when the read itself failed —
+ * the derivation then falls back to the browser fact.
+ */
+async function fetchServerRowLive(endpoint: string): Promise<boolean | null> {
+  try {
+    const res = await fetch(`/api/push/status?endpoint=${encodeURIComponent(endpoint)}`, {
+      headers: { accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { subscribed?: unknown };
+    return data.subscribed === true;
+  } catch {
+    return null;
+  }
 }
 
 export function PushAlertsToggle() {
@@ -47,8 +75,19 @@ export function PushAlertsToggle() {
         const reg = await navigator.serviceWorker.getRegistration();
         const sub = reg ? await reg.pushManager.getSubscription() : null;
         if (cancelled) return;
-        if (sub) setState("on");
-        else if (Notification.permission === "denied") setState("denied");
+        if (sub) {
+          // Reconcile: the browser subscription counts as ON only
+          // with a live server row for THIS user behind it (F3).
+          const live = await fetchServerRowLive(sub.endpoint);
+          if (cancelled) return;
+          setState(
+            derivePushToggleState({
+              browserSubscription: true,
+              serverRowLive: live,
+              permission: Notification.permission,
+            }),
+          );
+        } else if (Notification.permission === "denied") setState("denied");
         else setState("off");
       } catch {
         if (!cancelled) setState("unsupported");
@@ -97,12 +136,23 @@ export function PushAlertsToggle() {
       const reg = await navigator.serviceWorker.getRegistration();
       const sub = reg ? await reg.pushManager.getSubscription() : null;
       if (sub) {
+        // Whose subscription is this browser holding? Only the
+        // signed-in user's own live row may be torn down in the
+        // browser (F3).
+        const live = await fetchServerRowLive(sub.endpoint);
+        // The revoke route keys by session user, so this can only
+        // ever revoke the signed-in user's own row.
         await fetch("/api/push/unsubscribe", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ endpoint: sub.endpoint }),
         }).catch(() => {});
-        await sub.unsubscribe().catch(() => {});
+        if (shouldBrowserUnsubscribe(live)) {
+          await sub.unsubscribe().catch(() => {});
+        }
+        // Otherwise the browser subscription is another user's (or
+        // its ownership is unknown): leave it subscribed — the
+        // server revoke above is what stops THIS user's alerts.
       }
       setState("off");
     } catch {

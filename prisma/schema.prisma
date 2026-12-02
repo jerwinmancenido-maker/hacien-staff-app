@@ -122,11 +122,15 @@ model NotificationRead {
   @@index([userId])
 }
 
-// Phase 3 P3-E (#64): one row per opted-in device for Web Push. A row
-// exists only while the user keeps phone alerts ON for that device —
-// turning the toggle off deletes the row, so presence IS the opt-in.
-// The endpoint + keys are the browser's push subscription, not secrets
-// of ours; they are still never logged or printed.
+// Phase 3 P3-E (#64): one row per opted-in device for Web Push. A
+// LIVE row (revokedAt null) IS the opt-in — turning the toggle off
+// REVOKES the row (stamps revokedAt), it does not delete it: this app
+// never hard-deletes (src/lib/no-delete.ts), so a row's mere presence
+// is NOT an opt-in and the fan-out sends only to live rows. A revoked
+// row comes back only when the user opts in again on that device,
+// which revives it with fresh keys. The endpoint + keys are the
+// browser's push subscription, not secrets of ours; they are still
+// never logged or printed.
 model PushSubscription {
   id        String   @id @default(cuid())
   userId    String

@@ -239,6 +239,30 @@ describe.skipIf(!env.hasDb)("Phase 3 P3-E push fan-out (MySQL)", () => {
     expect(flakyRow?.revokedAt).toBeNull();
   });
 
+  it("P6: a device revoked mid-fan-out is skipped, not sent (fix round F2)", async () => {
+    const user = await makeUser("costs");
+    const devA = sub("midfanout-a");
+    const devB = sub("midfanout-b");
+    await savePushSubscription(user.id, devA);
+    await savePushSubscription(user.id, devB);
+
+    const sentTo: string[] = [];
+    const sender: PushSender = async (s) => {
+      sentTo.push(s.endpoint);
+      if (sentTo.length === 1) {
+        // The user turns phone alerts off on their OTHER device while
+        // this fan-out is between sends (the row snapshot at fan-out
+        // start already holds both devices).
+        const other = s.endpoint === devA.endpoint ? devB.endpoint : devA.endpoint;
+        await revokePushSubscription(user.id, other);
+      }
+    };
+    await notifyPushForSection("collections", { sender, env: vapidEnv });
+
+    const mine = sentTo.filter((e) => e === devA.endpoint || e === devB.endpoint);
+    expect(mine).toHaveLength(1);
+  });
+
   it("P5: a mismatched VAPID pair disables push — zero sends", async () => {
     const other = generateVAPIDKeys();
     const badEnv = {
