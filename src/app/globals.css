@@ -4475,6 +4475,7 @@ table.list.collections-table td {
   }
   .edit-table.so-items-edit td::before {
     content: attr(data-label);
+    grid-column: 1;
     font-size: calc(12px * var(--ui-text-scale, 1));
     font-weight: 600;
     color: var(--text-2);
@@ -4498,6 +4499,40 @@ table.list.collections-table td {
   .edit-table.so-items-edit textarea {
     min-height: 4.5rem;
     white-space: pre-wrap;
+  }
+  /* Editor phone fix — the stacking above never actually widened the
+     controls. The desktop column widths live on the td itself
+     (.edit-table.items-edit .col-qty { width: 3.25rem } and friends,
+     specificity (0,3,0)) and outrank this block's td { width: auto }
+     ((0,2,1)), so each stacked cell kept its narrow desktop width, the
+     grid's 6.5rem label column consumed it whole, and the control column
+     resolved to ~0-6px (measured: Qty input 5px, Kind select 4px).
+     Release the column widths inside the stacking block. */
+  .edit-table.so-items-edit td.col-kind,
+  .edit-table.so-items-edit td.col-qty,
+  .edit-table.so-items-edit td.col-unit,
+  .edit-table.so-items-edit td.col-money,
+  .edit-table.so-items-edit td.col-supplier,
+  .edit-table.so-items-edit td.col-actions,
+  .edit-table.so-items-edit td.col-wh,
+  .edit-table.so-items-edit td.line-actions {
+    width: auto;
+    min-width: 0;
+  }
+  /* The PO block's guard, which this block lacked: every real child sits
+     in the control column, so the WH%/ATC pair stacks full-width (the ATC
+     input used to escape into the label column's next row) and the
+     description cell's note divs stay under the textarea. */
+  .edit-table.so-items-edit td > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .edit-table.so-items-edit td.line-actions .btn-link {
+    min-width: 40px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .so-items-card .card-head {
     flex-wrap: wrap;
@@ -9336,23 +9371,37 @@ a.home-count {
   gap: calc(8px * var(--ui-scale, 1));
 }
 .quote-line-card-actions {
-  position: absolute;
-  top: calc(8px * var(--ui-scale, 1));
-  right: calc(8px * var(--ui-scale, 1));
+  /* Editor phone fix: a proper row at the top of the card. The actions
+     used to sit absolutely over the search field's top-right corner in a
+     ~64x32px block of ~16px-wide targets; in flow they get >=40px hits. */
   display: flex;
-  gap: 0;
-  z-index: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(4px * var(--ui-scale, 1));
+}
+.quote-line-card-actions .btn-link {
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.quote-line-card-actions .quote-ln-move {
+  min-height: 40px;
 }
 .quote-line-card-desc {
-  padding-right: calc(72px * var(--ui-scale, 1));
+  /* No right reserve: the actions are an in-flow row now, not an overlay. */
   min-width: 0;
 }
 .quote-line-card-desc .quote-desc {
   width: 100%;
 }
 .quote-line-card-row3 {
+  /* Editor phone fix (approved layout): Qty and Unit each take their own
+     full-width row, stacked — no side-by-side squeeze. */
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 0.8fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(8px * var(--ui-scale, 1));
 }
 .quote-line-card-row2 {
@@ -9361,16 +9410,19 @@ a.home-count {
   gap: calc(8px * var(--ui-scale, 1));
 }
 .quote-line-card-price {
+  /* Editor phone fix (approved layout): Price is a full-width field and
+     the line total sits on its own row under it, right-aligned. */
   display: flex;
-  align-items: center;
-  gap: calc(10px * var(--ui-scale, 1));
+  flex-direction: column;
+  gap: calc(4px * var(--ui-scale, 1));
 }
 .quote-line-card-price .field {
-  flex: 1;
   min-width: 0;
 }
 .quote-line-card-total {
-  flex: none;
+  align-self: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
   font-size: calc(14px * var(--ui-text-scale, 1));
   white-space: nowrap;
 }
@@ -9420,7 +9472,10 @@ a.home-count {
   font-size: calc(13px * var(--ui-text-scale, 1));
 }
 
-@media (max-width: 639px) {
+@media (max-width: 767px) {
+  /* Editor phone fix: the card layout takes over up to 767px — between
+     640 and 767 the desktop grid squeezed the product picker to ~250px
+     and wrapped its placeholder, so the squeeze zone uses the card too. */
   .quote-items-desktop {
     display: none;
   }
@@ -9459,6 +9514,19 @@ a.home-count {
   /* Contact / Position stay a pair. TIN / Type stack (see .quote-drawer-tin-type). */
   .quote-drawer-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* Editor phone fix: top-bar hint spans ("Save first to preview the
+   print", "Pick a customer to save", the approval state) take their own
+   full-width row under the buttons instead of squeezing beside them and
+   clipping at the right edge. Only the quote top bar renders such spans
+   today; the rule hangs on the shared .edit-topbar so every editor's
+   hints get the row. Buttons keep their current sizes. */
+@media (max-width: 640px) {
+  .edit-topbar .quote-sticky-buttons > span.small {
+    flex-basis: 100%;
+    order: 10;
   }
 }
 
@@ -10711,6 +10779,28 @@ a.home-count {
     width: 100%;
     min-width: 0;
     max-width: 100%;
+  }
+  /* Editor phone fix — the same cascade loss as the SO block: the PO
+     column widths (.edit-table.items-edit.po-items-edit .col-qty
+     { width: 5rem } and friends, specificity (0,4,0)) outrank this
+     block's td { width: auto } ((0,3,1)), so stacked cells kept their
+     desktop widths and the control column collapsed to ~0-6px
+     (measured: Qty input 5px, Unit cost input 6px). Release them here. */
+  .po-editor .edit-table.po-items-edit td.col-kind,
+  .po-editor .edit-table.po-items-edit td.col-qty,
+  .po-editor .edit-table.po-items-edit td.col-unit,
+  .po-editor .edit-table.po-items-edit td.col-money,
+  .po-editor .edit-table.po-items-edit td.col-actions,
+  .po-editor .edit-table.po-items-edit td.line-actions {
+    width: auto;
+    min-width: 0;
+  }
+  .po-editor .edit-table.po-items-edit td.line-actions .btn-link {
+    min-width: 40px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .po-editor .card-head {
     flex-wrap: wrap;
