@@ -83,9 +83,12 @@ describe("top search wiring", () => {
     expect(src).toContain('method="get"');
     expect(src).toContain('name="q"');
     expect(src).toContain("normalizeTopSearchQuery");
-    expect(src).toContain("metaKey");
-    expect(src).toContain("ctrlKey");
     expect(src).toContain('e.key === "Escape"');
+    // P3-F: the ⌘K/Ctrl+K hotkey moved to the Finder palette — the keys are
+    // pinned there now; the header box opens the palette on click instead.
+    const palette = read("src/components/FinderPalette.tsx");
+    expect(palette).toContain("metaKey");
+    expect(palette).toContain("ctrlKey");
   });
 
   it("F-F (1107): on /search the phone panel starts expanded — that page has no box of its own", () => {
@@ -97,8 +100,12 @@ describe("top search wiring", () => {
   });
 
   it("search page calls each list with q and the same permissions", () => {
-    const src = read("src/app/(app)/search/page.tsx");
-    expect(src).toContain('requirePagePermission("view")');
+    // P3-F: the calls live in the shared core (search/groups.ts) since the
+    // Finder palette runs the same core; the page gates + renders.
+    const src = read("src/app/(app)/search/groups.ts");
+    const page = read("src/app/(app)/search/page.tsx");
+    expect(page).toContain('requirePagePermission("view")');
+    expect(page).toContain("getTopSearchResults(q, user)");
     expect(src).toContain("listQuotesView({ q }, user)");
     expect(src).toContain("listSalesOrdersView({ q })");
     expect(src).toContain("listCustomers({ q, matchTin: showTin, take: TOP_SEARCH_GROUP_LIMIT })");
@@ -109,20 +116,24 @@ describe("top search wiring", () => {
     expect(src).toContain("listBillings({ q })");
     expect(src).toContain("receivingSeeAllHref");
     expect(src).toContain("See all in Sales orders →");
-    expect(src).toContain('title="No matches"');
-    expect(src).toContain("Try a number, a name, or a serial.");
+    expect(page).toContain('title="No matches"');
+    expect(page).toContain("Try a number, a name, or a serial.");
     // P2-G #40 supersedes the old no-money-on-search-rows guard: rows now
     // show the record's own amount (contractPrice / billing amount / the
     // cost-gated PO subtotal). A billing's BALANCE still never shows —
     // the row amount is the record amount only.
     expect(src).not.toMatch(/\.balance/);
+    expect(page).not.toMatch(/\.balance/);
   });
 
   it("L25 Fix B: empty /search offers Did-you-mean customer suggestions, fallback only", () => {
-    const src = read("src/app/(app)/search/page.tsx");
+    // P3-F: the suggestion calls live in the shared core now; the page
+    // still renders the Did-you-mean wording from the core's result.
+    const src = read("src/app/(app)/search/groups.ts");
+    const page = read("src/app/(app)/search/page.tsx");
     expect(src).toContain("suggestCustomersByName");
     expect(src).toContain("groups.length === 0 ? await suggestCustomersByName(q) : []");
-    expect(src).toContain("Did you mean:");
+    expect(page).toContain("Did you mean:");
   });
 
   it("L25 Fix B: customers list empty state offers the same suggestions", () => {

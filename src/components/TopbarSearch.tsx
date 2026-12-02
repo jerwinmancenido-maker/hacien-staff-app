@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, 
 import { usePathname, useRouter } from "next/navigation";
 import { SearchIcon } from "@/components/Icons";
 import { normalizeTopSearchQuery, topSearchListHref } from "@/lib/search/top-search";
+import { FINDER_OPEN_EVENT, SEARCH_FOCUS_EVENT } from "@/lib/keyboard";
 
 function subscribeNarrow(callback: () => void) {
   const mq = window.matchMedia("(max-width: 768px)");
@@ -16,7 +17,10 @@ function subscribeNarrow(callback: () => void) {
  * ≤768: icon button that expands to a full-row field so the placeholder is never clipped.
  * On /search itself the panel is open by route at ≤768 — that page has no input of
  * its own, so the collapsed state would leave it with no visible box (finding 1107).
- * Enter (2+ chars) → /search?q=…; ⌘K / Ctrl+K focuses the box; Escape closes the phone panel.
+ * Enter (2+ chars) → /search?q=…. Phase 3 P3-F: ⌘K / Ctrl+K opens the Finder
+ * palette (FinderPalette owns that hotkey now) and clicking the box opens it
+ * too; the "/" shortcut lands here as SEARCH_FOCUS_EVENT and focuses the box
+ * (opening the phone panel at ≤768). Escape closes the phone panel.
  */
 export function TopbarSearch() {
   const [intent, setIntent] = useState<{ path: string; open: boolean } | null>(null);
@@ -57,15 +61,13 @@ export function TopbarSearch() {
   }, [open, setOpen]);
 
   useEffect(() => {
-    const onHotkey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k") return;
-      e.preventDefault();
-      const narrow = window.matchMedia("(max-width: 768px)").matches;
-      if (narrow) setOpen(true);
+    const onFocusSearch = () => {
+      const narrowNow = window.matchMedia("(max-width: 768px)").matches;
+      if (narrowNow) setOpen(true);
       else inputRef.current?.focus();
     };
-    window.addEventListener("keydown", onHotkey);
-    return () => window.removeEventListener("keydown", onHotkey);
+    window.addEventListener(SEARCH_FOCUS_EVENT, onFocusSearch);
+    return () => window.removeEventListener(SEARCH_FOCUS_EVENT, onFocusSearch);
   }, [setOpen]);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -97,6 +99,7 @@ export function TopbarSearch() {
           aria-label="Quick search"
           autoComplete="off"
           enterKeyHint="search"
+          onClick={() => window.dispatchEvent(new Event(FINDER_OPEN_EVENT))}
         />
         <span className="kbd-shortcut" aria-hidden>
           ⌘K

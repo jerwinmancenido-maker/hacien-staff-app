@@ -10810,3 +10810,69 @@ a.home-count {
   font-size: calc(13px * var(--ui-text-scale, 1));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
+
+/* ---------- Finder palette + shortcut help (Phase 3 P3-F #61/#62) ---------- */
+/* The palette reuses the /search group styles (.top-search-group-title,
+   .top-search-hit, .top-search-see-all) so a hit reads identically on both
+   surfaces — they come from the same getTopSearchResults core. The panel
+   anchors to the top of the screen, the finder convention, not the centre
+   like a confirm dialog. It renders only while open (never in print). */
+.modal-backdrop.finder {
+  place-items: start center;
+  padding-top: calc(10vh);
+}
+.modal.finder-palette {
+  width: min(calc(620px * var(--ui-scale, 1)), calc(100vw - calc(32px * var(--ui-scale, 1))));
+  padding: calc(14px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+}
+.finder-input-row {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
+  border-bottom: 1px solid var(--border);
+  padding-bottom: calc(10px * var(--ui-scale, 1));
+  color: var(--text-2);
+}
+.finder-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(15px * var(--ui-text-scale, 1));
+  outline: none;
+}
+.finder-results {
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-top: calc(6px * var(--ui-scale, 1));
+}
+.finder-group {
+  margin-top: calc(14px * var(--ui-scale, 1));
+}
+.finder-note {
+  color: var(--text-2);
+  font-size: calc(13.5px * var(--ui-text-scale, 1));
+  margin: calc(10px * var(--ui-scale, 1)) 0;
+}
+.finder-footer {
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-text-scale, 1));
+  margin: calc(10px * var(--ui-scale, 1)) 0 0;
+  padding-top: calc(8px * var(--ui-scale, 1));
+}
+.shortcut-help-list li {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--ui-scale, 1));
+}
+@media (max-width: 640px) {
+  .modal-backdrop.finder {
+    padding-top: calc(12px * var(--ui-scale, 1));
+  }
+  .finder-results {
+    max-height: 62vh;
+  }
+}

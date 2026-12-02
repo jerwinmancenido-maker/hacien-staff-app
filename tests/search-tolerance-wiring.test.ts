@@ -17,14 +17,18 @@ describe("finding 1365 wiring (F-7)", () => {
   });
 
   it("global search offers supplier suggestions on a fully empty result, fallback only", () => {
-    const src = read("src/app/(app)/search/page.tsx");
+    // P3-F: the suggestion calls live in the shared search core
+    // (search/groups.ts); the page still renders the suggestion links.
+    const src = read("src/app/(app)/search/groups.ts");
+    const page = read("src/app/(app)/search/page.tsx");
     expect(src).toContain("suggestSuppliersByName");
     expect(src).toContain("groups.length === 0 ? await suggestSuppliersByName(q) : []");
-    expect(src).toContain("/suppliers/${s.id}");
+    expect(page).toContain("/suppliers/${s.id}");
   });
 
   it("global search includes the item catalogue (an exact SKU finds the item)", () => {
-    const src = read("src/app/(app)/search/page.tsx");
+    // P3-F: the item group is built in the shared search core now.
+    const src = read("src/app/(app)/search/groups.ts");
     expect(src).toContain("listItems({ q, take: TOP_SEARCH_GROUP_LIMIT })");
     expect(src).toContain("See all in Items →");
     expect(src).toContain("/items?cq=");
