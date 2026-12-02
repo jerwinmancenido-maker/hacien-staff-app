@@ -4513,7 +4513,6 @@ table.list.collections-table td {
   .edit-table.so-items-edit td.col-unit,
   .edit-table.so-items-edit td.col-money,
   .edit-table.so-items-edit td.col-supplier,
-  .edit-table.so-items-edit td.col-actions,
   .edit-table.so-items-edit td.col-wh,
   .edit-table.so-items-edit td.line-actions {
     width: auto;
@@ -9520,9 +9519,9 @@ a.home-count {
 /* Editor phone fix: top-bar hint spans ("Save first to preview the
    print", "Pick a customer to save", the approval state) take their own
    full-width row under the buttons instead of squeezing beside them and
-   clipping at the right edge. Only the quote top bar renders such spans
-   today; the rule hangs on the shared .edit-topbar so every editor's
-   hints get the row. Buttons keep their current sizes. */
+   clipping at the right edge. Only the quote editor's sticky bar renders
+   such spans today, so the rule targets .quote-sticky-buttons
+   specifically. Buttons keep their current sizes. */
 @media (max-width: 640px) {
   .edit-topbar .quote-sticky-buttons > span.small {
     flex-basis: 100%;

@@ -18,6 +18,38 @@ const blockAfter = (selector: string) => {
   return css.slice(start, css.indexOf("}", start));
 };
 
+/** Whitespace-collapsed text, so pins survive a formatter reflow. */
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/**
+ * The full @media (max-width: 640px) block that contains `selector`
+ * (nearest preceding 640px media query, brace-matched to its close).
+ * Assertions run against this slice, so a rule moved OUT of its phone
+ * block fails the pin instead of passing on a global text match.
+ */
+const mediaBlockContaining = (selector: string) => {
+  const at = css.indexOf(selector);
+  expect(at, `selector not found: ${selector}`).toBeGreaterThan(-1);
+  const start = css.lastIndexOf("@media (max-width: 640px)", at);
+  expect(start, `no <=640px media block before: ${selector}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = css.indexOf("{", start); i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    else if (css[i] === "}") {
+      depth--;
+      if (depth === 0) return css.slice(start, i + 1);
+    }
+  }
+  throw new Error(`unterminated media block for: ${selector}`);
+};
+
+/** The declaration block that follows a selector inside `source`. */
+const blockIn = (source: string, selector: string) => {
+  const start = source.indexOf(selector);
+  expect(start, `selector not found in block: ${selector}`).toBeGreaterThan(-1);
+  return source.slice(start, source.indexOf("}", start));
+};
+
 describe("editor phone fix — quote card", () => {
   it("switches desktop grid -> phone card at 767px, not 639px", () => {
     const start = css.indexOf("@media (max-width: 767px)");
@@ -58,33 +90,47 @@ describe("editor phone fix — quote card", () => {
 
 describe("editor phone fix — SO/PO stacking cascade", () => {
   it("releases the desktop column widths inside the SO stacking block", () => {
+    const block = mediaBlockContaining(".edit-table.so-items-edit td.col-kind,");
     for (const col of ["col-kind", "col-qty", "col-unit", "col-money", "col-supplier", "col-wh"]) {
-      expect(css).toContain(`.edit-table.so-items-edit td.${col},`);
+      expect(block).toContain(`.edit-table.so-items-edit td.${col},`);
     }
-    expect(css).toContain(".edit-table.so-items-edit td.col-wh,\n  .edit-table.so-items-edit td.line-actions {\n    width: auto;");
+    expect(squash(block)).toContain(
+      squash(".edit-table.so-items-edit td.col-wh, .edit-table.so-items-edit td.line-actions { width: auto;"),
+    );
   });
 
   it("gives the SO block the control-column guard (WH%/ATC stack, notes under the textarea)", () => {
-    expect(blockAfter(".edit-table.so-items-edit td > * {")).toContain("grid-column: 2");
+    const block = mediaBlockContaining(".edit-table.so-items-edit td > * {");
+    expect(blockIn(block, ".edit-table.so-items-edit td > * {")).toContain("grid-column: 2");
   });
 
   it("releases the desktop column widths inside the PO stacking block", () => {
+    const block = mediaBlockContaining(".po-editor .edit-table.po-items-edit td.col-kind,");
     for (const col of ["col-kind", "col-qty", "col-unit", "col-money"]) {
-      expect(css).toContain(`.po-editor .edit-table.po-items-edit td.${col},`);
+      expect(block).toContain(`.po-editor .edit-table.po-items-edit td.${col},`);
     }
-    expect(css).toContain(".po-editor .edit-table.po-items-edit td.col-actions,\n  .po-editor .edit-table.po-items-edit td.line-actions {\n    width: auto;");
+    expect(squash(block)).toContain(
+      squash(
+        ".po-editor .edit-table.po-items-edit td.col-actions, .po-editor .edit-table.po-items-edit td.line-actions { width: auto;",
+      ),
+    );
   });
 
   it("gives SO and PO line-action buttons >=40px hits in the stacking blocks", () => {
-    expect(blockAfter(".edit-table.so-items-edit td.line-actions .btn-link {")).toContain("min-height: 40px");
-    expect(blockAfter(".po-editor .edit-table.po-items-edit td.line-actions .btn-link {")).toContain("min-height: 40px");
+    const so = mediaBlockContaining(".edit-table.so-items-edit td.line-actions .btn-link {");
+    expect(blockIn(so, ".edit-table.so-items-edit td.line-actions .btn-link {")).toContain("min-height: 40px");
+    const po = mediaBlockContaining(".po-editor .edit-table.po-items-edit td.line-actions .btn-link {");
+    expect(blockIn(po, ".po-editor .edit-table.po-items-edit td.line-actions .btn-link {")).toContain(
+      "min-height: 40px",
+    );
   });
 });
 
 describe("editor phone fix — top bar hints", () => {
   it("gives top-bar hint spans their own full-width row under the buttons", () => {
-    const block = blockAfter(".edit-topbar .quote-sticky-buttons > span.small {");
-    expect(block).toContain("flex-basis: 100%");
-    expect(block).toContain("order: 10");
+    const block = mediaBlockContaining(".edit-topbar .quote-sticky-buttons > span.small {");
+    const rule = blockIn(block, ".edit-topbar .quote-sticky-buttons > span.small {");
+    expect(rule).toContain("flex-basis: 100%");
+    expect(rule).toContain("order: 10");
   });
 });
