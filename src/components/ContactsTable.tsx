@@ -16,6 +16,7 @@ export function ContactsTable({
   return (
     <DataTable
       label="Contacts"
+      wrapClassName="phone-cards"
       columns={[
         { key: "name", label: "Name" },
         ...(showOwner ? [{ key: "owner", label: "Company" }] : []),

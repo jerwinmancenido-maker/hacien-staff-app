@@ -6,6 +6,35 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 16 — Look & Feel Phase 2 + speed & unsaved-changes additions (2026-12-02)
+
+Status: LIVE — deployed 2026-12-02, build completed ~05:36 PHT.
+Deployed head: main 434b04c9095ee998a33567e004f3b1cec8be0974.
+Hostinger build: 01a23387-c1ec-736b-bfde-92606f2348e3 (completed).
+Archive: hsa-434b04c-20261202.zip (44,968,373 bytes, sha256 56e43193537a77cf35bfa47870dad45e1bac3d5e1b56e8ad8936aba69bfbd5bd).
+Live smoke: GET https://app.haciensolutions.com/login returned 200 on the new build.
+Backup: live-backup-pre-release16-20261202.sql.gz (86,844 bytes, 69 tables, sha256 86039397233b7eca3a8f8e24cabc21ddb007b0be4c60c0724c57c311d3aa2684) — a fresh export taken before this deploy because the release carries a migration.
+Rollback: redeploy archive hsa-1dc560e-20261201.zip (Release 15).
+PRs: #424 (Phase 2 batch), #425 (first release to main), #426 (the additions), #427 (final release to main).
+Migration: 20261201230000_notification_read — additive; one new table (NotificationRead) holding each user's notification read state.
+
+### Added
+- A notification bell whose badge counts what you have not read yet — approvals waiting, overdue receivables, billings due, goods received, collections — per user; opening the bell and clicking items marks them read.
+- Three soft synthesized sounds (success, error, notice) behind a top-bar Sound switch, off by default and remembered per user.
+- Skeleton placeholders on the remaining list and record pages, so a page shows its shape while it loads instead of a blank.
+- An "Unsaved changes" warning: signing out with unsaved edits in any of the 26 document and record editors asks first — Cancel keeps you in the editor, "Sign out anyway" leaves. Saving clears it. Click-only edits (like Add line) count, not just typing.
+- An offline notice when the connection drops, a glow on file drop zones, and relative time labels ("5m ago") that tick live with the exact time on hover.
+
+### Changed
+- Repeat visits are faster: a page you opened in the last 30 seconds comes back instantly instead of reloading.
+- Dark mode's faintest text is brighter (#8B96B0) so small labels stay readable; light mode untouched.
+- Contacts and Items lists use the same filter pattern as the other lists; search results show amounts and dates; a list keeps your scroll place when you come back to it.
+- Contact, cash transfer and supplier payment pages use the full width with tabs, like the other record pages; the sidebar highlight glides to the current page.
+- Marking all notifications read shows the result instantly, and rolls back with a notice if the save fails.
+
+### Fixed / Removed
+- Nothing fixed or removed beyond the above.
+
 ## Release 15 — Dependency security bumps (2026-12-01)
 
 Status: LIVE — deployed 2026-12-01, build completed ~22:02 PHT.

@@ -14,12 +14,16 @@ const PUBLIC = ["/login", "/forgot-password", "/reset-password", "/unsubscribe"]
  * `next build` route list: `○ /icon.png`, `○ /apple-icon.png`). `/favicon.ico`
  * comes from `public/`; `/site.webmanifest` is the settings-served route
  * handler `src/app/site.webmanifest/route.ts` (Company Profile slice 4).
+ * `/sw.js` is the static push-carrier service worker from `public/`
+ * (Phase 3 #63) — inert (no fetch handling, no caching), and public so
+ * the browser's update checks keep working after a session expires.
  */
 export const PUBLIC_ASSET_EXACT = [
   "/favicon.ico",
   "/icon.png",
   "/apple-icon.png",
   "/site.webmanifest",
+  "/sw.js",
 ] as const;
 
 /** Public asset path prefixes (Next internals + brand kit under /public/brand/). */
@@ -30,7 +34,7 @@ export const PUBLIC_ASSET_PREFIXES = ["/_next/static", "/_next/image", "/brand/"
  * Exact names are `$`-anchored so /icon.png/x, /favicon.ico/anything, etc. still hit the proxy.
  */
 export const PROXY_MATCHER =
-  "/((?!_next/static|_next/image|brand/|favicon\\.ico$|icon\\.png$|apple-icon\\.png$|site\\.webmanifest$).*)";
+  "/((?!_next/static|_next/image|brand/|favicon\\.ico$|icon\\.png$|apple-icon\\.png$|site\\.webmanifest$|sw\\.js$).*)";
 
 /** True when the path is a no-auth static asset (matcher + proxy share this list). */
 export function isPublicAssetPath(pathname: string): boolean {
@@ -94,6 +98,6 @@ export function proxy(req: NextRequest) {
 export const config = {
   // Static string required by Next — keep identical to PROXY_MATCHER (tested).
   matcher: [
-    "/((?!_next/static|_next/image|brand/|favicon\\.ico$|icon\\.png$|apple-icon\\.png$|site\\.webmanifest$).*)",
+    "/((?!_next/static|_next/image|brand/|favicon\\.ico$|icon\\.png$|apple-icon\\.png$|site\\.webmanifest$|sw\\.js$).*)",
   ],
 };

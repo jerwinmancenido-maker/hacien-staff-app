@@ -56,7 +56,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
             )}
           </div>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list">
               <thead>
                 <tr>
@@ -72,7 +72,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
               <tbody>
                 {rows.map((e) => (
                   <tr key={e.id}>
-                    <td>
+                    <td data-label="Number">
                       <Link href={`/cash/expenses/${e.id}`}>{e.number}</Link>
                       {e.business && (
                         <>
@@ -81,18 +81,18 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                         </>
                       )}
                     </td>
-                    <td>{day(e.date)}</td>
-                    <td>{e.supplier?.name ?? e.payeeText ?? "—"}</td>
-                    <td>{e.category.label}</td>
-                    <td>
+                    <td data-label="Date">{day(e.date)}</td>
+                    <td data-label="Payee">{e.supplier?.name ?? e.payeeText ?? "—"}</td>
+                    <td data-label="Category">{e.category.label}</td>
+                    <td data-label="Account">
                       {e.cashAccount ? (
                         <Link href={`/cash/accounts/${e.cashAccount.id}`}>{e.cashAccount.name}</Link>
                       ) : (
                         "Not assigned"
                       )}
                     </td>
-                    <td className="num">{formatPeso(money(e.amount))}</td>
-                    <td>
+                    <td className="num" data-label="Amount">{formatPeso(money(e.amount))}</td>
+                    <td data-label="Status">
                       <ExpenseStatusChip status={e.status} />
                     </td>
                   </tr>

@@ -134,7 +134,7 @@ export default async function BillingsListPage({
         </div>
       ) : (
         <div className="card">
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list billing-list-table" aria-label="Billings">
               <thead>
                 <tr>
@@ -151,28 +151,28 @@ export default async function BillingsListPage({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="clickable row-has-link">
-                    <td data-col="number">
+                    <td data-col="number" data-label="Booklet no.">
                       <a href={`/billing/billings/${r.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
                       <Link href={`/billing/billings/${r.id}`}>{formatBookletNumber(r.invoiceNo)}</Link>
                       <div className="small faint">{r.number}</div>
                     </td>
-                    <td className="col-tab-cap">
+                    <td className="col-tab-cap" data-label="Customer">
                       <Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link>
                     </td>
-                    <td data-col="number" className="col-phone-hide col-tab-hide">
+                    <td data-col="number" className="col-phone-hide col-tab-hide" data-label="SO">
                       <Link href={`/sales-orders/${r.salesOrder.id}`}>{r.salesOrder.number}</Link>
                     </td>
-                    <td data-col="date" className="col-phone-hide col-tab-hide">{day(r.invoiceDate)}</td>
+                    <td data-col="date" className="col-phone-hide col-tab-hide" data-label="Invoice date">{day(r.invoiceDate)}</td>
                     {/* The "Expected by … (estimate)" label is prose and may wrap;
                         a plain due date gets the no-wrap date treatment. */}
                     {r.expectedPaymentLabel ? (
-                      <td className="col-phone-hide col-tab-hide">{r.expectedPaymentLabel}</td>
+                      <td className="col-phone-hide col-tab-hide" data-label="Due">{r.expectedPaymentLabel}</td>
                     ) : (
-                      <td data-col="date" className="col-phone-hide col-tab-hide">{day(r.dueDate)}</td>
+                      <td data-col="date" className="col-phone-hide col-tab-hide" data-label="Due">{day(r.dueDate)}</td>
                     )}
-                    <td className="num col-phone-hide">{formatPeso(r.amount)}</td>
-                    <td className="num strong">{formatPeso(r.balance)}</td>
-                    <td data-col="status">
+                    <td className="num col-phone-hide" data-label="Amount">{formatPeso(r.amount)}</td>
+                    <td className="num strong" data-label="Balance">{formatPeso(r.balance)}</td>
+                    <td data-col="status" data-label="Status">
                       <BillingStatusChip status={r.status} /> {!r.isGovernment && <OverdueBadge label={r.overdue.label} />}
                     </td>
                   </tr>

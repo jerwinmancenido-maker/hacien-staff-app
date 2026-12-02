@@ -98,7 +98,7 @@ export default async function CollectionsListPage({
         </div>
       ) : (
         <div className="card">
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list collections-table" aria-label="Collections">
               <thead>
                 <tr>
@@ -116,22 +116,22 @@ export default async function CollectionsListPage({
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="clickable row-has-link">
-                    <td data-col="number">
+                    <td data-col="number" data-label="Number">
                       <a href={`/billing/collections/${r.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
                       <Link href={`/billing/collections/${r.id}`}>{r.number}</Link>
                     </td>
-                    <td data-col="date" className="col-phone-hide col-tab-hide">{day(r.date)}</td>
-                    <td className="col-phone-cap col-tab-cap">
+                    <td data-col="date" className="col-phone-hide col-tab-hide" data-label="Date">{day(r.date)}</td>
+                    <td className="col-phone-cap col-tab-cap" data-label="Customer">
                       <Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link>
                     </td>
-                    <td data-col="method" className="col-phone-hide col-tab-hide">
+                    <td data-col="method" className="col-phone-hide col-tab-hide" data-label="Method">
                       <MethodLabel method={r.method} />
                     </td>
-                    <td data-col="number" className="col-phone-hide col-tab-hide">{formatSerialDisplay(r.receiptNo) ?? "—"}</td>
-                    <td className="num">{formatPeso(r.amountReceived)}</td>
-                    <td className="num">{formatPeso(r.cashApplied)}</td>
-                    <td className="num">{formatPeso(r.unappliedCredit)}</td>
-                    <td data-col="status" className="col-phone-hide">
+                    <td data-col="number" className="col-phone-hide col-tab-hide" data-label="Receipt">{formatSerialDisplay(r.receiptNo) ?? "—"}</td>
+                    <td className="num" data-label="Received">{formatPeso(r.amountReceived)}</td>
+                    <td className="num" data-label="Applied">{formatPeso(r.cashApplied)}</td>
+                    <td className="num" data-label="Credit">{formatPeso(r.unappliedCredit)}</td>
+                    <td data-col="status" className="col-phone-hide" data-label="Status">
                       <CollectionStatusChip status={r.status} />
                       {r.isDeposit && (
                         <div>

@@ -87,7 +87,8 @@ describe("P2-G #40 search rows carry amount and date", () => {
   });
 
   it("the search page maps amount/date for the types that have them", () => {
-    const src = read("src/app/(app)/search/page.tsx");
+    // P3-F: mappings live in the shared search core the page renders from.
+    const src = read("src/app/(app)/search/groups.ts");
     expect(src).toContain("amount: formatPeso(r.contractPrice)"); // quotes + sales orders
     expect(src).toContain("amount: formatPeso(r.amount)"); // billings
     expect(src).toContain("date: day(r.invoiceDate)"); // billings use the invoice date
@@ -95,12 +96,12 @@ describe("P2-G #40 search rows carry amount and date", () => {
   });
 
   it("the PO amount stays behind the cost gate (null subtotal -> no amount)", () => {
-    const src = read("src/app/(app)/search/page.tsx");
+    const src = read("src/app/(app)/search/groups.ts");
     expect(src).toContain("amount: r.subtotal ? formatPeso(r.subtotal) : undefined");
   });
 
   it("receiving hits carry a date and no amount (receiving rows have no prices)", () => {
-    const src = read("src/app/(app)/search/page.tsx");
+    const src = read("src/app/(app)/search/groups.ts");
     const receivingBlock = src.slice(src.indexOf("receivingHits = takeTopSearchHits"), src.indexOf("const groups"));
     expect(receivingBlock).toContain("date: day(r.date)");
     expect(receivingBlock).not.toContain("amount:");

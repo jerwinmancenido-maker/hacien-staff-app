@@ -21,14 +21,14 @@ export default async function ApprovalsPage() {
 
   const quoteRow = (r: ApprovalQuoteRow) => (
     <tr key={r.id}>
-      <td>
+      <td data-label="Quote">
         <Link href={`/quotes/${r.id}`}>{r.number}</Link>
         {r.businessName && <div className="small faint">{r.businessName}</div>}
       </td>
-      <td>{r.customerName}</td>
-      <td className="num">{formatPeso(r.total)}</td>
-      <td>{formatDate(new Date(`${r.date}T00:00:00.000Z`))}</td>
-      <td>
+      <td data-label="Customer">{r.customerName}</td>
+      <td className="num" data-label="Total">{formatPeso(r.total)}</td>
+      <td data-label="Date">{formatDate(new Date(`${r.date}T00:00:00.000Z`))}</td>
+      <td data-label="Why it needs approval">
         {r.reasons.length > 0 ? (
           r.reasons.join(" · ")
         ) : r.reasonsHidden ? (
@@ -37,7 +37,7 @@ export default async function ApprovalsPage() {
           <span className="faint">Waiting for approval.</span>
         )}
       </td>
-      <td>{r.createdByName}</td>
+      <td data-label="Sent by">{r.createdByName}</td>
       <td>
         <QuoteApprovalButtons
           id={r.id}
@@ -51,14 +51,14 @@ export default async function ApprovalsPage() {
 
   const poRow = (r: ApprovalPoRow) => (
     <tr key={r.id}>
-      <td>
+      <td data-label="PO">
         <Link href={`/purchase-orders/${r.id}`}>{r.number}</Link>
         {r.businessName && <div className="small faint">{r.businessName}</div>}
       </td>
-      <td>{r.supplierName}</td>
-      <td className="num">{formatPeso(r.total)}</td>
-      <td>{formatDate(new Date(`${r.date}T00:00:00.000Z`))}</td>
-      <td>{r.createdByName}</td>
+      <td data-label="Supplier">{r.supplierName}</td>
+      <td className="num" data-label="Total">{formatPeso(r.total)}</td>
+      <td data-label="Date">{formatDate(new Date(`${r.date}T00:00:00.000Z`))}</td>
+      <td data-label="Sent by">{r.createdByName}</td>
       <td>
         {r.blockedReason ? (
           <span className="small faint">{r.blockedReason}</span>
@@ -83,7 +83,7 @@ export default async function ApprovalsPage() {
           {inbox.quotes.length === 0 ? (
             <p className="faint">No quotes are waiting for approval.</p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap phone-cards">
               <table className="list" aria-label="Quotes waiting for approval">
                 <thead>
                   <tr>
@@ -106,7 +106,7 @@ export default async function ApprovalsPage() {
               {inbox.purchaseOrders.length === 0 ? (
                 <p className="faint">No supplier POs are waiting for approval.</p>
               ) : (
-                <div className="table-wrap">
+                <div className="table-wrap phone-cards">
                   <table className="list" aria-label="Purchase Orders waiting for approval">
                     <thead>
                       <tr>

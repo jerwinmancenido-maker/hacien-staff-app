@@ -57,7 +57,7 @@ export default async function CashAccountsPage() {
             )}
           </div>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list">
               <thead>
                 <tr>
@@ -71,17 +71,17 @@ export default async function CashAccountsPage() {
               <tbody>
                 {withBal.map((a) => (
                   <tr key={a.id}>
-                    <td>
+                    <td data-label="Name">
                       <Link href={`/cash/accounts/${a.id}`}>{a.name}</Link>
                       {a.accountHintLast4 && <div className="faint small">···{a.accountHintLast4}{a.bankName ? ` · ${a.bankName}` : ""}</div>}
                     </td>
-                    <td>{CASH_ACCOUNT_TYPE_LABELS[a.type]}</td>
-                    <td data-col="date">
+                    <td data-label="Type">{CASH_ACCOUNT_TYPE_LABELS[a.type]}</td>
+                    <td data-col="date" data-label="Opening">
                       {formatPeso(a.openingBalance)}
                       <div className="faint small">{day(a.openingDate)}</div>
                     </td>
-                    <td className={`num strong${Number(a.balance) < 0 ? " neg" : ""}`}>{formatPeso(a.balance)}</td>
-                    <td>
+                    <td className={`num strong${Number(a.balance) < 0 ? " neg" : ""}`} data-label="Balance">{formatPeso(a.balance)}</td>
+                    <td data-label="Status">
                       <AccountActiveChip active={a.active} />
                     </td>
                   </tr>

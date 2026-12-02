@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BellIcon } from "./Icons";
+import { PushAlertsToggle } from "./PushAlertsToggle";
+import { syncAppBadge } from "@/lib/app-badge";
 import { showToast } from "@/lib/toast";
 import {
   notificationDisplayedItems,
@@ -65,6 +67,14 @@ export function NotificationsBell({ sections: serverSections }: { sections: Noti
   useEffect(() => {
     sectionsRef.current = sections;
   }, [sections]);
+
+  // Phase 3 P3-E (#65): the installed app's icon badge mirrors this
+  // bell's unread count. Every path that moves the number — first
+  // paint, the light poll, this tab's mark-read actions — lands in
+  // `unread`, so this one effect keeps the icon in step.
+  useEffect(() => {
+    syncAppBadge(unread);
+  }, [unread]);
 
   // Fix round F4: the state generation. Every path that applies state
   // advances it; async responses carry the generation they were
@@ -309,6 +319,7 @@ export function NotificationsBell({ sections: serverSections }: { sections: Noti
       </button>
       {open ? (
         <div className="notif-panel" role="menu">
+          <PushAlertsToggle />
           {unread > 0 ? (
             <div className="notif-panel-head">
               <button type="button" className="btn-link small" onClick={() => void markAllRead()}>

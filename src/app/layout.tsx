@@ -3,6 +3,7 @@ import "./globals.css";
 import { getSettingsSnapshot } from "@/lib/settings";
 import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 import { appIdentity } from "@/lib/settings/identity";
+import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 
 /** Fonts: self-hosted Inter + Archivo Black in public/fonts (see globals.css @font-face). */
 
@@ -35,14 +36,21 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export const viewport: Viewport = {
-  // Brand ink, not company identity — fixed by the design guide (v1.5).
-  themeColor: "#0A0A0A",
+  // Deep Navy (Phase 3 #60): the browser / installed-app title-bar
+  // colour. This meta and the manifest theme_color are the only two
+  // places #0A1C42 exists — it is not an app colour and never enters
+  // a stylesheet or component (grep-fenced, tests/pwa-shell.test.ts).
+  // Not company identity.
+  themeColor: "#0A1C42",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en-PH">
-      <body>{children}</body>
+      <body>
+        {children}
+        <ServiceWorkerRegister />
+      </body>
     </html>
   );
 }

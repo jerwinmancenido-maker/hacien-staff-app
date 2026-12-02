@@ -57,7 +57,7 @@ export default async function WeOwePage() {
         </div>
       ) : (
         <div className="card">
-          <div className="table-wrap">
+          <div className="table-wrap phone-cards">
             <table className="list" aria-label="We owe — open supplier bills">
               <thead>
                 <tr>
@@ -73,12 +73,12 @@ export default async function WeOwePage() {
               <tbody>
                 {summary.rows.map((r) => (
                   <tr key={r.id}>
-                    <td>
+                    <td data-label="Supplier">
                       <Link className="strong" href={`/suppliers/${r.supplier.id}`}>
                         {r.supplier.name}
                       </Link>
                     </td>
-                    <td data-col="number">
+                    <td data-col="number" data-label="Bill no.">
                       {r.purchaseOrder ? (
                         <Link href={`/purchase-orders/${r.purchaseOrder.id}?tab=bills`}>
                           {r.billNumber}
@@ -87,16 +87,16 @@ export default async function WeOwePage() {
                         r.billNumber
                       )}
                     </td>
-                    <td data-col="date">
+                    <td data-col="date" data-label="Due date">
                       <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "nowrap" }}>
                         <span>{day(r.dueDate)}</span>
                         {r.dueLabel === "Overdue" && <Chip tone="red">Overdue</Chip>}
                         {r.dueLabel === "Due this week" && <Chip tone="grey">Due this week</Chip>}
                       </div>
                     </td>
-                    <td className="num">{formatPeso(r.amount)}</td>
-                    <td className="num">{formatPeso(r.paid)}</td>
-                    <td className="num strong">{formatPeso(r.leftToPay)}</td>
+                    <td className="num" data-label="Amount">{formatPeso(r.amount)}</td>
+                    <td className="num" data-label="Paid">{formatPeso(r.paid)}</td>
+                    <td className="num strong" data-label="Left to pay">{formatPeso(r.leftToPay)}</td>
                     {canRecord && (
                       <td style={{ textAlign: "right" }}>
                         <Link

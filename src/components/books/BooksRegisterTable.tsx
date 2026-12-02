@@ -23,13 +23,24 @@ const padInv = (s: string): string =>
 // in globals.css). F1 (finding 1279): on the sales register only, Date and
 // Particulars demote off at phone width so Amount + EWT land on screen at
 // 390px; every other register keeps its exact previous classes.
+// P3-B (#56 census, post-P3-A full-size phone text): the same failure reached
+// every register — disbursements pushed Amount + EWT fully off screen, sales
+// and journal left EWT half-cut, purchases pushed Amount off — so the F1
+// demotion generalises: Particulars demotes off on every register, Date
+// demotes off on every register too (round 2's per-column probe showed
+// purchases keeping Date left its Amount straddling at 411px; the registers
+// are period-filtered lists and the document number carries the row's
+// identity), and Party caps instead of running wide. What stays on screen at 390px on every register: Document no.,
+// Party, Amount, and EWT where the register has one. Screen-only: this
+// component feeds only the screen register (the print register and CSV are
+// separate and keep every column), and the footer composes the same classes
+// so the totals stay aligned with the visible grid.
 function colClass(config: RegisterConfig, c: RegisterConfig["columns"][number]): string | undefined {
-  if (c.key === "particulars") {
-    return config.key === "journal" || config.key === "sales" ? "col-phone-hide" : "col-phone-cap";
-  }
-  if (c.key === "date" && config.key === "sales") return "col-phone-hide";
+  if (c.key === "particulars") return "col-phone-hide";
+  if (c.key === "date") return "col-phone-hide";
   if (c.key === "source") return "col-tab-hide";
   if (c.key === "party" && config.key === "journal") return "col-tab-hide";
+  if (c.key === "party") return "col-phone-cap";
   if (c.align === "right") return "num";
   return undefined;
 }
