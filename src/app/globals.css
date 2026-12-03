@@ -5850,6 +5850,9 @@ button.contact-card-add {
   font-family: var(--font);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+  /* Task 5.4: stacking context so the .pp-watermark stamp (z-index: -1)
+     paints above this page's background but behind all page content. */
+  isolation: isolate;
 }
 .print-shell-letter .pp-page {
   width: 8.5in;
@@ -5858,19 +5861,19 @@ button.contact-card-add {
   box-sizing: border-box;
 }
 .pp-watermark {
+  /* Task 5.4 (findings 51/214): the DRAFT/VOID stamp is an <img> (SVG data
+     URI, src/lib/print/watermark-image.ts) — image content never enters
+     the PDF text layer — painted BEHIND the page content (z-index: -1
+     inside .pp-page's isolation stacking context) so it no longer lies
+     over the amount-in-words / terms text. The rotation and pale-red
+     treatment live in the SVG itself. */
   position: absolute;
   inset: 35% 10%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 72pt;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: rgba(185, 28, 28, 0.1);
-  transform: rotate(-28deg);
+  width: 80%;
+  height: 30%;
+  object-fit: contain;
   pointer-events: none;
-  z-index: 0;
-  text-transform: uppercase;
+  z-index: -1;
 }
 /* Letterhead Template v3: the header is logo left + company details right;
    the title block sits below the rule (see .pp-title-block). */

@@ -411,6 +411,7 @@ export async function getSalesOrderPrintModel(id: string): Promise<{ doc: Profes
     // validity, lead time and payment terms (terms is copied at conversion).
     termsBlock: buildQuoteSoTermsPoints(
       {
+        documentType: "sales_order",
         validityDays: so.quote ? validityDaysFromDates(so.quote.date, so.quote.validUntil) : null,
         paymentTerms: so.terms,
         leadTimeDays: so.quote?.leadTimeDays ?? null,
