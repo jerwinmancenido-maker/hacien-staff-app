@@ -30,7 +30,6 @@ import {
 import { listTransactions } from "@/lib/services/transactions";
 import { arAgingSummary, countPending2307Certificates, customerArSnapshot, getStatement, list2307 } from "@/lib/billing/views";
 import { getBillingPrintModel } from "@/lib/print/views";
-import { formatSerialDisplay } from "@/lib/billing/booklet";
 import { amountInWords } from "@/lib/print/amount-in-words";
 import { saveCustomer } from "@/lib/services/companies";
 import { customerDeliveryAddressId, freshYear, makeCustomer, makeSupplier, makeUser, tag } from "./fixtures";
@@ -1228,11 +1227,146 @@ describe.skipIf(!env.hasDb)("billing & collections (MySQL)", () => {
     expect(print).not.toBeNull();
     const meta = new Map(print!.doc.meta.map((m) => [m.label, m.value]));
     // 182: the delivery receipt number is on the paper.
-    expect(meta.get("DR no.")).toBe(formatSerialDisplay(drNo));
+    // Literal pin (not computed via formatSerialDisplay): "DR-57" pads to "DR-057".
+    expect(meta.get("DR no.")).toBe("DR-057");
     // 183: the meta Terms row reads in plain words…
     expect(meta.get("Terms")).toBe("Cash on Delivery (COD)");
     // …while the Remarks row keeps finding 227's decided "COD".
     expect(print!.doc.terms).toBe("COD");
+  });
+
+  it("5.7 billing print joins multiple DR numbers in delivery-date order", async () => {
+    const year = await freshYear();
+    const { so } = await openSo(year);
+    const soRow = await db.salesOrder.findUniqueOrThrow({
+      where: { id: so.id },
+      include: { items: { where: { removedAt: null } } },
+    });
+    // Inserted directly, in reverse delivery-date order on purpose: the
+    // print model must order by deliveryDate, not insertion order. See the
+    // DR test above for why recordDelivery cannot be used here.
+    await db.delivery.create({
+      data: {
+        salesOrderId: so.id,
+        drNumber: "DR-102",
+        deliveryDate: new Date(Date.UTC(year, 5, 10)),
+        createdById: admin.id,
+        items: { create: [{ salesOrderItemId: soRow.items[0]!.id, qty: "1" }] },
+      },
+    });
+    await db.delivery.create({
+      data: {
+        salesOrderId: so.id,
+        drNumber: "DR-101",
+        deliveryDate: new Date(Date.UTC(year, 5, 5)),
+        createdById: admin.id,
+        items: { create: [{ salesOrderItemId: soRow.items[0]!.id, qty: "1" }] },
+      },
+    });
+    const billing = await recordBilling(
+      {
+        salesOrderId: so.id,
+        amount: "50000.00",
+        invoiceNo: nextInvoice(),
+        invoiceDate: new Date(Date.UTC(year, 2, 5)),
+        dueDate: new Date(Date.UTC(year, 3, 4)),
+        notes: null,
+      },
+      admin,
+    );
+    const print = await getBillingPrintModel(billing.id);
+    expect(print).not.toBeNull();
+    const meta = new Map(print!.doc.meta.map((m) => [m.label, m.value]));
+    // 182: both live DRs, joined with ", ", earliest delivery first.
+    expect(meta.get("DR no.")).toBe("DR-101, DR-102");
+  });
+
+  it("5.7 billing print excludes a voided delivery from the DR numbers", async () => {
+    const year = await freshYear();
+    const { so } = await openSo(year);
+    const soRow = await db.salesOrder.findUniqueOrThrow({
+      where: { id: so.id },
+      include: { items: { where: { removedAt: null } } },
+    });
+    // Inserted directly (see the DR test above). The voided DR's date sits
+    // between the live ones' dates would-be range, so only the void filter
+    // — not ordering — can keep it off the paper.
+    await db.delivery.create({
+      data: {
+        salesOrderId: so.id,
+        drNumber: "DR-201",
+        deliveryDate: new Date(Date.UTC(year, 5, 5)),
+        createdById: admin.id,
+        items: { create: [{ salesOrderItemId: soRow.items[0]!.id, qty: "1" }] },
+      },
+    });
+    await db.delivery.create({
+      data: {
+        salesOrderId: so.id,
+        drNumber: "DR-202",
+        deliveryDate: new Date(Date.UTC(year, 5, 6)),
+        createdById: admin.id,
+        voidedAt: new Date(Date.UTC(year, 5, 7)),
+        voidReason: "Test void",
+        items: { create: [{ salesOrderItemId: soRow.items[0]!.id, qty: "1" }] },
+      },
+    });
+    const billing = await recordBilling(
+      {
+        salesOrderId: so.id,
+        amount: "50000.00",
+        invoiceNo: nextInvoice(),
+        invoiceDate: new Date(Date.UTC(year, 2, 5)),
+        dueDate: new Date(Date.UTC(year, 3, 4)),
+        notes: null,
+      },
+      admin,
+    );
+    const print = await getBillingPrintModel(billing.id);
+    expect(print).not.toBeNull();
+    const meta = new Map(print!.doc.meta.map((m) => [m.label, m.value]));
+    // 182: only the live delivery is on the paper.
+    expect(meta.get("DR no.")).toBe("DR-201");
+  });
+
+  it("5.7 billing print omits the Quote no. row for a quote-less sales order", async () => {
+    const year = await freshYear();
+    const { so } = await openSo(year);
+    const soRow = await db.salesOrder.findUniqueOrThrow({
+      where: { id: so.id },
+      include: { items: { where: { removedAt: null } } },
+    });
+    // A store/direct SO has no source quotation: clear the link the
+    // quote conversion set, and give it a live delivery (inserted
+    // directly, see the DR test above) so the DR row is still exercised.
+    await db.salesOrder.update({ where: { id: so.id }, data: { quoteId: null } });
+    await db.delivery.create({
+      data: {
+        salesOrderId: so.id,
+        drNumber: "DR-301",
+        deliveryDate: new Date(Date.UTC(year, 5, 5)),
+        createdById: admin.id,
+        items: { create: [{ salesOrderItemId: soRow.items[0]!.id, qty: "1" }] },
+      },
+    });
+    const billing = await recordBilling(
+      {
+        salesOrderId: so.id,
+        amount: "50000.00",
+        invoiceNo: nextInvoice(),
+        invoiceDate: new Date(Date.UTC(year, 2, 5)),
+        dueDate: new Date(Date.UTC(year, 3, 4)),
+        notes: null,
+      },
+      admin,
+    );
+    const print = await getBillingPrintModel(billing.id);
+    expect(print).not.toBeNull();
+    const meta = new Map(print!.doc.meta.map((m) => [m.label, m.value]));
+    // 182: no quotation — the row is cleanly absent, not blank or an error…
+    expect(meta.has("Quote no.")).toBe(false);
+    // …while the DR row still works.
+    expect(meta.get("DR no.")).toBe("DR-301");
   });
 
   it("S-19 Staff cannot change existing customer withholding; Admin can", async () => {
