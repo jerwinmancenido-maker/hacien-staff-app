@@ -30,6 +30,7 @@ import {
 import { listTransactions } from "@/lib/services/transactions";
 import { arAgingSummary, countPending2307Certificates, customerArSnapshot, getStatement, list2307 } from "@/lib/billing/views";
 import { getBillingPrintModel } from "@/lib/print/views";
+import { formatSerialDisplay } from "@/lib/billing/booklet";
 import { amountInWords } from "@/lib/print/amount-in-words";
 import { saveCustomer } from "@/lib/services/companies";
 import { customerDeliveryAddressId, freshYear, makeCustomer, makeSupplier, makeUser, tag } from "./fixtures";
@@ -1156,6 +1157,82 @@ describe.skipIf(!env.hasDb)("billing & collections (MySQL)", () => {
     expect(totals.every((t) => t.amount === "81500.75")).toBe(true);
     expect(print!.doc.totalInWords).toBe(amountInWords("81500.75"));
     expect(JSON.stringify(totals)).not.toMatch(/EWT|withholding/i);
+  });
+
+  it("5.7 billing print carries quote no., human terms label, and no fabricated line item", async () => {
+    const year = await freshYear();
+    const { so } = await openSo(year);
+    const billing = await recordBilling(
+      {
+        salesOrderId: so.id,
+        amount: "50000.00",
+        invoiceNo: nextInvoice(),
+        invoiceDate: new Date(Date.UTC(year, 2, 5)),
+        dueDate: new Date(Date.UTC(year, 3, 4)),
+        notes: null,
+      },
+      admin,
+    );
+    const print = await getBillingPrintModel(billing.id);
+    expect(print).not.toBeNull();
+    const meta = new Map(print!.doc.meta.map((m) => [m.label, m.value]));
+    const quote = await db.quote.findUniqueOrThrow({ where: { id: so.quoteId! } });
+    // 182: the source quotation number is on the paper.
+    expect(meta.get("Quote no.")).toBe(quote.number);
+    // 182: no delivery yet — the DR row is a clean blank (absent), not an error.
+    expect(meta.has("DR no.")).toBe(false);
+    // 183: Net 30 terms print verbatim (already human).
+    expect(meta.get("Terms")).toBe("Net 30");
+    // 180: the single row is labelled as the billed amount, with no
+    // fabricated quantity or unit.
+    expect(print!.doc.items).toHaveLength(1);
+    expect(print!.doc.items![0]!.qty).toBe("");
+    expect(print!.doc.items![0]!.unit).toBe("");
+    expect(print!.doc.items![0]!.detail).toMatch(/not a separate line item/i);
+  });
+
+  it("5.7 billing print shows the DR number and spells COD out in the meta strip", async () => {
+    const year = await freshYear();
+    const { so } = await openSo(year);
+    await db.salesOrder.update({ where: { id: so.id }, data: { terms: "COD" } });
+    const soRow = await db.salesOrder.findUniqueOrThrow({
+      where: { id: so.id },
+      include: { items: { where: { removedAt: null } } },
+    });
+    // Inserted directly: the shared test DB's booklet DR range is 1-500
+    // while its invoice sequence is far above that, so the range-checked
+    // recordDelivery service cannot mint a DR here. The print model only
+    // reads the delivery rows, which is what this test exercises.
+    const drNo = "DR-57";
+    await db.delivery.create({
+      data: {
+        salesOrderId: so.id,
+        drNumber: drNo,
+        deliveryDate: new Date(Date.UTC(year, 5, 1)),
+        createdById: admin.id,
+        items: { create: [{ salesOrderItemId: soRow.items[0]!.id, qty: "1" }] },
+      },
+    });
+    const billing = await recordBilling(
+      {
+        salesOrderId: so.id,
+        amount: "50000.00",
+        invoiceNo: nextInvoice(),
+        invoiceDate: new Date(Date.UTC(year, 2, 5)),
+        dueDate: new Date(Date.UTC(year, 3, 4)),
+        notes: null,
+      },
+      admin,
+    );
+    const print = await getBillingPrintModel(billing.id);
+    expect(print).not.toBeNull();
+    const meta = new Map(print!.doc.meta.map((m) => [m.label, m.value]));
+    // 182: the delivery receipt number is on the paper.
+    expect(meta.get("DR no.")).toBe(formatSerialDisplay(drNo));
+    // 183: the meta Terms row reads in plain words…
+    expect(meta.get("Terms")).toBe("Cash on Delivery (COD)");
+    // …while the Remarks row keeps finding 227's decided "COD".
+    expect(print!.doc.terms).toBe("COD");
   });
 
   it("S-19 Staff cannot change existing customer withholding; Admin can", async () => {
