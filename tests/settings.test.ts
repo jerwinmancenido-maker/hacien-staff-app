@@ -7,6 +7,7 @@ import {
   getSettingsSnapshot,
   getSettingsVersion,
   saveSettingsSection,
+  settingsSnapshotFromRecord,
   SettingsConflictError,
   type SettingsStore,
   type SettingsVersionRecord,
@@ -585,5 +586,109 @@ describe("company website validation — finding 1653", () => {
     });
     expect(res.ok).toBe(true);
     expect(store.rows).toHaveLength(2);
+  });
+});
+
+describe("company website read tolerance - follow-up to 1653 (PR #443 review Major)", () => {
+  const companyForm = (website: string) => {
+    const values: Record<string, string> = {
+      name: "HACIEN",
+      tradeName: "",
+      tin: "",
+      address: "",
+      phone: "",
+      email: "",
+      website,
+      logoStorageKey: "",
+    };
+    return settingsValueFromForm("company", (n) => values[n] ?? null);
+  };
+
+  async function seedStored(store: ReturnType<typeof memoryStore>, data: Settings) {
+    await store.create({
+      version: 1,
+      data,
+      changedKey: null,
+      before: null,
+      after: null,
+      createdById: null,
+    });
+  }
+
+  it("reads a stored email-shaped website without throwing, coercing it to blank", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.company.website = "sales@haciensolutions.com";
+    await seedStored(store, legacy);
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.company.website).toBe("");
+    const byId = await getSettingsVersion(store, snap.versionId);
+    expect(byId?.settings.company.website).toBe("");
+    const fromRecord = settingsSnapshotFromRecord(store.rows[0]);
+    expect(fromRecord.settings.company.website).toBe("");
+  });
+
+  it("a corrective company save succeeds end-to-end on top of a legacy bad website", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.company.website = "sales@haciensolutions.com";
+    await seedStored(store, legacy);
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: companyForm("haciensolutions.com"),
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.version.version).toBe(2);
+    expect(store.rows).toHaveLength(2);
+    const after = await getSettingsSnapshot(store);
+    expect(after.settings.company.website).toBe("haciensolutions.com");
+  });
+
+  it("still refuses a NEW email-shaped website on save and creates no version", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: companyForm("sales@haciensolutions.com"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors.website).toMatch(/website/i);
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("accepts a query or fragment without a path slash on save", () => {
+    for (const good of ["haciensolutions.com?ref=fb", "haciensolutions.com#top"]) {
+      const parsed = settingsSections.company.safeParse(companyForm(good));
+      expect(parsed.success, good).toBe(true);
+    }
+  });
+
+  it("still rejects the previously-rejected website set on save", () => {
+    for (const bad of [
+      "sales@haciensolutions.com",
+      "https://user:pass@haciensolutions.com",
+      "192.168.1.1",
+      "not a website",
+      "www.",
+      "haciensolutions .com",
+    ]) {
+      const parsed = settingsSections.company.safeParse(companyForm(bad));
+      expect(parsed.success, bad).toBe(false);
+    }
+  });
+
+  it("read tolerance is website-only: a stored value invalid in another field still throws", async () => {
+    const store = memoryStore();
+    const bad = structuredClone(DEFAULT_SETTINGS);
+    bad.company.name = "";
+    await seedStored(store, bad);
+    await expect(getSettingsSnapshot(store)).rejects.toThrow();
   });
 });
