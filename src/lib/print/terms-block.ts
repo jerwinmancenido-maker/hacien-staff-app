@@ -1,4 +1,10 @@
 // Modular 7-point terms block for Quote and SO prints.
+// Document voice (finding 1356, task 5.6): the block is shared, but the
+// document-sensitive wording renders per document type — on a sales order
+// the terms speak of the sales order, never of a quotation. Only Points 1
+// and 5 carry document-sensitive wording (census in the task 5.6 PR);
+// Points 2, 3, 4, 6 and 7 are document-neutral and render identically on
+// both documents, and the quote variant is byte-unchanged.
 // Source: /workspace/hacien/legal/quote-so-terms-block-v3.md (Terms of Sale v3),
 // as approved by the lawyer & CPA (sign-off pasted 2026-11-06): the block
 // stays printed (QR-only was rejected) but follows the quote — point 2
@@ -66,6 +72,48 @@ export type TermsWording = Pick<
 >;
 
 /**
+ * Which document the shared block is printed on. The quote is the default
+ * (every existing caller), and its rendering is byte-unchanged; a sales
+ * order gets the same clauses re-voiced by salesOrderVoice below.
+ */
+export type TermsDocumentType = "quote" | "sales_order";
+
+/**
+ * The document-sensitive phrases of the shared block, in sales-order
+ * voice. Applied ONLY to Points 1 and 5 — the census of all 7 points
+ * (task 5.6) found quote voice nowhere else: Point 2's variants speak of
+ * "this document" / "order confirmation" (and a custom term prints the
+ * document's own stored text verbatim, per the Option 3A ruling), Point 3
+ * speaks of "our order confirmation", and Points 4, 6 and 7 name no
+ * document at all. Clause meaning, numbering and variant selection are
+ * untouched — only the document the words address changes. A phrase a
+ * settings-customised wording no longer contains simply does not match,
+ * so the transform can never invent wording.
+ */
+const SALES_ORDER_VOICE: { quote: string; order: string }[] = [
+  { quote: "This quotation", order: "This sales order" },
+  { quote: "this quotation", order: "this sales order" },
+  { quote: "the quote states otherwise", order: "the order states otherwise" },
+  { quote: "revised quotation", order: "revised sales order" },
+];
+
+export function salesOrderVoice(text: string): string {
+  let out = text;
+  for (const { quote, order } of SALES_ORDER_VOICE) {
+    out = out.split(quote).join(order);
+  }
+  return out;
+}
+
+/** Re-voice a document-sensitive point for the target document. */
+function inDocumentVoice(
+  text: string,
+  documentType: TermsDocumentType,
+): string {
+  return documentType === "sales_order" ? salesOrderVoice(text) : text;
+}
+
+/**
  * Builds Point 1's validity sentence:
  * - If default (the settings seed's 15 days, or null/undefined): "This quotation is valid for 15 days unless the quote states otherwise."
  * - If custom N days: "This quotation is valid for N days."
@@ -94,9 +142,10 @@ export function quoteValiditySentence(
 export function quoteSoTermsPoint1(
   validityDays?: number | null,
   wording: TermsWording = FALLBACK_TERMS_WORDING,
+  documentType: TermsDocumentType = "quote",
 ): string {
   const sentence = quoteValiditySentence(validityDays, wording);
-  return `${sentence} ${wording.termsPoint1Body}`;
+  return inDocumentVoice(`${sentence} ${wording.termsPoint1Body}`, documentType);
 }
 
 /** The anti-fraud sentence that ends every standard Point 2 variant. */
@@ -293,11 +342,12 @@ export const QUOTE_SO_TERMS_POINT_4 =
 export function quoteSoTermsPoint5(
   isServicesOnly?: boolean,
   wording: TermsWording = FALLBACK_TERMS_WORDING,
+  documentType: TermsDocumentType = "quote",
 ): string {
   if (isServicesOnly) {
-    return wording.termsPoint5Services;
+    return inDocumentVoice(wording.termsPoint5Services, documentType);
   }
-  return wording.termsPoint5Goods;
+  return inDocumentVoice(wording.termsPoint5Goods, documentType);
 }
 
 /** Point 6 — withholding tax (business/government customers only). */
@@ -340,6 +390,9 @@ const FALLBACK_TERMS_WORDING: TermsWording = {
 };
 
 export type TermsBlockInput = {
+  /** Which document the block prints on (default "quote"). Points 1 and 5
+   * render in that document's voice; all other points are identical. */
+  documentType?: TermsDocumentType;
   validityDays?: number | null;
   /** The quote's payment-terms string (a Settings option such as "COD", or custom text). */
   paymentTerms?: string | null;
@@ -361,15 +414,16 @@ export function buildQuoteSoTermsPoints(
   input: TermsBlockInput = {},
   wording: TermsWording = FALLBACK_TERMS_WORDING,
 ): string[] {
+  const documentType = input.documentType ?? "quote";
   const points: string[] = [
-    `1. ${quoteSoTermsPoint1(input.validityDays, wording)}`,
+    `1. ${quoteSoTermsPoint1(input.validityDays, wording, documentType)}`,
     `2. ${quoteSoTermsPoint2(input.paymentTerms, wording)}`,
     `3. ${quoteSoTermsPoint3(input.leadTimeDays, wording)}`,
   ];
   if (!input.isServicesOnly) {
     points.push(`4. ${wording.termsPoint4}`);
   }
-  points.push(`5. ${quoteSoTermsPoint5(input.isServicesOnly, wording)}`);
+  points.push(`5. ${quoteSoTermsPoint5(input.isServicesOnly, wording, documentType)}`);
   if (!input.isIndividual) {
     points.push(`6. ${wording.termsPoint6}`);
   }
@@ -385,11 +439,12 @@ export function buildQuoteSoTermsPoints(
 export function getQuoteSoTermsPoints(
   validityDays?: number | null,
   wording: TermsWording = FALLBACK_TERMS_WORDING,
+  documentType: TermsDocumentType = "quote",
 ): string[] {
-  return buildQuoteSoTermsPoints({ validityDays }, wording);
+  return buildQuoteSoTermsPoints({ validityDays, documentType }, wording);
 }
 
-/** Default 7-point terms block for quotes using the standard 15-day validity or sales orders. */
+/** Default 7-point terms block for quotes using the standard 15-day validity (quote voice). */
 export const QUOTE_SO_TERMS_BLOCK = getQuoteSoTermsPoints(
   DEFAULT_SETTINGS.quotes.defaultValidityDays,
 );

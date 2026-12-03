@@ -154,7 +154,7 @@ export function ProfessionalPrintDocument({ doc, hideCounterpartyTin = false }: 
     doc.termsBlock !== undefined
       ? doc.termsBlock
       : isQuoteOrSo
-        ? getQuoteSoTermsPoints(null)
+        ? getQuoteSoTermsPoints(null, undefined, doc.kind === "sales_order" ? "sales_order" : "quote")
         : null;
   const versionLine =
     doc.versionLine !== undefined
