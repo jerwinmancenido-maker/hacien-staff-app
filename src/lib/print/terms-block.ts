@@ -23,6 +23,18 @@
 import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 import type { Settings } from "@/lib/settings/schema";
 
+/**
+ * The version of the Terms of Sale this block prints — sourced from
+ * quote-so-terms-block-v3.md (Terms of Sale v3, lawyer & CPA sign-off
+ * 2026-11-06). The footer policy version line names this version
+ * (POLICY_VERSION_LINE is composed from it, and the settings seed
+ * default is pinned equal by tests), so the block and the line cannot
+ * drift apart silently again (finding 1644). Locking the printed Terms
+ * as v3.1 still awaits the retained lawyer's confirmation — do not
+ * bump this to v3.1.
+ */
+export const TERMS_OF_SALE_VERSION = "v3" as const;
+
 export const TERMS_AND_CONDITIONS_HEADING = "TERMS AND CONDITIONS" as const;
 
 /**
