@@ -188,7 +188,7 @@ export const DEFAULT_SETTINGS: Settings = {
   identity: {
     policiesUrl: "https://haciensolutions.com/policies",
     policiesDisplayHost: "haciensolutions.com/policies",
-    policyVersionLine: "Terms of Sale v1.1 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies",
+    policyVersionLine: "Terms of Sale v3 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies",
     smsSenderId: "Hacien ITS",
     csvFilePrefix: "hacien",
     appTitle: "HACIEN Staff",
