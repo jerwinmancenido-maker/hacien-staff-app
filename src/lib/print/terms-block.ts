@@ -473,19 +473,55 @@ export const QUOTE_SO_TERMS_POINT_4 =
   "On delivery, note any missing boxes or visible damage on the Delivery Receipt. Report visible damage within 24 hours, and missing or wrong contents within 3 days, to sales@haciensolutions.com or Viber, with photos. Your legal rights for hidden defects are not affected.";
 
 /**
- * Point 5 — warranty. Variant 5A for goods/mixed quotes, 5B for
- * services-only quotes. Both open with the override phrase so any custom
- * warranty notes written on the quotation prevail.
+ * Point 5 — warranty period (finding 213, task 5.10). The old text stated
+ * NO warranty period: it deferred to "specific warranty notes on this
+ * quotation" and to the manufacturer's warranty without saying the
+ * manufacturer's period is the period. The position is now stated
+ * plainly, without inventing a specific period the business has not
+ * ruled: for goods (5A) the manufacturer's or distributor's warranty
+ * period applies and HACIEN handles the claim (the dead-on-arrival
+ * sentence is unchanged); for services (5B) there is no manufacturer
+ * period — the services are performed to the agreed scope and the
+ * workmanship reporting window is the stated 7 days from completion
+ * (unchanged). Per-quote warranty notes still print as their own notes
+ * block on the document; point 5 no longer defers to them.
+ *
+ * Stored-body handling (the task 5.9 lesson, applied the same way as
+ * TERMS_POINT1_DELIVERY_LEGACY): the old deferral texts survive verbatim
+ * in every settings version stored before this change, including
+ * versions pinned on already-issued documents, so the legacy clause of
+ * each variant is replaceable at render time exactly like the new
+ * default text — stored and pinned wordings render the new statement
+ * with no data migration. A settings-customised body that contains
+ * NEITHER clause is printed verbatim: the transform never invents
+ * wording in a body an admin rewrote.
  */
+export const TERMS_POINT5_GOODS_LEGACY =
+  "Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.";
+export const TERMS_POINT5_SERVICES_LEGACY =
+  "Unless specific warranty notes on this quotation state otherwise, services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.";
+
+const TERMS_POINT5_GOODS_LEGACY_CLAUSE =
+  "Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's, and we handle the claim for you.";
+const TERMS_POINT5_GOODS_PERIOD_CLAUSE =
+  "The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you.";
+const TERMS_POINT5_SERVICES_LEGACY_CLAUSE =
+  "Unless specific warranty notes on this quotation state otherwise, services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.";
+const TERMS_POINT5_SERVICES_PERIOD_TEXT =
+  "Services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.";
+
 export function quoteSoTermsPoint5(
   isServicesOnly?: boolean,
   wording: TermsWording = FALLBACK_TERMS_WORDING,
   documentType: TermsDocumentType = "quote",
 ): string {
-  if (isServicesOnly) {
-    return inDocumentVoice(wording.termsPoint5Services, documentType);
-  }
-  return inDocumentVoice(wording.termsPoint5Goods, documentType);
+  const stored = isServicesOnly
+    ? wording.termsPoint5Services
+    : wording.termsPoint5Goods;
+  const stated = stored
+    .replace(TERMS_POINT5_GOODS_LEGACY_CLAUSE, TERMS_POINT5_GOODS_PERIOD_CLAUSE)
+    .replace(TERMS_POINT5_SERVICES_LEGACY_CLAUSE, TERMS_POINT5_SERVICES_PERIOD_TEXT);
+  return inDocumentVoice(stated, documentType);
 }
 
 /** Point 6 — withholding tax (business/government customers only). */
@@ -520,9 +556,9 @@ const FALLBACK_TERMS_WORDING: TermsWording = {
     "Lead times are estimates, not fixed deadlines, and are subject to supplier stock. Every item is ordered for you, so an order can't be cancelled once we place the supplier order, and we don't accept change-of-mind returns. Defective, damaged or wrong items are repaired, replaced or refunded as the law requires.",
   termsPoint4: QUOTE_SO_TERMS_POINT_4,
   termsPoint5Goods:
-    "Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.",
+    "The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.",
   termsPoint5Services:
-    "Unless specific warranty notes on this quotation state otherwise, services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.",
+    "Services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.",
   termsPoint6: QUOTE_SO_TERMS_POINT_6,
   termsPoint7: QUOTE_SO_TERMS_POINT_7,
 };

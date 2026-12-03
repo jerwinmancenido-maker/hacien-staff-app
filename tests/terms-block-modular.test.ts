@@ -15,6 +15,8 @@ import {
   TERMS_POINT1_DELIVERY_DEFAULT,
   TERMS_POINT1_DELIVERY_FREE,
   TERMS_POINT1_DELIVERY_LEGACY,
+  TERMS_POINT5_GOODS_LEGACY,
+  TERMS_POINT5_SERVICES_LEGACY,
   findBlockedPaymentTerms,
   getQuoteSoTermsPoints,
   printedTermsLabel,
@@ -34,7 +36,7 @@ describe("modular terms block", () => {
     expect(points[1]).toBe("2. Payment: Pay by bank transfer, check or cash, only to the account printed on this document.");
     expect(points[2]).toContain("3. Lead times are estimates, not fixed deadlines, and are subject to supplier stock.");
     expect(points[3]).toContain("4. On delivery, note any missing boxes");
-    expect(points[4]).toContain("Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's");
+    expect(points[4]).toContain("The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you.");
     expect(points[5]).toContain("6. If you withhold tax, tell us before paying and give us a signed BIR Form 2307 upon payment.");
     expect(points[6]).toContain("7. HACIEN keeps ownership of the goods until they are fully paid.");
     expect(points[6]).toContain("Accounts unpaid past their due date are charged 24% interest a year");
@@ -83,20 +85,20 @@ describe("modular terms block", () => {
   });
 
   it("point 5 has goods (5A) and services-only (5B) variants", () => {
-    expect(quoteSoTermsPoint5(false)).toContain("warranty is the manufacturer's or distributor's");
+    expect(quoteSoTermsPoint5(false)).toContain("The warranty period is the manufacturer's or distributor's warranty period");
+    expect(quoteSoTermsPoint5(false)).toContain("we handle the claim for you");
     expect(quoteSoTermsPoint5(false)).toContain("dead on arrival, report it within 7 days");
-    expect(quoteSoTermsPoint5(true)).toContain("services are performed in line with the agreed scope");
+    expect(quoteSoTermsPoint5(true)).toContain("Services are performed in line with the agreed scope");
     expect(quoteSoTermsPoint5(true)).toContain("report any workmanship issue within 7 days of completion");
-    expect(quoteSoTermsPoint5(false)).toContain("Unless specific warranty notes on this quotation state otherwise");
-    expect(quoteSoTermsPoint5(true)).toContain("Unless specific warranty notes on this quotation state otherwise");
+    expect(quoteSoTermsPoint5(false)).not.toContain("specific warranty notes");
+    expect(quoteSoTermsPoint5(true)).not.toContain("specific warranty notes");
   });
 
   it("services-only quotes skip point 4 and use 5B, keeping their numbers", () => {
     const points = buildQuoteSoTermsPoints({ isServicesOnly: true });
     expect(points).toHaveLength(6);
     expect(points.map((p) => p.split(".")[0])).toEqual(["1", "2", "3", "5", "6", "7"]);
-    expect(points[3]).toContain("5. Unless specific warranty notes");
-    expect(points[3]).toContain("services are performed in line with the agreed scope");
+    expect(points[3]).toContain("5. Services are performed in line with the agreed scope");
     expect(points.some((p) => p.startsWith("4."))).toBe(false);
   });
 
@@ -215,12 +217,12 @@ describe("SO print terms speak as a sales order (finding 1356, task 5.6)", () =>
   });
 
   it("point 5 goods and services variants speak of this sales order", () => {
-    expect(so()[4]).toContain("Unless specific warranty notes on this sales order state otherwise");
-    expect(quoteSoTermsPoint5(false, undefined, "sales_order")).toContain("on this sales order");
+    expect(so()[4]).toContain("The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you.");
+    expect(so()[4]).not.toContain("quotation");
     const svc = so({ isServicesOnly: true });
     const p5 = svc.find((x) => x.startsWith("5."));
-    expect(p5).toContain("on this sales order state otherwise");
     expect(p5).toContain("the agreed scope on this sales order");
+    expect(p5).not.toContain("state otherwise");
     expect(p5).not.toContain("quotation");
   });
 
@@ -418,5 +420,50 @@ describe("point 1 delivery-fee sentence follows the document's own facts (findin
     ]);
     expect(netted).toBe("0.00");
     expect(deliveryFeeSentence(netted)).toBe(TERMS_POINT1_DELIVERY_FREE);
+  });
+});
+
+describe("point 5 states the warranty period plainly (finding 213, task 5.10)", () => {
+  it("fallback goods (5A) states the manufacturer's period applies and HACIEN handles the claim, exactly", () => {
+    expect(quoteSoTermsPoint5(false)).toBe(
+      "The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.",
+    );
+    // No specific period is invented: the only figure is the unchanged DOA window.
+    expect(quoteSoTermsPoint5(false)).not.toMatch(/warranty period is \d/);
+    expect(quoteSoTermsPoint5(false)).not.toContain("specific warranty notes");
+  });
+
+  it("fallback services (5B) drops the deferral and keeps the stated 7-day workmanship window, exactly", () => {
+    expect(quoteSoTermsPoint5(true)).toBe(
+      "Services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.",
+    );
+  });
+
+  it("a stored seeded body carrying the legacy deferral renders the new statement (quote + SO, goods + services)", () => {
+    const legacyWording = {
+      ...FALLBACK_FOR_TEST,
+      termsPoint5Goods: TERMS_POINT5_GOODS_LEGACY,
+      termsPoint5Services: TERMS_POINT5_SERVICES_LEGACY,
+    };
+    expect(quoteSoTermsPoint5(false, legacyWording)).toBe(quoteSoTermsPoint5(false));
+    expect(quoteSoTermsPoint5(true, legacyWording)).toBe(quoteSoTermsPoint5(true));
+    expect(quoteSoTermsPoint5(false, legacyWording, "sales_order")).toBe(
+      quoteSoTermsPoint5(false, undefined, "sales_order"),
+    );
+    const soSvc = quoteSoTermsPoint5(true, legacyWording, "sales_order");
+    expect(soSvc).toContain("the agreed scope on this sales order");
+    expect(soSvc).not.toContain("specific warranty notes");
+    expect(soSvc).not.toContain("quotation");
+    const block = buildQuoteSoTermsPoints({}, legacyWording);
+    expect(block[4]).toContain("The warranty period is the manufacturer's or distributor's warranty period");
+    expect(block.join("\n")).not.toContain("specific warranty notes");
+  });
+
+  it("a settings-customised point 5 body containing neither clause prints verbatim", () => {
+    const custom = {
+      ...FALLBACK_FOR_TEST,
+      termsPoint5Goods: "Custom warranty wording written by an admin.",
+    };
+    expect(quoteSoTermsPoint5(false, custom)).toBe("Custom warranty wording written by an admin.");
   });
 });

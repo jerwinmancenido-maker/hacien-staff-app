@@ -63,8 +63,8 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     expect(block).toHaveLength(7);
     expect(block[1]).toContain("2. Payment: Net 30 calendar days from delivery and invoice date");
     expect(block[2]).toContain("3. Estimated lead time: 10 business days from our order confirmation");
-    expect(block[4]).toContain("5. Unless specific warranty notes");
-    expect(block[4]).toContain("warranty is the manufacturer's or distributor's");
+    expect(block[4]).toContain("5. The warranty period is the manufacturer's or distributor's warranty period");
+    expect(block[4]).toContain("we handle the claim for you");
     expect(block[5]).toContain("6. If you withhold tax, tell us before paying and give us a signed BIR Form 2307 upon payment.");
     expect(block[6]).toContain("7. HACIEN keeps ownership of the goods until they are fully paid.");
     expect(block[6]).toContain("Full Terms of Sale apply: haciensolutions.com/terms-of-sale");
@@ -90,7 +90,7 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     expect(block.map((p) => p.split(".")[0])).toEqual(["1", "2", "3", "5", "7"]);
     expect(block[1]).toContain("2. Payment: 100% payment upon order confirmation");
     expect(block[2]).toContain("3. Lead times are estimates, not fixed deadlines, and are subject to supplier stock.");
-    expect(block[3]).toContain("5. Unless specific warranty notes");
+    expect(block[3]).toContain("5. Services are performed in line with the agreed scope");
     expect(block[3]).toContain("services are performed in line with the agreed scope");
     expect(block[4]).toContain("7. HACIEN keeps ownership");
   });
