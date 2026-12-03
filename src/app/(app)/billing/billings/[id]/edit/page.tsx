@@ -13,7 +13,7 @@ import { updateBillingAction } from "../../../actions";
 
 // Phase 2 D5 (decided by Jerwin 2026-11-13): the billing-edit screen.
 // The backend updateBilling service + updateBillingAction already exist
-// and are fully guarded (manage_billing, VOID refused, posted collections
+// and are fully guarded (manage_billing, VOID and PAID refused, posted collections
 // refused, amount capped at the SO's remaining-to-bill, booklet number
 // uniqueness, audit row). This page is only the UI on top of them.
 export default async function EditBillingPage({ params }: { params: Promise<{ id: string }> }) {
@@ -22,7 +22,7 @@ export default async function EditBillingPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const b = await getBillingView(id);
   if (!b) notFound();
-  if (b.status === "VOID") redirect(`/billing/billings/${id}`);
+  if (b.status === "VOID" || b.status === "PAID") redirect(`/billing/billings/${id}`);
 
   // Mirror the service guards up front so staff see why, not just an error:
   // posted collections lock the billing, and a closed/void SO locks it too.
