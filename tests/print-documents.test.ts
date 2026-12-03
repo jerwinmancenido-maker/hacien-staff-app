@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ProfessionalPrintDocument } from "@/components/docs/ProfessionalPrintDocument";
 import { PrintShell } from "@/components/docs/PrintShell";
 import { POLICIES_URL, POLICY_VERSION_LINE } from "@/lib/print/policies";
-import { qrSvg, TERMS_URL } from "@/lib/print/qr";
+import { qrSvg, QR_CAPTION, TERMS_URL } from "@/lib/print/qr";
 import {
   getQuoteSoTermsPoints,
   quoteSoTermsPoint1,
@@ -462,6 +462,22 @@ describe("Q12 prints legal terms, validity, payment terms, tax line, QR and poli
     expect(POLICY_VERSION_LINE).toBe(
       "Terms of Sale v3 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies",
     );
+  });
+
+  it("QR caption says what the scan does — view our policies, never verify (finding 1646)", async () => {
+    expect(QR_CAPTION).toBe("Scan to view our policies");
+    const svg = await qrSvg();
+    // The QR reaches a print only on the kinds whose footer asks for it
+    // (views.ts baseFooter qr:true — quote, sales order, supplier PO);
+    // each renders through ProfessionalPrintDocument.
+    for (const fixture of [quotePrintFixture, salesOrderPrintFixture, poPrintFixture]) {
+      const markup = html({ ...fixture(), qrSvg: svg, termsUrl: TERMS_URL });
+      expect(markup).toContain(QR_CAPTION);
+      expect(markup).not.toContain("Scan to verify");
+      expect(markup.toLowerCase()).not.toContain("scan to verify");
+    }
+    // The encoded value is unchanged: the policies URL, nothing document-specific.
+    expect(POLICIES_URL).toBe("https://haciensolutions.com/policies");
   });
 
   it("version line from constant appears on quote and SO prints", () => {
