@@ -8651,6 +8651,25 @@ a.home-count {
   max-width: 100%;
   min-width: 0;
 }
+/* Finding 1656 (Step 5 task 4.3): a closed native <select> and the
+   SearchPicker's single-line input cannot wrap, so at phone width a long
+   selected name is sliced mid-word — the two HACIEN business names read
+   identically ("HACIEN INFORMATION TECHNOLOGY S…"). The full selected
+   value repeats in a wrapping line under the control, phone widths only;
+   wider screens keep the single-line look unchanged. */
+.quote-selected-name {
+  display: none;
+}
+@media (max-width: 640px) {
+  .quote-selected-name {
+    display: block;
+    color: var(--text-2);
+    font-size: calc(12px * var(--ui-text-scale, 1));
+    line-height: 1.35;
+    margin-top: calc(5px * var(--ui-scale, 1));
+    overflow-wrap: break-word;
+  }
+}
 .quote-f-w2 {
   grid-column: span 2;
 }
