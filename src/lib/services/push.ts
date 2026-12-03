@@ -125,12 +125,91 @@ export async function hasLivePushSubscription(userId: string, endpoint: string):
   return row !== null;
 }
 
+/** Optional deps for notifyPushForSection. Callers pass none. */
+export type PushFanoutDeps = {
+  sender?: PushSender;
+  env?: NodeJS.ProcessEnv;
+  /** Clock override, for tests. Defaults to Date.now. */
+  now?: () => number;
+  /** Dedup-window override, for tests. Defaults to PUSH_COALESCE_WINDOW_MS. */
+  coalesceWindowMs?: number;
+};
+
+/**
+ * Finding 1652: the dedup window for push fan-outs, in milliseconds.
+ * Five SECONDS — deliberately short. It exists to swallow the burst of
+ * duplicate triggers one business event can fire (and double-click /
+ * retry replays of it), never to suppress a genuinely new event: a
+ * fan-out that starts five or more seconds after the previous one for
+ * the same section always sends. Staff must not miss a real event
+ * because an unrelated one happened a minute earlier, so this stays
+ * in seconds, not minutes.
+ */
+export const PUSH_COALESCE_WINDOW_MS = 5_000;
+
+/** The one in-flight fan-out per section (the single-flight slot). */
+const pushInFlight = new Map<PushSectionKey, Promise<PushFanoutResult>>();
+/** When the last fan-out per section STARTED (the dedup window anchor). */
+const pushLastFanoutAt = new Map<PushSectionKey, number>();
+
+/** Test-only: clear the coalescing state between test cases. */
+export function resetPushCoalesceForTests(): void {
+  pushInFlight.clear();
+  pushLastFanoutAt.clear();
+}
+
 /**
  * Push one section event to every opted-in user who may see that
  * section. Called post-commit beside the email alert calls. Never
  * throws.
+ *
+ * Finding 1652 — coalescing: the fan-out itself carries no event
+ * identity, so two triggers for the same section in the same moment
+ * used to deliver the same counts-only event twice to every
+ * subscription. This wrapper is the guard, and it is a single-flight
+ * lock plus a dedup window, never check-then-act alone:
+ * - a call that arrives while a fan-out for the same section is in
+ *   flight JOINS that fan-out (same promise, same result) instead of
+ *   starting a second one;
+ * - a call that arrives within PUSH_COALESCE_WINDOW_MS of the previous
+ *   fan-out's start for the same section is coalesced away (status
+ *   "skipped", zero sends);
+ * - sections never coalesce into each other, and a call after the
+ *   window sends normally.
+ * A "disabled" outcome (no valid VAPID pair) does NOT open a window:
+ * push being off must not swallow the first event after it is fixed.
  */
 export async function notifyPushForSection(
+  section: PushSectionKey,
+  deps: PushFanoutDeps = {},
+): Promise<PushFanoutResult> {
+  const inFlight = pushInFlight.get(section);
+  if (inFlight) return inFlight;
+
+  const now = deps.now ?? Date.now;
+  const windowMs = deps.coalesceWindowMs ?? PUSH_COALESCE_WINDOW_MS;
+  const startedAt = now();
+  const last = pushLastFanoutAt.get(section);
+  if (last !== undefined && startedAt - last < windowMs) {
+    return { status: "skipped", sent: 0, pruned: 0, recipients: 0 };
+  }
+  pushLastFanoutAt.set(section, startedAt);
+
+  const run = fanOutPushForSection(section, deps);
+  pushInFlight.set(section, run);
+  try {
+    const result = await run;
+    if (result.status === "disabled" && pushLastFanoutAt.get(section) === startedAt) {
+      pushLastFanoutAt.delete(section);
+    }
+    return result;
+  } finally {
+    if (pushInFlight.get(section) === run) pushInFlight.delete(section);
+  }
+}
+
+/** The fan-out itself, exactly as before the 1652 coalescing wrapper. */
+async function fanOutPushForSection(
   section: PushSectionKey,
   deps: { sender?: PushSender; env?: NodeJS.ProcessEnv } = {},
 ): Promise<PushFanoutResult> {
