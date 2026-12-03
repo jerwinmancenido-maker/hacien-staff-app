@@ -17,6 +17,7 @@
 // Neither cash nor the account movement may go negative.
 
 import { fromScaled, toScaled } from "../quotes/calc";
+import { WITHHOLDING_DEFAULT_ROWS } from "../quotes/withholding-defaults";
 import { formatPeso } from "../format";
 
 export type DeductionKind = "FEE" | "OTHER";
@@ -229,4 +230,71 @@ export function withholdingWarningText(args: {
   const tenths = (wh * 1000n + settled / 2n) / settled;
   const pct = tenths % 10n === 0n ? `${tenths / 10n}%` : `${tenths / 10n}.${tenths % 10n}%`;
   return `Check the withholding: ${formatPeso(fromScaled(wh, 2))} is ${pct} of the ${formatPeso(fromScaled(settled, 2))} being settled. Withholding is usually 1% to 6% — if this amount is right, you can still record the collection.`;
+}
+
+/**
+ * The ruled forecast split (finding 1667): Jerwin's ruled withholding
+ * forecast is a fixed 1% + 5%. The two legs are read from the seed rows
+ * GOV_GOODS_1 (WI640 @ 1%) and GOV_VAT_5 (WV010/WV020 @ 5%) in
+ * WITHHOLDING_DEFAULT_ROWS — the seed/default catalog in code — never
+ * re-typed here. Later edits to the Settings -> Withholding catalog do
+ * NOT move this comparison: it always uses the seed rows' 1% + 5%.
+ */
+export const RULED_SPLIT_RATES: readonly string[] = [
+  WITHHOLDING_DEFAULT_ROWS.GOV_GOODS_1.rate,
+  WITHHOLDING_DEFAULT_ROWS.GOV_VAT_5.rate,
+];
+
+/** A rate fraction string at scale 4; blank / unparsable rates count as zero. */
+function rateScaled4(rate: string): bigint {
+  try {
+    return toScaled(rate, 4);
+  } catch {
+    return 0n;
+  }
+}
+
+/**
+ * Surface-only preset-divergence notice (finding 1667): the collection
+ * form presets the customer's stored rates (e.g. WI640 @ 1% + WI157 @ 2%
+ * = ₱600 on ₱20,000), whose combined effect can differ from the ruled
+ * 1% + 5% split (₱1,200) without the difference ever being shown. This
+ * helper returns the plain-words notice naming the exact ₱ difference,
+ * or null when the preset's effect equals the ruled split's effect.
+ *
+ * The comparison is between RATES and their effect: per billing, the
+ * preset effect is the settled amount (cash + withholding applied to
+ * that billing in this collection) times the combined preset rate, and
+ * the ruled effect is the same settled amount times the ruled combined
+ * rate, each rounded to the nearest centavo; totals are summed across
+ * the billings being settled. A preset whose combined rate equals the
+ * ruled 6% is silent whatever amount was typed — a typed amount that
+ * looks wrong for its rate is the finding-1666 plausibility warning's
+ * job, not this notice's. A billing only counts when it carries a usable
+ * preset rate and is actually being settled with withholding — a billing
+ * with no rate lines, nothing settled, or nothing withheld has no preset
+ * effect to compare. Warn-only: it never changes which rates prefill,
+ * never edits a stored rate, and never blocks posting. All money math is
+ * scaled centavos — no float carries the amounts or the comparison.
+ */
+export function presetDivergenceText(args: {
+  billings: readonly { settledAmount: string; withholdingApplied: string; rates: readonly string[] }[];
+}): string | null {
+  const ruledRate = RULED_SPLIT_RATES.reduce((a, r) => a + rateScaled4(r), 0n);
+  let settledTotal = 0n;
+  let presetTotal = 0n;
+  let ruledTotal = 0n;
+  for (const b of args.billings) {
+    const presetRate = b.rates.reduce((a, r) => a + rateScaled4(r), 0n);
+    if (presetRate <= 0n) continue;
+    const settled = scaled(b.settledAmount);
+    const wh = scaled(b.withholdingApplied);
+    if (settled <= 0n || wh <= 0n) continue;
+    settledTotal += settled;
+    presetTotal += (settled * presetRate + 5000n) / 10000n;
+    ruledTotal += (settled * ruledRate + 5000n) / 10000n;
+  }
+  if (settledTotal <= 0n || presetTotal === ruledTotal) return null;
+  const diff = presetTotal > ruledTotal ? presetTotal - ruledTotal : ruledTotal - presetTotal;
+  return `Check the 2307 split: the preset rates withhold ${formatPeso(fromScaled(presetTotal, 2))} of the ${formatPeso(fromScaled(settledTotal, 2))} being settled, but the ruled forecast split is 1% + 5% — that would be ${formatPeso(fromScaled(ruledTotal, 2))}, a difference of ${formatPeso(fromScaled(diff, 2))}. The preset rates have not been changed; check the certificate before posting.`;
 }
