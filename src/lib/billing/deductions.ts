@@ -17,6 +17,7 @@
 // Neither cash nor the account movement may go negative.
 
 import { fromScaled, toScaled } from "../quotes/calc";
+import { formatPeso } from "../format";
 
 export type DeductionKind = "FEE" | "OTHER";
 
@@ -197,4 +198,35 @@ export function settlementProof(args: {
     withholding: money2(args.withholdingApplied),
     settled: fromScaled(settled, 2),
   };
+}
+
+/**
+ * Withholding plausibility ceiling (finding 1666): business withholding
+ * runs 1–6% of the settled amount, so a share above 15% — headroom over
+ * the ruled 6% — is implausible enough to warn about, never to block.
+ * The settled amount is the settlement proof's Applied (cash +
+ * withholding + placed settlement-only shares): the amount the billings
+ * settle by in this collection.
+ */
+export const WITHHOLDING_WARNING_CEILING_PCT = 15;
+
+/**
+ * The warn-only withholding text for the collection form, or null when
+ * the withholding share is plausible. Computed in scaled centavos — no
+ * float ever carries the money or the share comparison. The percentage
+ * is rounded to one decimal for display only; the warn decision itself
+ * is the exact scaled comparison (strictly above the ceiling warns, at
+ * the ceiling stays silent).
+ */
+export function withholdingWarningText(args: {
+  withholdingApplied: string;
+  settledAmount: string;
+}): string | null {
+  const wh = scaled(args.withholdingApplied);
+  const settled = scaled(args.settledAmount);
+  if (wh <= 0n || settled <= 0n) return null;
+  if (wh * 100n <= settled * BigInt(WITHHOLDING_WARNING_CEILING_PCT)) return null;
+  const tenths = (wh * 1000n + settled / 2n) / settled;
+  const pct = tenths % 10n === 0n ? `${tenths / 10n}%` : `${tenths / 10n}.${tenths % 10n}%`;
+  return `Check the withholding: ${formatPeso(fromScaled(wh, 2))} is ${pct} of the ${formatPeso(fromScaled(settled, 2))} being settled. Withholding is usually 1% to 6% — if this amount is right, you can still record the collection.`;
 }

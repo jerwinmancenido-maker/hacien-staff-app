@@ -408,6 +408,7 @@ export function PaymentForm({
                           onChange={(ev) => updateAlloc(i, { atc: ev.target.value })}
                           style={{ width: 88 }}
                         />
+                        {e[`allocations.${i}.atcCode`] && <div className="error">{e[`allocations.${i}.atcCode`]}</div>}
                       </td>
                     </>
                   )}

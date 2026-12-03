@@ -326,6 +326,20 @@ export function assertDistinctAtcCodes(lines: readonly WithholdingCodeLine[]) {
   }
 }
 
+/**
+ * Fail closed before any 2307 write — a line amount without a rate saves
+ * as 0.0000 and the 2307-received worksheet then renders its income as
+ * ₱0.00 (finding 1664). Mirrors the payables rule: a withheld amount
+ * without a rate cannot post. Amount-0 lines are unaffected.
+ */
+export function assertCodeLineRates(lines: readonly WithholdingCodeLine[]) {
+  for (const line of lines) {
+    if (toScaled(money(line.amount), 2) > 0n && !(Number(line.rate) > 0)) {
+      throw new DocRuleError("Enter the withholding rate for this bill.", "allocations");
+    }
+  }
+}
+
 /** Replace per-ATC lines without hard deletes (zero old rows; upsert by ATC). */
 async function replace2307Lines(tx: Tx, withholding2307Id: string, lines: WithholdingCodeLine[]) {
   // Guard every caller — blank/duplicate ATC would collapse on upsert-by-ATC.
@@ -653,6 +667,9 @@ export async function recordCollection(
             }
             const codes = a.codes as WithholdingCodeLine[] | undefined;
             const lines = resolveCodeLines(wh, codes, rate, atc);
+            // Fail closed on a missing rate, incl. the SO fallback line
+            // (an SO with no codes resolves to rate 0.0000) — finding 1664.
+            assertCodeLineRates(lines);
             // Line amounts must equal the validated withholding allocation (fail closed).
             if (lines.length) {
               const lineSum = lines.reduce((sum, l) => sum + toScaled(money(l.amount), 2), 0n);
