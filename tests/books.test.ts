@@ -361,3 +361,38 @@ describe("non-sales registers keep a single period total", () => {
     expect(sumMoney(["0.10", "0.20", "0.30"])).toBe("0.60");
   });
 });
+
+describe("register sort — numeric-aware document number collation (findings 88, 126)", () => {
+  it("orders INV-9 before INV-10 at equal date and kind", () => {
+    const sources: BookSourceRow[] = [
+      row({ id: "inv10", kind: "BILLING", date: "2026-06-05", amount: "10.00", documentNumber: "INV-10" }),
+      row({ id: "inv9", kind: "BILLING", date: "2026-06-05", amount: "9.00", documentNumber: "INV-9" }),
+      row({ id: "inv2", kind: "BILLING", date: "2026-06-05", amount: "2.00", documentNumber: "INV-2" }),
+      row({ id: "inv100", kind: "BILLING", date: "2026-06-05", amount: "100.00", documentNumber: "INV-100" }),
+    ];
+    const reg = buildRegister(REGISTER_CONFIGS.sales, sources, "2026-06-01", "2026-06-30");
+    expect(reg.rows.map((r) => r.documentNumber)).toEqual(["INV-2", "INV-9", "INV-10", "INV-100"]);
+  });
+
+  it("orders mixed prefixes numerically within each prefix at equal date and kind", () => {
+    const sources: BookSourceRow[] = [
+      row({ id: "or10", kind: "COLLECTION", date: "2026-06-05", amount: "10.00", documentNumber: "OR-10" }),
+      row({ id: "inv10", kind: "BILLING", date: "2026-06-05", amount: "10.00", documentNumber: "INV-10" }),
+      row({ id: "or9", kind: "COLLECTION", date: "2026-06-05", amount: "9.00", documentNumber: "OR-9" }),
+      row({ id: "inv9", kind: "BILLING", date: "2026-06-05", amount: "9.00", documentNumber: "INV-9" }),
+    ];
+    const reg = buildRegister(REGISTER_CONFIGS.journal, sources, "2026-06-01", "2026-06-30");
+    // Kind is the earlier tie-break (BILLING before COLLECTION); within a kind
+    // the numeric suffix decides, not the raw string order.
+    expect(reg.rows.map((r) => r.documentNumber)).toEqual(["INV-9", "INV-10", "OR-9", "OR-10"]);
+  });
+
+  it("keeps date and kind ahead of the document number", () => {
+    const sources: BookSourceRow[] = [
+      row({ id: "later", kind: "BILLING", date: "2026-06-06", amount: "1.00", documentNumber: "INV-1" }),
+      row({ id: "earlier", kind: "BILLING", date: "2026-06-05", amount: "2.00", documentNumber: "INV-99" }),
+    ];
+    const reg = buildRegister(REGISTER_CONFIGS.sales, sources, "2026-06-01", "2026-06-30");
+    expect(reg.rows.map((r) => r.documentNumber)).toEqual(["INV-99", "INV-1"]);
+  });
+});
