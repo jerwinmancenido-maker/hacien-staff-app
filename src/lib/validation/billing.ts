@@ -171,6 +171,17 @@ export const collectionInputSchema = z
     if ((v.method === "BANK_TRANSFER" || v.method === "GCASH") && !v.reference) {
       ctx.addIssue({ code: "custom", message: "Reference number is required.", path: ["reference"] });
     }
+    // A withheld amount without a rate saves as 0.0000 on the 2307 line — fail closed (mirrors payables).
+    v.allocations.forEach((a, i) => {
+      if (Number(a.withholdingApplied) > 0 && a.withholdingRate != null && Number(a.withholdingRate) <= 0) {
+        ctx.addIssue({ code: "custom", message: "Enter the withholding rate for this bill.", path: ["allocations", i, "withholdingRate"] });
+      }
+      a.codes?.forEach((c, j) => {
+        if (Number(c.amount) > 0 && Number(c.rate) <= 0) {
+          ctx.addIssue({ code: "custom", message: "Enter the withholding rate for this bill.", path: ["allocations", i, "codes", j, "rate"] });
+        }
+      });
+    });
   });
 
 export type CollectionInput = z.infer<typeof collectionInputSchema>;
