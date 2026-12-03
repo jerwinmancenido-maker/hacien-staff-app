@@ -111,38 +111,65 @@ export function itemMetaText(
 const stripCodBankClause = (sentence: string): string =>
   sentence.replace(/,?\s*\bor by bank transfer\b[^.!?]*[.!?]?$/i, ".");
 
-/** The collection-only sentences of a COD Point-2 wording: the sentences
- * a driver at the gate acts on. Two sentence kinds never survive: the
- * software / special-order prepayment rule (not a collection instruction
- * for goods already being released) and anything still pointing at a
- * bank transfer or a bank account after clause-stripping (this sheet
- * prints no account). */
-function collectionOnlyCodText(codText: string): string {
+/** The two collection shapes a driver at the gate acts on (fix round 2:
+ * a WHITELIST, not a trim). A sentence of the shared COD Point-2 wording
+ * reaches this sheet ONLY when it matches one of these shapes
+ * (case-insensitive anchors); every other sentence of that shared,
+ * admin-editable paragraph — prepayment rules, bank pointers in any
+ * wording, admin notes — is structurally unable to reach this sheet,
+ * however it is paraphrased (PR #458 delta review, Finding 1). */
+type CodCollectionShape = "proportion" | "payTo";
+
+function codSentenceShape(sentence: string): CodCollectionShape | null {
+  if (/cash on delivery/i.test(sentence) && /release of goods/i.test(sentence)) return "proportion";
+  if (/pay by cash or check/i.test(sentence) && /authorized delivery representative/i.test(sentence))
+    return "payTo";
+  return null;
+}
+
+/** The whitelisted collection sentences of a COD Point-2 wording, in the
+ * wording's own order, with each kept sentence's shape. The pay-to
+ * sentence's trailing bank-transfer clause is stripped before it is
+ * classified and printed. */
+function whitelistedCodSentences(codText: string): { sentence: string; shape: CodCollectionShape }[] {
   return codText
     .split(/(?<=[.!?])\s+/)
-    .map((sentence) => sentence.trim())
+    .map((sentence) => stripCodBankClause(sentence.trim()))
     .filter(Boolean)
-    .filter((sentence) => !/software|before we order/i.test(sentence))
-    .map(stripCodBankClause)
-    .filter((sentence) => !/bank transfer|\baccount\b/i.test(sentence))
+    .flatMap((sentence) => {
+      const shape = codSentenceShape(sentence);
+      return shape ? [{ sentence, shape }] : [];
+    });
+}
+
+/** The collection-only line of a COD Point-2 wording: its whitelisted
+ * sentences joined, or "" when it holds neither collection shape. */
+function collectionOnlyCodText(codText: string): string {
+  return whitelistedCodSentences(codText)
+    .map((kept) => kept.sentence)
     .join(" ");
 }
 
 /** The COD collection line the driver works from (finding 190): only a
  * COD-structured term produces one. Its text is derived from the COD
  * wording the printed terms machinery uses (the pinned Settings wording,
- * whose fallback is COD_POINT2_TEXT) but trimmed to the collection facts
- * only — the full Point-2 paragraph also carries a software-prepayment
- * sentence and a bank-transfer sentence pointing at an account this
- * sheet does not print (PR #458 fix round). When the stored wording
- * holds no collection sentence at all, the line falls back to the
- * collection sentences of COD_POINT2_TEXT. No free-text invention here. */
+ * whose fallback is COD_POINT2_TEXT) but built by WHITELIST from that
+ * wording: only its two collection sentences may print here — the full
+ * Point-2 paragraph also carries a software-prepayment sentence and a
+ * bank-transfer sentence pointing at an account this sheet does not
+ * print (PR #458 fix rounds 1–2). When the stored wording yields fewer
+ * than both collection shapes, the line falls back to the whitelist
+ * extraction of COD_POINT2_TEXT, which is exactly the pinned collection
+ * line. No free-text invention here. */
 export function codCollectionLine(
   paymentTerms?: string | null,
   codText: string = COD_POINT2_TEXT,
 ): string | null {
   if (resolvePaymentTerm(paymentTerms).kind !== "COD") return null;
-  return collectionOnlyCodText(codText) || collectionOnlyCodText(COD_POINT2_TEXT);
+  const kept = whitelistedCodSentences(codText);
+  const shapes = new Set(kept.map((k) => k.shape));
+  if (shapes.has("proportion") && shapes.has("payTo")) return kept.map((k) => k.sentence).join(" ");
+  return collectionOnlyCodText(COD_POINT2_TEXT);
 }
 
 /** First non-blank of two optional print values, trimmed ("" and

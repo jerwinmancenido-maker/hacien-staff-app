@@ -403,7 +403,7 @@ describe("S-64 attachment sheet \u2014 COD line derivation (task 5.8)", () => {
   it("COD line comes only from a COD-structured term, using the terms machinery's COD text", () => {
     expect(codCollectionLine("COD")).toBe(COD_COLLECTION_LINE);
     expect(codCollectionLine("cod")).toBe(COD_COLLECTION_LINE);
-    expect(codCollectionLine("COD", "PINNED COD WORDING")).toBe("PINNED COD WORDING");
+    expect(codCollectionLine("COD", "PINNED COD WORDING")).toBe(COD_COLLECTION_LINE);
     expect(codCollectionLine("Net 30 (approved accounts only)")).toBeNull();
     expect(codCollectionLine("50% down, 50% on delivery")).toBeNull();
     expect(codCollectionLine(null)).toBeNull();
@@ -421,18 +421,48 @@ describe("S-64 attachment sheet \u2014 COD line derivation (task 5.8)", () => {
     expect(COD_POINT2_TEXT).toContain("bank transfer");
   });
 
-  it("a Settings wording override carrying extra sentences is trimmed the same way", () => {
-    const override =
+  it("extra sentences in a Settings wording override are EXCLUDED — only the two collection sentences print (fix round 2, whitelist)", () => {
+    const collectionPair =
       "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final). " +
-      "Software and special orders: 100% before we order. " +
       "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
-      "(against an official HACIEN Sales Invoice or Collection Receipt), or by bank transfer only to the account printed on this document. " +
-      "Admin note: gate closes at 5 PM.";
-    const line = codCollectionLine("COD", override);
-    expect(line).toBe(`${COD_COLLECTION_LINE} Admin note: gate closes at 5 PM.`);
-    expect(line).not.toContain("bank transfer");
-    expect(line).not.toContain("account printed");
-    expect(line).not.toContain("Software and special orders");
+      "(against an official HACIEN Sales Invoice or Collection Receipt), or by bank transfer only to the account printed on this document.";
+    const extras: [string, string][] = [
+      // (i) the delta review's wire-transfer paraphrase of Finding 1's bank pointer
+      ["wire transfer paraphrase", "Pay by cash to our representative, or by wire transfer to the bank details printed on this document."],
+      // (ii) the delta review's paraphrased prepayment rule
+      ["digital prepayment paraphrase", "Digital products: 100% prepaid before dispatch."],
+      // (iii) a benign admin note
+      ["admin note", "Admin note: gate closes at 5 PM."],
+    ];
+    for (const [label, extra] of extras) {
+      const line = codCollectionLine("COD", `${collectionPair} ${extra}`);
+      expect(line, label).toBe(COD_COLLECTION_LINE);
+      expect(line, label).not.toContain(extra);
+    }
+    // All three extras at once, plus the software sentence: still exactly the pair.
+    const combined = codCollectionLine(
+      "COD",
+      `${collectionPair} Software and special orders: 100% before we order. ${extras.map(([, e]) => e).join(" ")}`,
+    );
+    expect(combined).toBe(COD_COLLECTION_LINE);
+    expect(combined).not.toContain("wire transfer");
+    expect(combined).not.toContain("Digital products");
+    expect(combined).not.toContain("Admin note");
+    expect(combined).not.toContain("Software and special orders");
+  });
+
+  it("a stored wording missing one collection shape falls back to the full default collection line", () => {
+    // Only the proportion sentence, reworded (90%): the pay-to shape is
+    // absent, so the stored wording does not print at all — the full
+    // default line does, not the reworded fragment.
+    const onlyProportion = "Payment: 90% Cash on Delivery (COD) upon release of goods.";
+    const line = codCollectionLine("COD", onlyProportion);
+    expect(line).toBe(COD_COLLECTION_LINE);
+    expect(line).not.toContain("90%");
+    // Only the pay-to sentence: likewise incomplete, same fallback.
+    const onlyPayTo =
+      "Pay by cash or check payable to the name on this document only to our authorized delivery representative.";
+    expect(codCollectionLine("COD", onlyPayTo)).toBe(COD_COLLECTION_LINE);
   });
 
   it("falls back to the pinned default collection line when the stored wording holds no collection sentence", () => {
