@@ -16,6 +16,7 @@ import {
   normaliseDeductions,
   settlementOnlyTotal,
   settlementProof,
+  presetDivergenceText,
   withholdingWarningText,
 } from "@/lib/billing/deductions";
 import { rederivedCashAfterCodesEdit } from "@/lib/billing/allocations";
@@ -292,6 +293,23 @@ export function CollectionForm({
   const whWarning = isDeposit
     ? null
     : withholdingWarningText({ withholdingApplied: whSum.toFixed(2), settledAmount: proof.applied });
+
+  // Finding 1667: surface-only preset divergence — when the 2307 rates on
+  // the lines (the customer's stored preset, or staff's edits to it) would
+  // withhold a different amount than the ruled 1% + 5% forecast split on
+  // the amount being settled, show the exact difference before posting.
+  // Recomputed from the live allocs on every render, so manual rate edits
+  // re-evaluate it. It never enters the submit's disabled condition and
+  // never changes which rates prefill.
+  const presetNotice = isDeposit
+    ? null
+    : presetDivergenceText({
+        billings: allocs.map((row) => ({
+          settledAmount: ((Number(row.cash) || 0) + (Number(row.withholding) || 0)).toFixed(2),
+          withholdingApplied: row.withholding || "0.00",
+          rates: row.codes.map((c) => c.rate),
+        })),
+      });
 
   const dedError = deductionsError(postedDedRows, {
     amountReceived: amount || "0",
@@ -796,6 +814,7 @@ export function CollectionForm({
         </div>
       )}
       <WithholdingWarning text={whWarning} />
+      <WithholdingWarning text={presetNotice} />
       <div className="form-actions">
         <button className="btn" type="submit" disabled={pending || !!dedError || !!overAllocError} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Record collection"}
