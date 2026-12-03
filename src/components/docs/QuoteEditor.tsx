@@ -1612,6 +1612,7 @@ export function QuoteEditor({
                 addLabel="Add customer"
                 onAdd={() => setAddCustomerOpen(true)}
               />
+              {customer && <div className="quote-selected-name" aria-hidden="true">{customer.name}</div>}
               {customer && (
                 <div className="hint">
                   {[customerTypeLabel(customer.withholdingType), quotePickHint].filter(Boolean).join(" · ")}
@@ -1626,6 +1627,7 @@ export function QuoteEditor({
                   id="businessId"
                   value={businessId}
                   disabled={!canTagBusiness}
+                  title={businessId ? (businesses.find((b) => b.id === businessId)?.name ?? "Current business (switched off)") : `${ownCompanyName} (own company)`}
                   onChange={(ev) => setBusinessId(ev.target.value)}
                 >
                   <option value="">{ownCompanyName} (own company)</option>
@@ -1638,6 +1640,9 @@ export function QuoteEditor({
                     <option value={businessId}>Current business (switched off)</option>
                   )}
                 </select>
+                <div className="quote-selected-name" aria-hidden="true">
+                  {businessId ? (businesses.find((b) => b.id === businessId)?.name ?? "Current business (switched off)") : `${ownCompanyName} (own company)`}
+                </div>
                 <div className="hint">
                   {canTagBusiness
                     ? "It decides which business's sales and tax figures this joins. It never prints on the quote."
@@ -1660,6 +1665,9 @@ export function QuoteEditor({
                 addLabel="Add contact"
                 onAdd={() => setAddContactOpen(true)}
               />
+              {h.contactId && contacts.find((c) => c.id === h.contactId) && (
+                <div className="quote-selected-name" aria-hidden="true">{contacts.find((c) => c.id === h.contactId)?.name}</div>
+              )}
               {e.contactId && <div className="error">{e.contactId}</div>}
             </div>
             <div className={`quote-f field${e.date ? " has-error" : ""}`}>
@@ -2115,6 +2123,9 @@ export function QuoteEditor({
                                       addLabel="Add supplier"
                                       onAdd={() => openAddSupplier(i.key, c.key)}
                                     />
+                                    {c.supplierId && (supplierList ?? []).find((s) => s.id === c.supplierId) && (
+                                      <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === c.supplierId)?.name}</div>
+                                    )}
                                   </div>
                                   <div className="field">
                                     <label className="label" htmlFor={`comp-cost-${c.key}`}>
@@ -2180,6 +2191,9 @@ export function QuoteEditor({
                                   addLabel="Add supplier"
                                   onAdd={() => openAddSupplier(i.key, null)}
                                 />
+                                {i.supplierId && (supplierList ?? []).find((s) => s.id === i.supplierId) && (
+                                  <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === i.supplierId)?.name}</div>
+                                )}
                               </div>
                               <div className="field">
                                 <label className="label" htmlFor={`cost-${i.key}`}>
@@ -2541,6 +2555,9 @@ export function QuoteEditor({
                                       addLabel="Add supplier"
                                       onAdd={() => openAddSupplier(i.key, c.key)}
                                     />
+                                    {c.supplierId && (supplierList ?? []).find((s) => s.id === c.supplierId) && (
+                                      <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === c.supplierId)?.name}</div>
+                                    )}
                                   </div>
                                   <div className="field">
                                     <label className="label" htmlFor={`m-comp-cost-${c.key}`}>
@@ -2606,6 +2623,9 @@ export function QuoteEditor({
                                   addLabel="Add supplier"
                                   onAdd={() => openAddSupplier(i.key, null)}
                                 />
+                                {i.supplierId && (supplierList ?? []).find((s) => s.id === i.supplierId) && (
+                                  <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === i.supplierId)?.name}</div>
+                                )}
                               </div>
                               <div className="field">
                                 <label className="label" htmlFor={`m-cost-${i.key}`}>
