@@ -91,7 +91,7 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     expect(block[1]).toContain("2. Payment: 100% payment upon order confirmation");
     expect(block[2]).toContain("3. Lead times are estimates, not fixed deadlines, and are subject to supplier stock.");
     expect(block[3]).toContain("5. Services are performed in line with the agreed scope");
-    expect(block[3]).toContain("services are performed in line with the agreed scope");
+    expect(block[3]).toContain("Services are performed in line with the agreed scope");
     expect(block[4]).toContain("7. HACIEN keeps ownership");
   });
 
