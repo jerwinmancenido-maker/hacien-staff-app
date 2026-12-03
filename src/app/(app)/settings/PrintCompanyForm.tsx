@@ -163,7 +163,7 @@ export function PrintCompanyForm({
                 <Field err={e.tin} label="TIN (with branch code)" name="tin" value={val("tin", live.tin)} hint="000-000-000-000" />
                 <div className={`field full${e.address ? " has-error" : ""}`}>
                   <label htmlFor="address">Address</label>
-                  <textarea id="address" name="address" rows={3} defaultValue={val("address", live.address)} />
+                  <textarea id="address" name="address" rows={3} autoComplete="off" defaultValue={val("address", live.address)} />
                   {e.address && (
                     <div className="error" role="alert">
                       {e.address}
@@ -172,7 +172,7 @@ export function PrintCompanyForm({
                 </div>
                 <Field err={e.phone} label="Phone" name="phone" value={val("phone", live.phone)} full />
                 <Field err={e.email} label="Email" name="email" value={val("email", live.email)} />
-                <Field err={e.website} label="Website" name="website" value={val("website", live.website)} />
+                <Field err={e.website} label="Website" name="website" value={val("website", live.website)} hint="Like haciensolutions.com" />
                 <div className={`field full${e.logo || fileError ? " has-error" : ""}`}>
                   <label htmlFor="logo">Company logo</label>
                   <FileInput
@@ -519,7 +519,7 @@ function Field({
   return (
     <div className={`field${full ? " full" : ""}${err ? " has-error" : ""}`}>
       <label htmlFor={name}>{label}</label>
-      <input id={name} name={name} type="text" defaultValue={value} />
+      <input id={name} name={name} type="text" autoComplete="off" defaultValue={value} />
       {err ? (
         <div className="error" role="alert">
           {err}
