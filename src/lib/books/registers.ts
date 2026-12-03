@@ -121,7 +121,7 @@ export function buildRegister(
       if (c !== 0) return c;
       const k = a.kind.localeCompare(b.kind);
       if (k !== 0) return k;
-      return a.documentNumber.localeCompare(b.documentNumber);
+      return a.documentNumber.localeCompare(b.documentNumber, "en", { numeric: true, sensitivity: "base" });
     });
 
   const rowsPerPage = Math.max(1, config.rowsPerPage);
