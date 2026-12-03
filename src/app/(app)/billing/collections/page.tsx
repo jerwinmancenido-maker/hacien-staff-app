@@ -6,7 +6,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { listCollections } from "@/lib/billing/views";
 import { BillingNav } from "@/components/billing/BillingNav";
 import { BillingListFilters } from "@/components/billing/BillingListFilters";
-import { billingListHref, type BillingListSearch } from "@/lib/billing/list-href";
+import { billingListHref, billingListIsFiltered, billingNoMatchesLine, type BillingListSearch } from "@/lib/billing/list-href";
 import { CollectionStatusChip, MethodLabel } from "@/components/billing/BillingParts";
 import { EmptyState, Chip, PageHeader } from "@/components/ui";
 import { PlusIcon } from "@/components/Icons";
@@ -35,6 +35,7 @@ export default async function CollectionsListPage({
     to: toYmd,
   };
   const canRecord = can(user, "record_billing");
+  const filtered = billingListIsFiltered(search);
 
   return (
     <>
@@ -80,21 +81,25 @@ export default async function CollectionsListPage({
       </div>
       {rows.length === 0 ? (
         <div className="card">
-          <EmptyState
-            title="All clear here"
-            line="No collections yet. Record a collection when a customer pays."
-            action={
-              canRecord ? (
-                <Link className="btn btn-secondary" href="/billing/collections/new">
-                  Record collection
-                </Link>
-              ) : (
-                <Link className="btn btn-secondary" href="/billing/billings">
-                  Open billings
-                </Link>
-              )
-            }
-          />
+          {filtered ? (
+            <EmptyState title="No matches" line={billingNoMatchesLine(sp.q)} />
+          ) : (
+            <EmptyState
+              title="All clear here"
+              line="No collections yet. Record a collection when a customer pays."
+              action={
+                canRecord ? (
+                  <Link className="btn btn-secondary" href="/billing/collections/new">
+                    Record collection
+                  </Link>
+                ) : (
+                  <Link className="btn btn-secondary" href="/billing/billings">
+                    Open billings
+                  </Link>
+                )
+              }
+            />
+          )}
         </div>
       ) : (
         <div className="card">

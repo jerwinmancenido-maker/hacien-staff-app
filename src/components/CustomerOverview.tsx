@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Address, Contact, Customer, WithholdingType } from "@prisma/client";
-import { formatDateTime, formatPeso, initials } from "@/lib/format";
+import { formatDate, formatDateTime, formatPeso, initials } from "@/lib/format";
 import { WITHHOLDING_LABELS } from "@/lib/validation/companies";
 import { customerWithholdingChipLabel, parseWithholdingPick } from "@/lib/quotes/withholding-defaults";
 import { listWithholdingRates, toSnapshot } from "@/lib/services/withholding";
@@ -11,6 +11,7 @@ import { DocumentsCard, OpenDocsCards, type DocCounts, type OpenDocStats } from 
 import { creditLimitWarningText, type CustomerExposure } from "@/lib/billing/customer-exposure";
 import { CreditLimitWarning } from "./billing/CreditLimitWarning";
 import { formatAddress } from "@/lib/addresses/format";
+import { TRANSACTION_KIND_LABELS, type TransactionRow } from "@/lib/services/transactions";
 import { PlusIcon } from "./Icons";
 
 /** Brand: black/white/blue; WH and type chips stay grey/neutral. Red only for overdue. */
@@ -37,6 +38,7 @@ export async function CustomerOverview({
   warnDays,
   ar,
   exposure,
+  recentDocs = [],
 }: {
   customer: Customer;
   contacts: Contact[];
@@ -49,6 +51,9 @@ export async function CustomerOverview({
   ar?: { aging: AgingAmounts; overdue: string; credit: string; anyOverdue: boolean; balanceDue: string; hasBillings?: boolean; overdueLabel?: string | null };
   /** Finding 1022: exposure from the ONE helper (src/lib/billing/customer-exposure.ts). */
   exposure: CustomerExposure;
+  /** Finding 206: latest rows from the page's one listTransactions call (the
+   * Transactions tab's own source). Numbers/kind/date only — never amounts. */
+  recentDocs?: TransactionRow[];
   /** S-58: false hides the TIN row (view-only users). */
   canSeeTin?: boolean;
 }) {
@@ -247,6 +252,52 @@ export async function CustomerOverview({
                 </div>
               ))}
             </div>
+          )}
+        </div>
+
+        {/* Finding 206: the records a researcher came for, on the Overview —
+            the latest document numbers from the Transactions tab's own rows,
+            in the Contacts strip's card pattern. Numbers, kind and date only:
+            no amount is rendered, so no role gains a money/cost figure here
+            (listTransactions already strips cost fields for non-cost roles).
+            Status is read for one thing only: marking a void row as void,
+            the way the Transactions tab marks the same row (hunt scenario 3). */}
+        <div className="card">
+          <div className="card-head">
+            <h2>Recent documents</h2>
+            <div className="right">
+              <Link className="btn-link small" href={`${basePath}?tab=transactions`}>
+                View all →
+              </Link>
+            </div>
+          </div>
+          {recentDocs.length === 0 ? (
+            <div className="empty-strip">
+              <span className="faint small">No documents yet.</span>
+            </div>
+          ) : (
+            <ul className="plain-list">
+              {recentDocs.map((r) => {
+                // Hunt scenario 3 (fix round): a voided document must read as
+                // void here too — the Transactions tab renders the same row
+                // inactive (its .inactive rows sit at opacity 0.6) and chips
+                // it "Void" (STATUS_TONE VOID = red). Mirror both with the
+                // card's own elements: the existing Chip component and the
+                // same 0.6 opacity on the row. Non-void rows are unchanged.
+                const isVoid = r.status === "VOID";
+                return (
+                  <li key={`${r.kind}-${r.id}`} style={isVoid ? { opacity: 0.6 } : undefined}>
+                    <Link href={r.href}>{r.number}</Link> · {TRANSACTION_KIND_LABELS[r.kind]} ·{" "}
+                    {formatDate(new Date(`${r.date}T00:00:00.000Z`))}
+                    {isVoid && (
+                      <>
+                        {" "}· <Chip tone="red">Void</Chip>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       </div>
