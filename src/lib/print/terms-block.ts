@@ -199,8 +199,8 @@ export function deliveryFeeSentence(deliveryFeeAmount?: string | null): string {
  * parenthetical, or a dash/colon suffix naming the carrier or urgency
  * ("Delivery fee - Lalamove", "Delivery fee – rush",
  * "Delivery fee: Lalamove"). Recognised names: delivery fee(s) /
- * delivery charge(s), shipping fee/charge, courier fee/charge, freight
- * (bare, fee or charge) and Lalamove fee/charge — each plainly names a
+ * delivery charge(s), shipping fee(s)/charge(s), courier fee(s)/charge(s),
+ * freight (bare, fee(s) or charge(s)) and Lalamove fee(s)/charge(s) — each plainly names a
  * delivery charge and nothing else. Deliberately NOT recognised: bare
  * "Shipping"/"Courier" (they can name a service being sold, not a
  * charge), "Handling fee" (a different charge), and any name followed
@@ -208,7 +208,7 @@ export function deliveryFeeSentence(deliveryFeeAmount?: string | null): string {
  * and handling" is a bundled services line, not a delivery-fee line.
  */
 const DELIVERY_LINE_RE =
-  /^(delivery fees?|delivery charges?|shipping (fee|charge)|courier (fee|charge)|freight( (fee|charge))?|lalamove (fee|charge))(\s*\(.*\))?(\s*[-–—:]\s*.+)?$/;
+  /^(delivery fees?|delivery charges?|shipping (fee|fees|charge|charges)|courier (fee|fees|charge|charges)|freight( (fee|fees|charge|charges))?|lalamove (fee|fees|charge|charges))(\s*\(.*\))?(\s*[-–—:]\s*.+)?$/;
 
 function toHundredths(v: string): bigint | null {
   const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(v).replace(/,/g, "").trim());
@@ -267,11 +267,9 @@ export function quoteSoTermsPoint1(
   // admin rewrote.
   const derived = deliveryFeeSentence(deliveryFeeAmount);
   const stored = wording.termsPoint1Body;
-  const body = stored.includes(TERMS_POINT1_DELIVERY_DEFAULT)
-    ? stored.replace(TERMS_POINT1_DELIVERY_DEFAULT, derived)
-    : stored.includes(TERMS_POINT1_DELIVERY_LEGACY)
-      ? stored.replace(TERMS_POINT1_DELIVERY_LEGACY, derived)
-      : stored;
+  const body = stored
+    .replace(TERMS_POINT1_DELIVERY_DEFAULT, derived)
+    .replace(TERMS_POINT1_DELIVERY_LEGACY, derived);
   return inDocumentVoice(`${sentence} ${body}`, documentType);
 }
 

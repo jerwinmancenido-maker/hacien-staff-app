@@ -352,6 +352,18 @@ describe("point 1 delivery-fee sentence follows the document's own facts (findin
     expect(so).not.toContain("quoted separately");
   });
 
+  it("a stored body containing BOTH replaceable sentences derives both (no legacy sentence survives)", () => {
+    const bothWording = {
+      ...FALLBACK_FOR_TEST,
+      termsPoint1Body: `${FALLBACK_FOR_TEST.termsPoint1Body} ${TERMS_POINT1_DELIVERY_LEGACY}`,
+    };
+    expect(bothWording.termsPoint1Body).toContain(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(bothWording.termsPoint1Body).toContain("The delivery fee is quoted separately.");
+    const charged = quoteSoTermsPoint1(15, bothWording, "quote", "1,500.00");
+    expect(charged).toContain(CHARGED);
+    expect(charged).not.toContain("quoted separately");
+  });
+
   it("deliveryFeeLineTotal accepts staff-typed variants: colon, dash suffixes, synonyms", () => {
     const fee = (description: string) =>
       deliveryFeeLineTotal([{ description, total: "300.00" }]);
@@ -363,6 +375,12 @@ describe("point 1 delivery-fee sentence follows the document's own facts (findin
     expect(fee("Delivery fees")).toBe("300.00");
     expect(fee("Shipping fee")).toBe("300.00");
     expect(fee("Shipping charge")).toBe("300.00");
+    expect(fee("Shipping fees")).toBe("300.00");
+    expect(fee("Shipping charges")).toBe("300.00");
+    expect(fee("Freight charges")).toBe("300.00");
+    expect(fee("Courier fees")).toBe("300.00");
+    expect(fee("Courier charges:")).toBe("300.00");
+    expect(fee("Lalamove fees")).toBe("300.00");
     expect(fee("Freight")).toBe("300.00");
     expect(fee("Freight charge")).toBe("300.00");
     expect(fee("Courier fee")).toBe("300.00");
