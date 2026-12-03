@@ -16,10 +16,12 @@ import {
   normaliseDeductions,
   settlementOnlyTotal,
   settlementProof,
+  withholdingWarningText,
 } from "@/lib/billing/deductions";
 import { rederivedCashAfterCodesEdit } from "@/lib/billing/allocations";
 import { ratePctLabel } from "@/lib/quotes/calc";
 import { CashAccountSelect, type CashAccountOption } from "@/components/cash/CashAccountSelect";
+import { WithholdingWarning } from "@/components/billing/WithholdingWarning";
 import { FileInput } from "@/components/FileInput";
 
 export type PrefillCode = { rate: string; atcCode: string | null; amount?: string };
@@ -283,6 +285,14 @@ export function CollectionForm({
     rows: postedDedRows,
     settledWithoutCash: placedSettled.toFixed(2),
   });
+  // Finding 1666: warn-only withholding plausibility — the total 2307
+  // withholding's share of the settled amount (the proof's Applied). It
+  // never enters the submit's disabled condition; the collector can
+  // still post a legitimate large deduction.
+  const whWarning = isDeposit
+    ? null
+    : withholdingWarningText({ withholdingApplied: whSum.toFixed(2), settledAmount: proof.applied });
+
   const dedError = deductionsError(postedDedRows, {
     amountReceived: amount || "0",
     // The bounds run on cash + withholding applied, exactly as the
@@ -785,6 +795,7 @@ export function CollectionForm({
           {overAllocError}
         </div>
       )}
+      <WithholdingWarning text={whWarning} />
       <div className="form-actions">
         <button className="btn" type="submit" disabled={pending || !!dedError || !!overAllocError} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Record collection"}
