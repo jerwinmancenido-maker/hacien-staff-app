@@ -10,13 +10,14 @@ export const POLICIES_URL = "https://haciensolutions.com/policies" as const;
 export const POLICIES_DISPLAY_HOST = "haciensolutions.com/policies" as const;
 /**
  * Footer version line on quote / SO / packing-list prints. Its Terms of
- * Sale segment names the version of the terms block printed above it on
- * the same page (TERMS_OF_SALE_VERSION — finding 1644: the line still
- * said v1.1 years after the block moved to v3). The Warranty and
- * Privacy segments name the settled policy versions at the policies
- * host; no warranty or privacy block prints on these documents. This
- * line does NOT track the live website policy pages, which are separate
- * documents under their own versioning (Website lane).
+ * Sale segment names the version of the printed Terms of Sale block
+ * (printed above it on quote and sales-order prints; the packing list
+ * carries the line without the block; TERMS_OF_SALE_VERSION — finding
+ * 1644: the line still said v1.1 years after the block moved to v3).
+ * The Warranty and Privacy segments name the settled policy versions at
+ * the policies host; no warranty or privacy block prints on these
+ * documents. This line does NOT track the live website policy pages,
+ * which are separate documents under their own versioning (Website lane).
  */
 export const POLICY_VERSION_LINE =
   `Terms of Sale ${TERMS_OF_SALE_VERSION} · Warranty v1.1 · Privacy v2.3 · ${POLICIES_DISPLAY_HOST}` as const;
