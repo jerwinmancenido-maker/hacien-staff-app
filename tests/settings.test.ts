@@ -514,3 +514,76 @@ describe("company profile slice 1 — pre-fill on read (no data migration)", () 
     expect(taxYear.isVatRegistered).toBe(true);
   });
 });
+
+describe("company website validation — finding 1653", () => {
+  const companyForm = (website: string) => {
+    const values: Record<string, string> = {
+      name: "HACIEN",
+      tradeName: "",
+      tin: "",
+      address: "",
+      phone: "",
+      email: "",
+      website,
+      logoStorageKey: "",
+    };
+    return settingsValueFromForm("company", (n) => values[n] ?? null);
+  };
+
+  it("rejects an email-shaped website with a visible field error", () => {
+    const parsed = settingsSections.company.safeParse(companyForm("sales@haciensolutions.com"));
+    expect(parsed.success).toBe(false);
+    if (parsed.success) throw new Error("expected failure");
+    const issue = parsed.error.issues.find((i) => i.path.join(".") === "website");
+    expect(issue?.message).toMatch(/website/i);
+  });
+
+  it("rejects other implausible website values", () => {
+    for (const bad of ["not a website", "haciensolutions", "www.", "@haciensolutions.com", "haciensolutions .com"]) {
+      const parsed = settingsSections.company.safeParse(companyForm(bad));
+      expect(parsed.success, bad).toBe(false);
+    }
+  });
+
+  it("accepts blank, hostname and full-URL websites", () => {
+    for (const good of [
+      "",
+      "haciensolutions.com",
+      "www.haciensolutions.com",
+      "https://haciensolutions.com",
+      "http://www.haciensolutions.com/about",
+      "shop.haciensolutions.com.ph",
+    ]) {
+      const parsed = settingsSections.company.safeParse(companyForm(good));
+      expect(parsed.success, good).toBe(true);
+    }
+  });
+
+  it("a save with an email-shaped website surfaces the error and creates no version", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: companyForm("sales@haciensolutions.com"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors.website).toMatch(/website/i);
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("a save with a legitimate website versions normally", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: companyForm("https://haciensolutions.com"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+  });
+});
