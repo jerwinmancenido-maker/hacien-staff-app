@@ -86,6 +86,12 @@ function watermarkImg(markup: string): string {
   return m[0]!;
 }
 
+function pathData(svg: string): string {
+  const m = svg.match(/<path d='([^']*)'/);
+  if (!m) throw new Error("no <path d='...'> in decoded watermark SVG");
+  return m[1]!;
+}
+
 function decodeSrc(imgTag: string): string {
   const m = imgTag.match(/src="data:image\/svg\+xml,([^"]*)"/);
   if (!m) throw new Error("watermark img src is not an SVG data URI");
@@ -135,6 +141,43 @@ describe("print watermark (findings 51, 214)", () => {
       expect(svg).toContain("#b91c1c");
       expect(svg).toMatch(/fill-opacity=['"]0\.1['"]/);
     }
+  });
+
+  it("each word's glyph path data is non-trivial and word-specific", () => {
+    // Pin-strengthening (scenario-hunt Break 1 + cold-review Minor 1):
+    // the pins above only asserted a <path> element exists — emptying
+    // both path-data strings (an invisible stamp) stayed green 5/5, and
+    // a DRAFT/VOID path swap would too. These pins assert the actual
+    // glyph data per word.
+    //
+    // Real data at the time of pinning (Liberation Sans Bold paths in
+    // src/lib/print/watermark-image.ts):
+    //   DRAFT: d length 852, 8 M subpaths (5 letters + counters in
+    //          D, R and A)
+    //   VOID:  d length 861, 6 M subpaths (4 letters + counters in
+    //          O and D)
+    // The length floor (500) sits ~40% below both real lengths, so a
+    // legitimate font regeneration should not false-fail, while an
+    // empty path or a single glyph (~<300 chars) must fail. The M
+    // counts are exact per word: subpath topology is fixed by the
+    // letter shapes themselves (any Latin font keeps D/R/A/O counters),
+    // and because the two counts differ, swapping the DRAFT and VOID
+    // path data fails both assertions.
+    const expected = {
+      DRAFT: { minLength: 500, subpaths: 8 },
+      VOID: { minLength: 500, subpaths: 6 },
+    } as const;
+    const seen = new Map<string, string>();
+    for (const word of ["DRAFT", "VOID"] as const) {
+      const src = watermarkImageSrc(word);
+      const svg = decodeURIComponent(src.slice("data:image/svg+xml,".length));
+      const d = pathData(svg);
+      seen.set(word, d);
+      expect(d.length).toBeGreaterThan(expected[word].minLength);
+      expect(d.split("M").length - 1).toBe(expected[word].subpaths);
+    }
+    // The two words' glyph data must not be identical.
+    expect(seen.get("DRAFT")).not.toBe(seen.get("VOID"));
   });
 
   it("CSS paints the watermark behind the content, as a contained image", () => {
