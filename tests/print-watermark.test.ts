@@ -96,7 +96,11 @@ describe("print watermark (findings 51, 214)", () => {
   it("renders DRAFT as an image, not a text node (draft PO)", () => {
     const markup = html(draftPoFixture());
     const img = watermarkImg(markup);
-    expect(decodeSrc(img)).toContain(">DRAFT<");
+    // The stamp is vector paths, not an SVG <text> element — Chromium
+    // preserves <text> as PDF text even inside an <img> (proven on this
+    // task's renders), which would keep finding 51 alive.
+    expect(decodeSrc(img)).toContain("<path");
+    expect(decodeSrc(img)).not.toContain("<text");
     // No element carries the watermark word as a text node: the only DRAFT
     // occurrences in the whole document are inside the data URI.
     const withoutSrc = markup.replace(/src="data:[^"]*"/, 'src=""');
@@ -107,7 +111,8 @@ describe("print watermark (findings 51, 214)", () => {
   it("renders VOID as an image, not a text node (void quote)", () => {
     const markup = html(voidQuoteFixture());
     const img = watermarkImg(markup);
-    expect(decodeSrc(img)).toContain(">VOID<");
+    expect(decodeSrc(img)).toContain("<path");
+    expect(decodeSrc(img)).not.toContain("<text");
     const withoutSrc = markup.replace(/src="data:[^"]*"/, 'src=""');
     expect(withoutSrc).not.toContain("VOID");
   });
@@ -122,7 +127,9 @@ describe("print watermark (findings 51, 214)", () => {
       expect(src.startsWith("data:image/svg+xml,")).toBe(true);
       const svg = decodeURIComponent(src.slice("data:image/svg+xml,".length));
       expect(svg).toContain("<svg");
-      expect(svg).toContain(`>${word}<`);
+      expect(svg).toContain("<path");
+      expect(svg).not.toContain("<text");
+      expect(svg).not.toContain(`>${word}<`);
       expect(svg).toContain("rotate(-28");
       // Pale red, same family as the old rgba(185, 28, 28, 0.1) text.
       expect(svg).toContain("#b91c1c");

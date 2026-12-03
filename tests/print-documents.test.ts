@@ -258,8 +258,11 @@ describe("professional print documents", () => {
     }
     expect(html(quotePrintFixture())).not.toContain(">SENT<");
     expect(html(poPrintFixture())).not.toContain(">OPEN<");
-    expect(html(draftPoFixture())).toContain("DRAFT");
-    expect(html(voidQuoteFixture())).toContain("VOID");
+    // The DRAFT/VOID state still shows — as the watermark stamp image
+    // (task 5.4: vector paths, never a text node, so the literal word no
+    // longer appears in the markup or the PDF text layer).
+    expect(html(draftPoFixture())).toMatch(/<img[^>]*class="pp-watermark"/);
+    expect(html(voidQuoteFixture())).toMatch(/<img[^>]*class="pp-watermark"/);
   });
 
   it("shows company email in the letterhead whenever it is set", () => {
