@@ -6,6 +6,7 @@ import { arAgingSummary, listNeedsAdminCheck, taxYearBillingMeter } from "@/lib/
 import { AGING_BUCKET_LABELS, AGING_BUCKETS } from "@/lib/billing/aging";
 import { formatNonVatPctLabel } from "@/lib/services/non-vat";
 import { BillingNav } from "@/components/billing/BillingNav";
+import { BillingListFilters } from "@/components/billing/BillingListFilters";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { PlusIcon } from "@/components/Icons";
 
@@ -34,6 +35,17 @@ export default async function BillingHomePage() {
         }
       />
       <BillingNav active="home" />
+
+      <div className="toolbar txn-filters" style={{ marginBottom: 16 }}>
+        <BillingListFilters
+          basePath="/billing/billings"
+          searchPlaceholder="Search number, customer, booklet no."
+          fromAriaLabel="From invoice date"
+          toAriaLabel="To invoice date"
+          current={{}}
+        />
+        <span className="small faint">Searching opens the Billings list with your search applied.</span>
+      </div>
 
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-head">

@@ -22,6 +22,7 @@ export default async function Withholding2307Page({
   const status = (sp.status === "PENDING" || sp.status === "RECEIVED" ? sp.status : "ALL") as Withholding2307Status | "ALL";
   const [rows, pendingCount] = await Promise.all([list2307({ status, customerId: sp.customerId }), countPending2307Certificates()]);
   const canManage = can(user, "manage_billing");
+  const filtered = status !== "ALL" || !!sp.customerId;
 
   return (
     <>
@@ -63,7 +64,7 @@ export default async function Withholding2307Page({
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="faint">
-                    No 2307 records.
+                    {filtered ? "No matches. Try another status, or clear the filter." : "No 2307 records."}
                   </td>
                 </tr>
               ) : (

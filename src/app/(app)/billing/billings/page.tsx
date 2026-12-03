@@ -9,7 +9,7 @@ import { ListPager } from "@/components/ListPager";
 import type { BillingStatus } from "@prisma/client";
 import { BillingNav } from "@/components/billing/BillingNav";
 import { BillingListFilters } from "@/components/billing/BillingListFilters";
-import { billingListHref, type BillingListSearch } from "@/lib/billing/list-href";
+import { billingListHref, billingListIsFiltered, billingNoMatchesLine, type BillingListSearch } from "@/lib/billing/list-href";
 import { BillingStatusChip, OverdueBadge } from "@/components/billing/BillingParts";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { PlusIcon } from "@/components/Icons";
@@ -72,6 +72,7 @@ export default async function BillingsListPage({
     pageSize: sp.pageSize,
   };
   const canRecord = can(user, "record_billing");
+  const filtered = billingListIsFiltered(search);
 
   return (
     <>
@@ -122,15 +123,19 @@ export default async function BillingsListPage({
 
       {rows.length === 0 ? (
         <div className="card">
-          <EmptyState
-            title="All clear here"
-            line="No billings yet. Bill a sales order to start."
-            action={
-              <Link className="btn btn-secondary" href="/sales-orders">
-                Open sales orders
-              </Link>
-            }
-          />
+          {filtered ? (
+            <EmptyState title="No matches" line={billingNoMatchesLine(sp.q)} />
+          ) : (
+            <EmptyState
+              title="All clear here"
+              line="No billings yet. Bill a sales order to start."
+              action={
+                <Link className="btn btn-secondary" href="/sales-orders">
+                  Open sales orders
+                </Link>
+              }
+            />
+          )}
         </div>
       ) : (
         <div className="card">
