@@ -129,18 +129,6 @@ export function PackingListDocument({ sheet }: { sheet: AttachmentSheet }) {
         </section>
       ) : null}
 
-      {sheet.banks.length ? (
-        <section className="pp-pay" aria-label={sheet.bankLabel}>
-          <div className="pp-label">{sheet.bankLabel}</div>
-          <ul>
-            {sheet.banks.map((b, i) => (
-              <li key={i}>
-                {b.label} · {b.accountName} · {b.accountPrinted}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
 
       <div className="pp-disclaimer">
         <p>{sheet.packingDisclaimer}</p>
