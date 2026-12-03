@@ -592,6 +592,9 @@ model OrderTextSent {
   salesOrderId String   @db.VarChar(191)
   sourceId     String   @db.VarChar(191)
   createdAt    DateTime @default(now())
+  // Claim lifecycle (finding 1651): claimed -> sent | released.
+  // Default 'sent' preserves the pre-claim meaning of existing rows.
+  state        String   @default("sent") @db.VarChar(20)
 
   @@index([salesOrderId])
 }

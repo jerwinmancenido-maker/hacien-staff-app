@@ -11,14 +11,24 @@
 //   2. The template for this kind is on in the same settings.
 //   3. The customer's "Order text updates" switch is on (on by default).
 //   4. A valid Philippine mobile is on file.
-//   5. This exact event has not been sent before (OrderTextSent).
-// A failed / not-sent attempt creates no OrderTextSent row, so an Admin
-// retry from the send log is not blocked. A send here NEVER throws: a
+//   5. This exact event has not been claimed/sent before (OrderTextSent).
+// Dedup is CLAIM-FIRST (finding 1651): the OrderTextSent row is created
+// BEFORE any provider call and the eventKey unique constraint decides —
+// two concurrent triggers for the same event cannot both send; the loser
+// resolves to "already sent" without sending. Claim lifecycle, held in
+// the row's `state` column (this app never hard-deletes, so a claim is
+// released by state, not by removing the row):
+//   claimed → (send ok) → sent        — terminal, blocks forever
+//   claimed → (send failed/threw) → released — a retry may claim again
+//   claimed → (claim older than ORDER_TEXT_CLAIM_TTL_MS) → taken over:
+//     the claiming process died mid-send; the conditional update below
+//     lets exactly one retry take the claim over.
+// A send here NEVER throws: a
 // failure is returned, so a caller must never let it roll back the order,
 // delivery or payment that triggered it. Callers must call this AFTER the
 // main record's transaction commits.
 
-import { db } from "@/lib/db";
+import { db, isUniqueViolation } from "@/lib/db";
 import { normalizePhMobile } from "./phone";
 import { sendMessage, type SendResult } from "./send";
 import type { Settings } from "@/lib/settings/schema";
@@ -76,23 +86,59 @@ function templateEnabled(kind: OrderTextKind, settings: OrderTextSettings): bool
   return settings.orderPayment;
 }
 
+/** How long a claim may sit in `claimed` before a retry may take it over. */
+export const ORDER_TEXT_CLAIM_TTL_MS = 10 * 60 * 1000;
+
 export type OrderTextDedupStore = {
-  exists(eventKey: string): Promise<boolean>;
-  mark(input: { eventKey: string; kind: OrderTextKind; salesOrderId: string; sourceId: string }): Promise<void>;
+  /**
+   * Atomically claim an event before sending. Resolves true only for the
+   * one caller that holds the claim; false when the event is already
+   * claimed (live claim) or sent. Non-unique errors are thrown, so a
+   * broken store fails the attempt WITHOUT sending (never a duplicate).
+   */
+  claim(input: { eventKey: string; kind: OrderTextKind; salesOrderId: string; sourceId: string }): Promise<boolean>;
+  /** Mark a held claim as sent after a successful provider send. */
+  confirm(eventKey: string): Promise<void>;
+  /** Release a held claim after a failed send, so a retry can send. */
+  release(eventKey: string): Promise<void>;
 };
 
 export const prismaOrderTextDedup: OrderTextDedupStore = {
-  async exists(eventKey) {
-    const row = await db.orderTextSent.findUnique({ where: { eventKey }, select: { id: true } });
-    return row != null;
-  },
-  async mark(input) {
+  async claim(input) {
     try {
-      await db.orderTextSent.create({ data: input });
-    } catch {
-      // Unique-key race: another process sent the same event first. The
-      // send already happened, so a duplicate row must not fail the caller.
+      await db.orderTextSent.create({ data: { ...input, state: "claimed" } });
+      return true;
+    } catch (e) {
+      // Unique-key race lost: a row for this event already exists.
+      if (!isUniqueViolation(e)) throw e;
     }
+    // Win only by atomically taking over a released claim, or a claim
+    // whose owner died mid-send (older than the TTL). The conditional
+    // update is the decision point: exactly one concurrent takeover
+    // affects the row, the rest see count 0.
+    const taken = await db.orderTextSent.updateMany({
+      where: {
+        eventKey: input.eventKey,
+        OR: [
+          { state: "released" },
+          { state: "claimed", createdAt: { lt: new Date(Date.now() - ORDER_TEXT_CLAIM_TTL_MS) } },
+        ],
+      },
+      data: {
+        state: "claimed",
+        createdAt: new Date(),
+        kind: input.kind,
+        salesOrderId: input.salesOrderId,
+        sourceId: input.sourceId,
+      },
+    });
+    return taken.count === 1;
+  },
+  async confirm(eventKey) {
+    await db.orderTextSent.updateMany({ where: { eventKey, state: "claimed" }, data: { state: "sent" } });
+  },
+  async release(eventKey) {
+    await db.orderTextSent.updateMany({ where: { eventKey, state: "claimed" }, data: { state: "released" } });
   },
 };
 
@@ -105,6 +151,9 @@ export type OrderTextDeps = {
 
 /** Send one order-status text, or skip without throwing. Never throws. */
 export async function sendOrderText(input: OrderTextInput, deps: OrderTextDeps): Promise<OrderTextOutcome> {
+  const eventKey = orderTextEventKey(input.kind, input.sourceId);
+  const dedup = deps.dedup ?? prismaOrderTextDedup;
+  let claimed = false;
   try {
     if (!deps.settings.orderTextsEnabled) return { status: "skipped", reason: "Order texts are off." };
     if (!templateEnabled(input.kind, deps.settings)) {
@@ -115,9 +164,10 @@ export async function sendOrderText(input: OrderTextInput, deps: OrderTextDeps):
     }
     const mobile = normalizePhMobile(input.recipient.contactPhone ?? "");
     if (!mobile) return { status: "skipped", reason: "No valid Philippine mobile on file." };
-    const eventKey = orderTextEventKey(input.kind, input.sourceId);
-    const dedup = deps.dedup ?? prismaOrderTextDedup;
-    if (await dedup.exists(eventKey)) {
+    // Claim FIRST, before any provider call: the unique constraint is the
+    // single decision point, so concurrent triggers cannot both send.
+    claimed = await dedup.claim({ eventKey, kind: input.kind, salesOrderId: input.salesOrderId, sourceId: input.sourceId });
+    if (!claimed) {
       return { status: "skipped", reason: "This order text was already sent." };
     }
     const first = firstName(input.recipient.contactName ?? input.recipient.customerName);
@@ -125,13 +175,35 @@ export async function sendOrderText(input: OrderTextInput, deps: OrderTextDeps):
     const send = deps.send ?? ((args) => sendMessage({ channel: "sms", ...args }));
     const result = await send({ to: mobile, body, sentById: input.sentById });
     if (!result.ok) {
-      // Not marked as sent: an Admin retry from the send log stays possible.
+      // Release the claim: an Admin retry from the send log stays possible.
+      await releaseClaim(dedup, eventKey);
+      claimed = false;
       return { status: result.status, reason: result.error, logId: result.logId };
     }
-    await dedup.mark({ eventKey, kind: input.kind, salesOrderId: input.salesOrderId, sourceId: input.sourceId });
+    // Success: mark the claim sent. Best-effort — if this update fails
+    // the row stays "claimed", which still blocks any duplicate send;
+    // a claim is NEVER released after a successful send.
+    try {
+      await dedup.confirm(eventKey);
+    } catch {
+      // Left as "claimed": duplicates stay blocked, which is the safe side.
+    }
     return { status: "sent", logId: result.logId };
   } catch (e) {
     // A text failure must never roll back the order / delivery / payment.
+    // If we hold a claim, release it so a retry is not blocked forever.
+    if (claimed) await releaseClaim(dedup, eventKey);
     return { status: "failed", reason: e instanceof Error ? e.message : "Order text failed." };
+  }
+}
+
+/** Best-effort claim release: a release failure must never mask the send outcome. */
+async function releaseClaim(dedup: OrderTextDedupStore, eventKey: string): Promise<void> {
+  try {
+    await dedup.release(eventKey);
+  } catch {
+    // The claim then sits in "claimed" until the TTL takeover lets a
+    // retry through; the send outcome decided above is what the caller
+    // must see either way.
   }
 }

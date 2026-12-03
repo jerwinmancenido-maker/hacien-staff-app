@@ -4,6 +4,7 @@ import {
   firstName,
   orderTextBody,
   orderTextEventKey,
+  ORDER_TEXT_CLAIM_TTL_MS,
   sendOrderText,
   type OrderTextDedupStore,
   type OrderTextSettings,
@@ -22,17 +23,34 @@ const OFF: OrderTextSettings = {
   orderPayment: false,
 };
 
-function memDedup(): OrderTextDedupStore & { keys: Set<string>; marks: number } {
-  const keys = new Set<string>();
+function memDedup(): OrderTextDedupStore & { rows: Map<string, { state: string; claimedAt: number }> } {
+  const rows = new Map<string, { state: string; claimedAt: number }>();
   return {
-    keys,
-    marks: 0,
-    async exists(key) {
-      return keys.has(key);
+    rows,
+    // Atomic claim, mirroring the DB store: the check-and-set happens
+    // synchronously, with no await in between, so two concurrent claims
+    // for the same eventKey can never both win. A claim is won when no
+    // row exists, the row was released, or its claim has expired.
+    claim(input: { eventKey: string }) {
+      const row = rows.get(input.eventKey);
+      if (!row) {
+        rows.set(input.eventKey, { state: "claimed", claimedAt: Date.now() });
+        return Promise.resolve(true);
+      }
+      if (row.state === "released" || (row.state === "claimed" && Date.now() - row.claimedAt > ORDER_TEXT_CLAIM_TTL_MS)) {
+        row.state = "claimed";
+        row.claimedAt = Date.now();
+        return Promise.resolve(true);
+      }
+      return Promise.resolve(false);
     },
-    async mark(input) {
-      keys.add(input.eventKey);
-      this.marks += 1;
+    async confirm(eventKey: string) {
+      const row = rows.get(eventKey);
+      if (row?.state === "claimed") row.state = "sent";
+    },
+    async release(eventKey: string) {
+      const row = rows.get(eventKey);
+      if (row?.state === "claimed") row.state = "released";
     },
   };
 }
@@ -130,7 +148,8 @@ describe("order text gating and duplicate prevention", () => {
     expect(await sendOrderText(payment("col-1"), { settings: ON, send, dedup })).toMatchObject({ status: "skipped" });
     expect(await sendOrderText(payment("col-2"), { settings: ON, send, dedup })).toMatchObject({ status: "sent" });
     expect(calls).toBe(2);
-    expect(dedup.marks).toBe(2);
+    expect(dedup.rows.get("payment:col-1")?.state).toBe("sent");
+    expect(dedup.rows.get("payment:col-2")?.state).toBe("sent");
   });
 
   it("does not mark a failed / not-sent attempt as sent, so an Admin retry stays possible", async () => {
@@ -144,8 +163,92 @@ describe("order text gating and duplicate prevention", () => {
       recipient,
     };
     expect(await sendOrderText(input, { settings: ON, send, dedup })).toMatchObject({ status: "failed" });
-    expect(dedup.marks).toBe(0);
-    expect(await dedup.exists("confirmed:so-1")).toBe(false);
+    // The claim taken before the send was released again on failure.
+    expect(dedup.rows.get("confirmed:so-1")?.state).toBe("released");
+  });
+});
+
+describe("order text claim-first dedup (finding 1651)", () => {
+  const confirmedInput = {
+    kind: "confirmed" as const,
+    salesOrderNumber: "SO-2026-0001",
+    salesOrderId: "so-1",
+    sourceId: "so-1",
+    recipient,
+  };
+
+  it("N concurrent triggers for the same event produce exactly one send", async () => {
+    const dedup = memDedup();
+    let sends = 0;
+    // Recording stub with a provider delay: the window in which the old
+    // check-then-act code let every concurrent trigger through.
+    const send = async () => {
+      sends += 1;
+      await new Promise((r) => setTimeout(r, 25));
+      return { ok: true as const, status: "sent" as const, logId: `log-${sends}` };
+    };
+    const outcomes = await Promise.all(
+      Array.from({ length: 8 }, () => sendOrderText(confirmedInput, { settings: ON, send, dedup })),
+    );
+    expect(sends).toBe(1);
+    expect(outcomes.filter((o) => o.status === "sent")).toHaveLength(1);
+    expect(outcomes.filter((o) => o.status === "skipped")).toHaveLength(7);
+  });
+
+  it("a failed send releases the claim, so a retry sends exactly once and later duplicates stay blocked", async () => {
+    const dedup = memDedup();
+    let attempts = 0;
+    const flakySend = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return { ok: false as const, status: "failed" as const, error: "Provider down.", logId: "log-fail" };
+      }
+      return { ok: true as const, status: "sent" as const, logId: `log-${attempts}` };
+    };
+    expect(await sendOrderText(confirmedInput, { settings: ON, send: flakySend, dedup })).toMatchObject({
+      status: "failed",
+    });
+    // Claim was released: a retry may claim the event again.
+    expect(dedup.rows.get("confirmed:so-1")?.state).toBe("released");
+    expect(await sendOrderText(confirmedInput, { settings: ON, send: flakySend, dedup })).toMatchObject({
+      status: "sent",
+    });
+    expect(await sendOrderText(confirmedInput, { settings: ON, send: flakySend, dedup })).toMatchObject({
+      status: "skipped",
+    });
+    expect(attempts).toBe(2);
+  });
+
+  it("an expired claim (owner died mid-send) can be taken over, a live claim cannot", async () => {
+    const dedup = memDedup();
+    const claimInput = { eventKey: "confirmed:so-1", kind: "confirmed" as const, salesOrderId: "so-1", sourceId: "so-1" };
+    expect(await dedup.claim(claimInput)).toBe(true);
+    expect(await dedup.claim(claimInput)).toBe(false);
+    // Age the claim past the TTL, as a crashed process would leave it.
+    const row = dedup.rows.get("confirmed:so-1");
+    if (row) row.claimedAt = Date.now() - ORDER_TEXT_CLAIM_TTL_MS - 1;
+    expect(await dedup.claim(claimInput)).toBe(true);
+    expect(await dedup.claim(claimInput)).toBe(false);
+  });
+
+  it("a throwing send also releases the claim", async () => {
+    const dedup = memDedup();
+    const throwingSend = async (): Promise<never> => {
+      throw new Error("Provider exploded.");
+    };
+    expect(await sendOrderText(confirmedInput, { settings: ON, send: throwingSend, dedup })).toMatchObject({
+      status: "failed",
+    });
+    expect(dedup.rows.get("confirmed:so-1")?.state).toBe("released");
+    let sends = 0;
+    const okSend = async () => {
+      sends += 1;
+      return { ok: true as const, status: "sent" as const, logId: "log-ok" };
+    };
+    expect(await sendOrderText(confirmedInput, { settings: ON, send: okSend, dedup })).toMatchObject({
+      status: "sent",
+    });
+    expect(sends).toBe(1);
   });
 });
 
@@ -155,10 +258,13 @@ describe("a failed text never rolls back the order, delivery or payment", () => 
       throw new Error("Provider exploded.");
     };
     const throwingDedup: OrderTextDedupStore = {
-      async exists() {
+      async claim() {
         throw new Error("DB exploded.");
       },
-      async mark() {
+      async confirm() {
+        throw new Error("DB exploded.");
+      },
+      async release() {
         throw new Error("DB exploded.");
       },
     };
