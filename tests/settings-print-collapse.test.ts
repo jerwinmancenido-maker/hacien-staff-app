@@ -46,6 +46,28 @@ const print: Settings["print"] = {
   eWallets: [],
 };
 
+describe("PrintCompanyForm letterhead autofill guard — finding 1653", () => {
+  it("letterhead inputs opt out of browser autofill", () => {
+    const html = renderToStaticMarkup(
+      createElement(PrintCompanyForm, {
+        company,
+        print,
+        versionId: "ver-print",
+        action: noopAction,
+        maxMb: 10,
+      }),
+    );
+    // Every letterhead field (name, tradeName, tin, address, phone, email,
+    // website) renders autoComplete="off" so a browser cannot write an email
+    // address into the Website field again.
+    for (const field of ["name", "tradeName", "tin", "address", "phone", "email", "website"]) {
+      const m = html.match(new RegExp(`<(?:input|textarea)[^>]*name="${field}"[^>]*>`));
+      expect(m, field).not.toBeNull();
+      expect(m![0], field).toMatch(/autocomplete="off"/i);
+    }
+  });
+});
+
 describe("PrintCompanyForm collapsed sections", () => {
   it("keeps every section mounted with aria-expanded and collapsed fields still in the form", () => {
     const html = renderToStaticMarkup(
