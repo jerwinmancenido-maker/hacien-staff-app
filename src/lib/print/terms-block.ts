@@ -198,6 +198,19 @@ export function printedTermsLabel(paymentTerms?: string | null): string | null {
 }
 
 /**
+ * The payment term in plain words for a document's meta strip (finding
+ * 183): a COD term reads "Cash on Delivery (COD)" instead of the bare
+ * code. Every other term keeps its stored string verbatim, exactly as
+ * printedTermsLabel returns it. This label is for reference rows only —
+ * the Remarks row keeps printedTermsLabel (finding 227's decided
+ * behaviour, lawyer ruling 2026-11-23, is not reopened).
+ */
+export function humanPaymentTermsLabel(paymentTerms?: string | null): string | null {
+  if (resolvePaymentTerm(paymentTerms).kind === "COD") return "Cash on Delivery (COD)";
+  return printedTermsLabel(paymentTerms);
+}
+
+/**
  * Payment-term phrases that must never appear in the free-text notes on a
  * printed document (lawyer ruling 2026-11-23): typed payment words could
  * override or contradict Point 2, which is the single source of truth.
