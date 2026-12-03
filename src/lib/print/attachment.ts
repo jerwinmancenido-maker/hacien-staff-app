@@ -45,9 +45,10 @@ export type AttachmentSheet = {
    * paper the receiver reconciles against the quote; null on
    * store-converted orders with no source quote. */
   quoteNumber: string | null;
-  /** Buyer / customer PO reference from the sales order (falling back to
-   * the source quote's, mirroring the quote print's own fallback in
-   * views.ts); null when neither carries one. */
+  /** Buyer / customer PO reference: the sales order's own value first,
+   * falling back to the source quote's. (The quote print in views.ts
+   * resolves the same pair in the reverse direction — the quote's own
+   * value first, then the SO's.) Null when neither carries one. */
   buyerPoNumber: string | null;
   /** COD collection line for the driver (finding 190): the order's
    * structured term resolved through the same machinery as the printed
@@ -103,15 +104,55 @@ export function itemMetaText(
   return text || null;
 }
 
+/** Drop a trailing ", or by bank transfer …" clause from one sentence,
+ * keeping the sentence's closing period: the packing list prints no bank
+ * account (see the header note), so a collection instruction must never
+ * point the receiver at one. */
+const stripCodBankClause = (sentence: string): string =>
+  sentence.replace(/,?\s*\bor by bank transfer\b[^.!?]*[.!?]?$/i, ".");
+
+/** The collection-only sentences of a COD Point-2 wording: the sentences
+ * a driver at the gate acts on. Two sentence kinds never survive: the
+ * software / special-order prepayment rule (not a collection instruction
+ * for goods already being released) and anything still pointing at a
+ * bank transfer or a bank account after clause-stripping (this sheet
+ * prints no account). */
+function collectionOnlyCodText(codText: string): string {
+  return codText
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean)
+    .filter((sentence) => !/software|before we order/i.test(sentence))
+    .map(stripCodBankClause)
+    .filter((sentence) => !/bank transfer|\baccount\b/i.test(sentence))
+    .join(" ");
+}
+
 /** The COD collection line the driver works from (finding 190): only a
- * COD-structured term produces one, and its text is exactly the COD
+ * COD-structured term produces one. Its text is derived from the COD
  * wording the printed terms machinery uses (the pinned Settings wording,
- * whose fallback is COD_POINT2_TEXT) — no free-text invention here. */
+ * whose fallback is COD_POINT2_TEXT) but trimmed to the collection facts
+ * only — the full Point-2 paragraph also carries a software-prepayment
+ * sentence and a bank-transfer sentence pointing at an account this
+ * sheet does not print (PR #458 fix round). When the stored wording
+ * holds no collection sentence at all, the line falls back to the
+ * collection sentences of COD_POINT2_TEXT. No free-text invention here. */
 export function codCollectionLine(
   paymentTerms?: string | null,
   codText: string = COD_POINT2_TEXT,
 ): string | null {
-  return resolvePaymentTerm(paymentTerms).kind === "COD" ? codText : null;
+  if (resolvePaymentTerm(paymentTerms).kind !== "COD") return null;
+  return collectionOnlyCodText(codText) || collectionOnlyCodText(COD_POINT2_TEXT);
+}
+
+/** First non-blank of two optional print values, trimmed ("" and
+ * whitespace-only count as absent, so a blank stored value never
+ * suppresses the fallback); null when both are blank. */
+export function firstNonEmpty(
+  primary: string | null | undefined,
+  fallback: string | null | undefined,
+): string | null {
+  return primary?.trim() || fallback?.trim() || null;
 }
 
 /** SI numbers for the title line: linked manual SI numbers, or a blank when none yet. */
@@ -200,7 +241,7 @@ export async function getAttachmentSheetModel(deliveryId: string): Promise<Attac
     salesOrderId: so.id,
     salesOrderNumber: so.number,
     quoteNumber: so.quote?.number ?? null,
-    buyerPoNumber: so.buyerPoNo ?? so.quote?.buyerPoNo ?? null,
+    buyerPoNumber: firstNonEmpty(so.buyerPoNo, so.quote?.buyerPoNo),
     codCollectionLine: codCollectionLine(so.terms, settings.wording.termsPoint2Cod),
     drNumber: delivery.drNumber,
     siNumbers: formatSiNumbers(billings.map((b) => formatBookletNumber(b.invoiceNo))),

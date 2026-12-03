@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { codCollectionLine, formatSiNumbers, itemMetaText, splitSerials, type AttachmentSheet } from "@/lib/print/attachment";
+import { codCollectionLine, firstNonEmpty, formatSiNumbers, itemMetaText, splitSerials, type AttachmentSheet } from "@/lib/print/attachment";
 import { COD_POINT2_TEXT } from "@/lib/print/terms-block";
 import { PackingListDocument } from "@/components/docs/PackingListDocument";
 import { QR_CAPTION } from "@/lib/print/qr";
@@ -207,10 +207,16 @@ describe("S-64 attachment sheet — lot parts, contact, whole quantities", () =>
 
   it("renders the COD collection line for the driver only when the sheet carries one (finding 190)", () => {
     const cod = renderToStaticMarkup(
-      createElement(PackingListDocument, { sheet: sheetFixture({ codCollectionLine: COD_POINT2_TEXT }) }),
+      createElement(PackingListDocument, { sheet: sheetFixture({ codCollectionLine: codCollectionLine("COD") }) }),
     );
     expect(cod).toContain("Collect on delivery (COD): ");
     expect(cod).toContain("100% Cash on Delivery (COD)");
+    expect(cod).toContain("authorized delivery representative");
+    // The driver sheet prints no bank account and takes no prepayment:
+    // neither sentence may ride along in the collection line.
+    expect(cod).not.toContain("bank transfer");
+    expect(cod).not.toContain("account printed");
+    expect(cod).not.toContain("Software and special orders");
     const plain = renderToStaticMarkup(createElement(PackingListDocument, { sheet: sheetFixture() }));
     expect(plain).not.toContain("Collect on delivery (COD)");
   });
@@ -385,9 +391,18 @@ describe("S-64 attachment sheet — Received by block (mock v2 fields)", () => {
 describe("S-64 attachment sheet \u2014 COD line derivation (task 5.8)", () => {
   const model = src("src/lib/print/attachment.ts");
 
+  // The collection-only line pinned from COD_POINT2_TEXT: the COD
+  // sentence and the pay-to sentence, WITHOUT the software-prepayment
+  // sentence and WITHOUT the bank-transfer clause (the packing list
+  // prints no bank account — PR #458 fix round).
+  const COD_COLLECTION_LINE =
+    "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final). " +
+    "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
+    "(against an official HACIEN Sales Invoice or Collection Receipt).";
+
   it("COD line comes only from a COD-structured term, using the terms machinery's COD text", () => {
-    expect(codCollectionLine("COD")).toBe(COD_POINT2_TEXT);
-    expect(codCollectionLine("cod")).toBe(COD_POINT2_TEXT);
+    expect(codCollectionLine("COD")).toBe(COD_COLLECTION_LINE);
+    expect(codCollectionLine("cod")).toBe(COD_COLLECTION_LINE);
     expect(codCollectionLine("COD", "PINNED COD WORDING")).toBe("PINNED COD WORDING");
     expect(codCollectionLine("Net 30 (approved accounts only)")).toBeNull();
     expect(codCollectionLine("50% down, 50% on delivery")).toBeNull();
@@ -395,10 +410,49 @@ describe("S-64 attachment sheet \u2014 COD line derivation (task 5.8)", () => {
     expect(codCollectionLine("")).toBeNull();
   });
 
+  it("COD line carries the collection sentences only — no bank transfer, no software prepayment", () => {
+    const line = codCollectionLine("COD");
+    expect(line).toContain("100% Cash on Delivery (COD) upon release of goods");
+    expect(line).toContain("authorized delivery representative");
+    expect(line).not.toContain("bank transfer");
+    expect(line).not.toContain("account printed");
+    expect(line).not.toContain("Software and special orders");
+    // The full paragraph itself is untouched — only this sheet trims it.
+    expect(COD_POINT2_TEXT).toContain("bank transfer");
+  });
+
+  it("a Settings wording override carrying extra sentences is trimmed the same way", () => {
+    const override =
+      "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final). " +
+      "Software and special orders: 100% before we order. " +
+      "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
+      "(against an official HACIEN Sales Invoice or Collection Receipt), or by bank transfer only to the account printed on this document. " +
+      "Admin note: gate closes at 5 PM.";
+    const line = codCollectionLine("COD", override);
+    expect(line).toBe(`${COD_COLLECTION_LINE} Admin note: gate closes at 5 PM.`);
+    expect(line).not.toContain("bank transfer");
+    expect(line).not.toContain("account printed");
+    expect(line).not.toContain("Software and special orders");
+  });
+
+  it("falls back to the pinned default collection line when the stored wording holds no collection sentence", () => {
+    expect(codCollectionLine("COD", "Software and special orders: 100% before we order.")).toBe(COD_COLLECTION_LINE);
+    expect(codCollectionLine("COD", "")).toBe(COD_COLLECTION_LINE);
+  });
+
+  it("buyer PO falls back to the quote's value when the SO's is blank (fix round, finding 3)", () => {
+    expect(firstNonEmpty("PO-SO-1", "PO-Q-2")).toBe("PO-SO-1");
+    expect(firstNonEmpty("", "PO-Q-2")).toBe("PO-Q-2");
+    expect(firstNonEmpty("   ", "PO-Q-2")).toBe("PO-Q-2");
+    expect(firstNonEmpty(null, "PO-Q-2")).toBe("PO-Q-2");
+    expect(firstNonEmpty("", null)).toBeNull();
+    expect(firstNonEmpty(null, undefined)).toBeNull();
+  });
+
   it("model loads quote number, buyer PO (SO first, quote fallback) and SO terms", () => {
     expect(model).toContain("quote: { select: { number: true, buyerPoNo: true, deliveryNotes: true, warrantyNotes: true } }");
     expect(model).toContain("quoteNumber: so.quote?.number ?? null");
-    expect(model).toContain("buyerPoNumber: so.buyerPoNo ?? so.quote?.buyerPoNo ?? null");
+    expect(model).toContain("buyerPoNumber: firstNonEmpty(so.buyerPoNo, so.quote?.buyerPoNo)");
     expect(model).toContain("codCollectionLine: codCollectionLine(so.terms, settings.wording.termsPoint2Cod)");
   });
 });
