@@ -25,6 +25,21 @@ const section = sectionStart >= 0 ? css.slice(sectionStart) : "";
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** Brace-matched slice starting at `opener` (inclusive). */
+const braceBlock = (source: string, opener: string) => {
+  const start = source.indexOf(opener);
+  expect(start, `opener not found: ${opener}`).toBeGreaterThan(-1);
+  let depth = 0;
+  for (let i = source.indexOf("{", start); i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}") {
+      depth--;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`unterminated block for: ${opener}`);
+};
+
 /** The declaration block that follows a selector (up to its closing brace). */
 const blockAfter = (selector: string, source: string) => {
   const start = source.indexOf(selector);
@@ -52,8 +67,14 @@ describe("num wrap — phone mechanism fix lives only at phone width", () => {
     expect(sectionStart).toBeGreaterThan(-1);
     expect(section).toContain("@media screen and (max-width: 640px)");
     expect(section).not.toContain("@media print");
-    // Nothing after the phone block: the section is the file tail.
-    expect(squash(section).endsWith("}")).toBe(true);
+    // The section sits BEFORE the Release 19 checkbox section, whose own
+    // pins require that section to remain the file tail.
+    const r19 = css.indexOf("Release 19 (Done Review Step 3)");
+    expect(sectionStart).toBeLessThan(r19);
+    const media = braceBlock(section, "@media screen and (max-width: 640px) {");
+    expect(section.indexOf(media) + media.length).toBeLessThan(
+      section.indexOf("Release 19"),
+    );
   });
 
   it("stacks the record meta row to a single minmax(0, 1fr) column", () => {

@@ -10966,6 +10966,43 @@ a.home-count {
   }
 }
 
+/* ---------- Release 20 (Done Review Step 5, task 4.1) — phone numeric wrap ----------
+   Findings 1655 (Major), 601, 115. At phone width the record meta rows
+   (.kv / .kv-grid) paired a fixed 140px label column with a right-aligned
+   .num value (white-space: nowrap, globals .num rule) inside cards that
+   clip overflow, so money sliced mid-number (e.g. BL-2026-0007 Amount /
+   Net expected / Balance read \u20b110,0\u2026 at 390px). .stat .value had the
+   same exposure: a 22px tabular value in a two-column phone stat grid
+   with no wrap guard (601).
+   Mechanism fix, phone width only: the record meta row stacks — the
+   value moves under its label at full card width and .num values wrap
+   normally instead of clipping, so a money value always renders WHOLE
+   (no ellipsis, no sliced digits on record pages). Stat values gain the
+   same wrap-safe treatment. Desktop rendering is unchanged: every rule
+   below lives inside the max-width: 640px screen block. */
+@media screen and (max-width: 640px) {
+  .kv,
+  .kv-grid {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: calc(2px * var(--ui-scale, 1));
+  }
+  .kv dd {
+    margin-bottom: calc(8px * var(--ui-scale, 1));
+  }
+  .kv dd:last-child {
+    margin-bottom: 0;
+  }
+  .kv .num,
+  .kv dd.num {
+    white-space: normal;
+    text-align: left;
+  }
+  .stat .value {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+}
+
 /* ==========================================================================
    Release 19 (Done Review Step 3) — unified checkbox look.
    Approved by Jerwin at the Step 2 prototype tap (2026-12-03), bulk
@@ -11153,42 +11190,5 @@ a.home-count {
     input[type="checkbox"]::before {
       content: none;
     }
-  }
-}
-
-/* ---------- Release 20 (Done Review Step 5, task 4.1) — phone numeric wrap ----------
-   Findings 1655 (Major), 601, 115. At phone width the record meta rows
-   (.kv / .kv-grid) paired a fixed 140px label column with a right-aligned
-   .num value (white-space: nowrap, globals .num rule) inside cards that
-   clip overflow, so money sliced mid-number (e.g. BL-2026-0007 Amount /
-   Net expected / Balance read \u20b110,0\u2026 at 390px). .stat .value had the
-   same exposure: a 22px tabular value in a two-column phone stat grid
-   with no wrap guard (601).
-   Mechanism fix, phone width only: the record meta row stacks — the
-   value moves under its label at full card width and .num values wrap
-   normally instead of clipping, so a money value always renders WHOLE
-   (no ellipsis, no sliced digits on record pages). Stat values gain the
-   same wrap-safe treatment. Desktop rendering is unchanged: every rule
-   below lives inside the max-width: 640px screen block. */
-@media screen and (max-width: 640px) {
-  .kv,
-  .kv-grid {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: calc(2px * var(--ui-scale, 1));
-  }
-  .kv dd {
-    margin-bottom: calc(8px * var(--ui-scale, 1));
-  }
-  .kv dd:last-child {
-    margin-bottom: 0;
-  }
-  .kv .num,
-  .kv dd.num {
-    white-space: normal;
-    text-align: left;
-  }
-  .stat .value {
-    white-space: normal;
-    overflow-wrap: break-word;
   }
 }
