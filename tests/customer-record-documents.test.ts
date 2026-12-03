@@ -44,6 +44,17 @@ describe("customer record — Overview document numbers (finding 206)", () => {
     expect(overview).toContain("?tab=transactions");
   });
 
+  it("the card marks void rows as void, mirroring the Transactions tab (hunt scenario 3)", () => {
+    const card = overview.slice(overview.indexOf("Recent documents"));
+    // The status check is the pin's anchor: removing or neutering it (the
+    // mutation) must fail this test — the tab includes void rows in its
+    // list, so the card marks them instead of dropping them.
+    expect(card).toContain('const isVoid = r.status === "VOID";');
+    expect(card).toContain("isVoid ? { opacity: 0.6 } : undefined");
+    expect(card).toContain('<Chip tone="red">Void</Chip>');
+    expect(card).toContain("{isVoid && (");
+  });
+
   it("the Recent documents card renders no amount or cost figure (cost fence)", () => {
     const card = overview.slice(overview.indexOf("Recent documents"));
     expect(card).not.toContain("r.total");

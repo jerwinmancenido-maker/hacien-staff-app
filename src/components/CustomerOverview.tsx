@@ -259,7 +259,9 @@ export async function CustomerOverview({
             the latest document numbers from the Transactions tab's own rows,
             in the Contacts strip's card pattern. Numbers, kind and date only:
             no amount is rendered, so no role gains a money/cost figure here
-            (listTransactions already strips cost fields for non-cost roles). */}
+            (listTransactions already strips cost fields for non-cost roles).
+            Status is read for one thing only: marking a void row as void,
+            the way the Transactions tab marks the same row (hunt scenario 3). */}
         <div className="card">
           <div className="card-head">
             <h2>Recent documents</h2>
@@ -275,12 +277,26 @@ export async function CustomerOverview({
             </div>
           ) : (
             <ul className="plain-list">
-              {recentDocs.map((r) => (
-                <li key={`${r.kind}-${r.id}`}>
-                  <Link href={r.href}>{r.number}</Link> · {TRANSACTION_KIND_LABELS[r.kind]} ·{" "}
-                  {formatDate(new Date(`${r.date}T00:00:00.000Z`))}
-                </li>
-              ))}
+              {recentDocs.map((r) => {
+                // Hunt scenario 3 (fix round): a voided document must read as
+                // void here too — the Transactions tab renders the same row
+                // inactive (its .inactive rows sit at opacity 0.6) and chips
+                // it "Void" (STATUS_TONE VOID = red). Mirror both with the
+                // card's own elements: the existing Chip component and the
+                // same 0.6 opacity on the row. Non-void rows are unchanged.
+                const isVoid = r.status === "VOID";
+                return (
+                  <li key={`${r.kind}-${r.id}`} style={isVoid ? { opacity: 0.6 } : undefined}>
+                    <Link href={r.href}>{r.number}</Link> · {TRANSACTION_KIND_LABELS[r.kind]} ·{" "}
+                    {formatDate(new Date(`${r.date}T00:00:00.000Z`))}
+                    {isVoid && (
+                      <>
+                        {" "}· <Chip tone="red">Void</Chip>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
