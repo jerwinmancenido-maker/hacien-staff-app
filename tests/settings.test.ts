@@ -708,7 +708,7 @@ describe("legacy stored duplicate holidays — finding 1650 read tolerance", () 
     const snap = await getSettingsSnapshot(store);
     const byId = await getSettingsVersion(store, snap.versionId);
     expect(byId?.settings.taxYear.holidays).toHaveLength(2);
-    const fromRecord = settingsSnapshotFromRecord(store.rows[0]);
+    const fromRecord = settingsSnapshotFromRecord(store.rows[0]!);
     expect(fromRecord.settings.taxYear.holidays).toHaveLength(2);
   });
 
