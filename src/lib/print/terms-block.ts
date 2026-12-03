@@ -148,7 +148,13 @@ export function quoteValiditySentence(
  * as an Expense linked to the order. So the sentence is derived:
  * - a delivery-fee line totalling > 0 -> charged, with its amount,
  *   stated as included in this document's total (it is, by construction);
- * - a delivery-fee line totalling exactly 0 -> free, stated as free;
+ * - a delivery-fee line totalling exactly 0 -> free, stated as free
+ *   (the sentence speaks of the document's NET delivery charge: fee
+ *   lines that net to zero, e.g. +500.00 and −500.00, charge the
+ *   customer nothing for delivery, so "free" is the true statement);
+ * - a delivery-fee line totalling BELOW 0 -> the ruled-model default:
+ *   a negative total is a credit, not a fee, and no negative "fee
+ *   included" claim is ever printed;
  * - no delivery-fee line at all -> the ruled-model default below: no
  *   delivery fee is charged on this document and any delivery cost is
  *   at our expense. (A fee "included in the prices" with no line cannot
@@ -156,21 +162,53 @@ export function quoteValiditySentence(
  *   is ever printed.)
  * The old line — "The delivery fee is quoted separately." — was false
  * under the ruled model: no separate quote of a delivery fee exists.
+ * It survives in every settings version stored before this change (the
+ * current latest version and every version pinned on already-issued
+ * documents), so the derivation treats it as replaceable exactly like
+ * the new default sentence — see TERMS_POINT1_DELIVERY_LEGACY.
  */
 export const TERMS_POINT1_DELIVERY_DEFAULT =
   "No delivery fee is charged on this document; any delivery cost is at our expense.";
 export const TERMS_POINT1_DELIVERY_FREE =
   "Delivery is free \u2014 no delivery fee is charged on this document.";
 
+/**
+ * The pre-fix delivery sentence, still stored verbatim in every settings
+ * version created before the findings 159/212 fix (including versions
+ * pinned on already-issued quotes/SOs). It is replaceable by the
+ * derivation exactly like TERMS_POINT1_DELIVERY_DEFAULT, so stored and
+ * pinned wordings derive from the document's facts with no data
+ * migration. It lives ONLY here as a recognition key — never in the
+ * settings seed or the fallback body.
+ */
+export const TERMS_POINT1_DELIVERY_LEGACY =
+  "The delivery fee is quoted separately.";
+
 export function deliveryFeeSentence(deliveryFeeAmount?: string | null): string {
   if (deliveryFeeAmount == null) return TERMS_POINT1_DELIVERY_DEFAULT;
   const value = Number(String(deliveryFeeAmount).replace(/,/g, ""));
   if (!Number.isFinite(value)) return TERMS_POINT1_DELIVERY_DEFAULT;
+  if (value < 0) return TERMS_POINT1_DELIVERY_DEFAULT;
   if (value === 0) return TERMS_POINT1_DELIVERY_FREE;
   return `A delivery fee of \u20b1${deliveryFeeAmount} is included in the total on this document.`;
 }
 
-const DELIVERY_LINE_RE = /^delivery (fee|charge)(\s*\(.*\))?$/;
+/**
+ * A line names a delivery charge when its main description IS one of the
+ * recognised charge names, optionally followed by ONE suffix: a
+ * parenthetical, or a dash/colon suffix naming the carrier or urgency
+ * ("Delivery fee - Lalamove", "Delivery fee – rush",
+ * "Delivery fee: Lalamove"). Recognised names: delivery fee(s) /
+ * delivery charge(s), shipping fee/charge, courier fee/charge, freight
+ * (bare, fee or charge) and Lalamove fee/charge — each plainly names a
+ * delivery charge and nothing else. Deliberately NOT recognised: bare
+ * "Shipping"/"Courier" (they can name a service being sold, not a
+ * charge), "Handling fee" (a different charge), and any name followed
+ * by more words joined with "and" or plain spaces — "Delivery fees
+ * and handling" is a bundled services line, not a delivery-fee line.
+ */
+const DELIVERY_LINE_RE =
+  /^(delivery fees?|delivery charges?|shipping (fee|charge)|courier (fee|charge)|freight( (fee|charge))?|lalamove (fee|charge))(\s*\(.*\))?(\s*[-–—:]\s*.+)?$/;
 
 function toHundredths(v: string): bigint | null {
   const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(v).replace(/,/g, "").trim());
@@ -189,8 +227,8 @@ function fromHundredths(h: bigint): string {
 /**
  * The document's own delivery-fee fact: the summed total of its
  * delivery-fee lines (main description — the first line of the item
- * description, as printed — is "Delivery fee" / "Delivery charge",
- * optionally with a parenthetical), formatted like print money
+ * description, as printed — names a delivery charge per
+ * DELIVERY_LINE_RE), formatted like print money
  * ("1,500.00"), or null when the document carries no such line.
  */
 export function deliveryFeeLineTotal(
@@ -198,7 +236,7 @@ export function deliveryFeeLineTotal(
 ): string | null {
   let sum: bigint | null = null;
   for (const item of items) {
-    const main = (item.description.split("\n")[0] ?? "").trim().toLowerCase().replace(/\.+$/, "");
+    const main = (item.description.split("\n")[0] ?? "").trim().toLowerCase().replace(/[.:]+$/, "");
     if (!DELIVERY_LINE_RE.test(main)) continue;
     const h = toHundredths(item.total);
     if (h == null) continue;
@@ -219,17 +257,21 @@ export function quoteSoTermsPoint1(
   const sentence = quoteValiditySentence(validityDays, wording);
   // The delivery-fee sentence is the ONE derived segment of Point 1's
   // body: the default (ruled-model) sentence in the wording is replaced
-  // by the sentence the document's own facts support. A settings-
-  // customised body that no longer contains the default sentence is
-  // printed verbatim — the established pattern for customised wording
-  // (same as salesOrderVoice): the transform never invents wording in
-  // a body an admin rewrote.
-  const body = wording.termsPoint1Body.includes(TERMS_POINT1_DELIVERY_DEFAULT)
-    ? wording.termsPoint1Body.replace(
-        TERMS_POINT1_DELIVERY_DEFAULT,
-        deliveryFeeSentence(deliveryFeeAmount),
-      )
-    : wording.termsPoint1Body;
+  // by the sentence the document's own facts support. The LEGACY
+  // sentence stored by every pre-fix settings version is replaceable
+  // in exactly the same way, so the current settings version and every
+  // pinned reprint derive correctly with no data migration. A settings-
+  // customised body that contains NEITHER sentence is printed verbatim
+  // — the established pattern for customised wording (same as
+  // salesOrderVoice): the transform never invents wording in a body an
+  // admin rewrote.
+  const derived = deliveryFeeSentence(deliveryFeeAmount);
+  const stored = wording.termsPoint1Body;
+  const body = stored.includes(TERMS_POINT1_DELIVERY_DEFAULT)
+    ? stored.replace(TERMS_POINT1_DELIVERY_DEFAULT, derived)
+    : stored.includes(TERMS_POINT1_DELIVERY_LEGACY)
+      ? stored.replace(TERMS_POINT1_DELIVERY_LEGACY, derived)
+      : stored;
   return inDocumentVoice(`${sentence} ${body}`, documentType);
 }
 

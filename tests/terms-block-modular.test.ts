@@ -14,6 +14,7 @@ import {
   deliveryFeeSentence,
   TERMS_POINT1_DELIVERY_DEFAULT,
   TERMS_POINT1_DELIVERY_FREE,
+  TERMS_POINT1_DELIVERY_LEGACY,
   findBlockedPaymentTerms,
   getQuoteSoTermsPoints,
   printedTermsLabel,
@@ -318,5 +319,86 @@ describe("point 1 delivery-fee sentence follows the document's own facts (findin
     const p1 = quoteSoTermsPoint1(15, wording, "quote", "1,500.00");
     expect(p1).toContain("Custom body, admin-written.");
     expect(p1).not.toContain(CHARGED);
+  });
+
+  it("a stored body with the LEGACY pre-fix sentence derives exactly like the new-default body", () => {
+    // Every settings version stored before the 159/212 fix (the current
+    // latest version and every version pinned on issued documents) holds
+    // this body; it must derive with no data migration.
+    const legacyWording = {
+      ...FALLBACK_FOR_TEST,
+      termsPoint1Body: FALLBACK_FOR_TEST.termsPoint1Body.replace(
+        TERMS_POINT1_DELIVERY_DEFAULT,
+        TERMS_POINT1_DELIVERY_LEGACY,
+      ),
+    };
+    expect(legacyWording.termsPoint1Body).toContain("The delivery fee is quoted separately.");
+    // charged
+    const charged = quoteSoTermsPoint1(15, legacyWording, "quote", "1,500.00");
+    expect(charged).toContain(CHARGED);
+    expect(charged).not.toContain("quoted separately");
+    // free
+    const free = quoteSoTermsPoint1(15, legacyWording, "quote", "0.00");
+    expect(free).toContain(TERMS_POINT1_DELIVERY_FREE);
+    expect(free).not.toContain("quoted separately");
+    // no fee data: the legacy sentence is replaced by the current default
+    const none = quoteSoTermsPoint1(15, legacyWording, "quote", null);
+    expect(none).toContain(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(none).not.toContain("quoted separately");
+    // SO voice still applies over a legacy body
+    const so = quoteSoTermsPoint1(15, legacyWording, "sales_order", "1,500.00");
+    expect(so).toContain(CHARGED);
+    expect(so).toContain("This sales order is valid for 15 days");
+    expect(so).not.toContain("quoted separately");
+  });
+
+  it("deliveryFeeLineTotal accepts staff-typed variants: colon, dash suffixes, synonyms", () => {
+    const fee = (description: string) =>
+      deliveryFeeLineTotal([{ description, total: "300.00" }]);
+    expect(fee("Delivery fee:")).toBe("300.00");
+    expect(fee("Delivery fee - Lalamove")).toBe("300.00");
+    expect(fee("Delivery fee – rush")).toBe("300.00");
+    expect(fee("Delivery fee: Lalamove")).toBe("300.00");
+    expect(fee("Delivery charge (Lalamove) - rush")).toBe("300.00");
+    expect(fee("Delivery fees")).toBe("300.00");
+    expect(fee("Shipping fee")).toBe("300.00");
+    expect(fee("Shipping charge")).toBe("300.00");
+    expect(fee("Freight")).toBe("300.00");
+    expect(fee("Freight charge")).toBe("300.00");
+    expect(fee("Courier fee")).toBe("300.00");
+    expect(fee("Lalamove fee")).toBe("300.00");
+  });
+
+  it("deliveryFeeLineTotal keeps adjacent bundled/lookalike lines negative", () => {
+    const notFee = (description: string) =>
+      deliveryFeeLineTotal([{ description, total: "10.00" }]);
+    // Bundled services lines are not delivery-fee lines.
+    expect(notFee("Delivery fees and handling")).toBeNull();
+    expect(notFee("Delivery fee and handling")).toBeNull();
+    expect(notFee("Freight and handling")).toBeNull();
+    // Bare service names and other charges are not delivery charges.
+    expect(notFee("Shipping")).toBeNull();
+    expect(notFee("Handling fee")).toBeNull();
+    expect(notFee("Delivery")).toBeNull();
+  });
+
+  it("negative fee totals never print a negative fee claim: the default sentence prints", () => {
+    expect(deliveryFeeSentence("-500.00")).toBe(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(
+      deliveryFeeLineTotal([{ description: "Delivery fee", total: "-500.00" }]),
+    ).toBe("-500.00");
+    const p1 = buildQuoteSoTermsPoints({ deliveryFeeAmount: "-500.00" })[0];
+    expect(p1).toContain(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(p1).not.toContain("-500");
+    expect(p1).not.toContain("is included in the total");
+  });
+
+  it("fee lines netting to zero print the free sentence (the net delivery charge is zero)", () => {
+    const netted = deliveryFeeLineTotal([
+      { description: "Delivery fee", total: "500.00" },
+      { description: "Delivery fee", total: "-500.00" },
+    ]);
+    expect(netted).toBe("0.00");
+    expect(deliveryFeeSentence(netted)).toBe(TERMS_POINT1_DELIVERY_FREE);
   });
 });
