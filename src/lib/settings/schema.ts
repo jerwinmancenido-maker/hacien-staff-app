@@ -222,29 +222,7 @@ export const settingsSections = {
           }
         }),
       /** Editable PH holiday list used to roll tax due dates (RMC 65-2016). */
-      holidays: z
-        .array(taxHoliday)
-        .default([])
-        .superRefine((items, ctx) => {
-          // Finding 1650: the form parse keeps duplicate dates verbatim and
-          // normalizeHolidays then dedupes first-wins at read, so a repeated
-          // date used to vanish silently. Refuse the save instead, naming
-          // each repeated date. Path [] puts the error on the holidays field
-          // itself, which is where the settings form renders it.
-          const seen = new Set<string>();
-          const dupes = new Set<string>();
-          for (const h of items) {
-            if (seen.has(h.ymd)) dupes.add(h.ymd);
-            seen.add(h.ymd);
-          }
-          if (dupes.size > 0) {
-            ctx.addIssue({
-              code: "custom",
-              message: `Duplicate holiday date: ${[...dupes].join(", ")}. Each date may be listed only once \u2014 remove the extra line.`,
-              path: [],
-            });
-          }
-        }),
+      holidays: z.array(taxHoliday).default([]),
       /**
        * Books of accounts type. Null → calendar shows “date to confirm”.
        * loose_leaf → Jan 15; computerized → Jan 30 (then rolled).

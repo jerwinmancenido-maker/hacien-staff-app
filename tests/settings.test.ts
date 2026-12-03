@@ -7,6 +7,7 @@ import {
   getSettingsSnapshot,
   getSettingsVersion,
   saveSettingsSection,
+  settingsSnapshotFromRecord,
   SettingsConflictError,
   type SettingsStore,
   type SettingsVersionRecord,
@@ -672,5 +673,75 @@ describe("tax year holiday duplicates — finding 1650", () => {
     expect(store.rows).toHaveLength(2);
     const snap = await getSettingsSnapshot(store);
     expect(snap.settings.taxYear.holidays.map((h) => h.ymd)).toEqual(["2026-12-25", "2027-12-25", "2026-12-30"]);
+  });
+});
+
+describe("legacy stored duplicate holidays — finding 1650 read tolerance", () => {
+  // Finding 1650's premise: before the save-time refusal existed, duplicate
+  // holiday dates COULD be saved and were only deduped downstream. A stored
+  // SettingsVersion may therefore already contain duplicates. Reading such a
+  // snapshot must stay tolerant (parse succeeds; normalizeHolidays dedupes at
+  // consumption) — only NEW saves are refused.
+  async function legacyStore() {
+    const store = memoryStore();
+    const data = structuredClone(DEFAULT_SETTINGS);
+    data.taxYear = {
+      ...data.taxYear,
+      holidays: [
+        { ymd: "2026-12-25", kind: "regular" as const, name: "Christmas Day" },
+        { ymd: "2026-12-25", kind: "special" as const, name: "Christmas Day (entered twice)" },
+      ],
+    };
+    await store.create({ version: 1, data, changedKey: null, before: null, after: null, createdById: null });
+    return store;
+  }
+
+  it("loads a stored snapshot containing duplicate holidays without throwing", async () => {
+    const store = await legacyStore();
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.taxYear.holidays).toHaveLength(2);
+    expect(snap.settings.taxYear.holidays.map((h) => h.ymd)).toEqual(["2026-12-25", "2026-12-25"]);
+  });
+
+  it("loads that stored version by id and from its record without throwing", async () => {
+    const store = await legacyStore();
+    const snap = await getSettingsSnapshot(store);
+    const byId = await getSettingsVersion(store, snap.versionId);
+    expect(byId?.settings.taxYear.holidays).toHaveLength(2);
+    const fromRecord = settingsSnapshotFromRecord(store.rows[0]);
+    expect(fromRecord.settings.taxYear.holidays).toHaveLength(2);
+  });
+
+  it("saves an unrelated section successfully on a duplicate-holiday base", async () => {
+    const store = await legacyStore();
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: { ...snap.settings.company, phone: "09171234567" },
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+  });
+
+  it("saves a cleaned taxYear list on a duplicate-holiday base (the heal path)", async () => {
+    const store = await legacyStore();
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: {
+        ...snap.settings.taxYear,
+        holidays: [{ ymd: "2026-12-25", kind: "regular" as const, name: "Christmas Day" }],
+      },
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+    const healed = await getSettingsSnapshot(store);
+    expect(healed.settings.taxYear.holidays).toEqual([
+      { ymd: "2026-12-25", kind: "regular", name: "Christmas Day" },
+    ]);
   });
 });

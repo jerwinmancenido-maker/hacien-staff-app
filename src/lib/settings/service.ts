@@ -202,6 +202,29 @@ export async function saveSettingsSection<K extends SettingsKey>(
     return { ok: false, fieldErrors };
   }
 
+  // Finding 1650: refuse duplicate holiday dates, but ONLY here on the save
+  // path. The shared schema must stay tolerant on read: a stored snapshot may
+  // already contain duplicates saved before this rule existed, and toSnapshot
+  // parses stored data through that schema — a schema-level check would make
+  // such snapshots unreadable and block the corrective save below.
+  if (input.key === "taxYear") {
+    const holidays = (parsed.data as { holidays?: { ymd: string }[] }).holidays ?? [];
+    const seen = new Set<string>();
+    const dupes = new Set<string>();
+    for (const h of holidays) {
+      if (seen.has(h.ymd)) dupes.add(h.ymd);
+      seen.add(h.ymd);
+    }
+    if (dupes.size > 0) {
+      return {
+        ok: false,
+        fieldErrors: {
+          holidays: `Duplicate holiday date: ${[...dupes].join(", ")}. Each date may be listed only once \u2014 remove the extra line.`,
+        },
+      };
+    }
+  }
+
   const current = await getSettingsSnapshot(store);
   if (current.versionId !== input.baseVersionId) throw new SettingsConflictError();
 
