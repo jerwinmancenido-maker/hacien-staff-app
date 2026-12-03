@@ -3,12 +3,7 @@ import { getSettingsSnapshot, getSettingsVersion } from "@/lib/settings";
 import { money, ymd } from "@/lib/documents/common";
 import { formatDate } from "@/lib/format";
 import { formatBookletNumber } from "@/lib/billing/booklet";
-import {
-  mergeCompanyLetterhead,
-  paymentInstructionsFromSettings,
-  printCompanyBlock,
-  printFooterIdentity,
-} from "@/lib/print/company";
+import { mergeCompanyLetterhead, printCompanyBlock, printFooterIdentity } from "@/lib/print/company";
 import { qrSvg } from "@/lib/print/qr";
 
 /**
@@ -16,8 +11,11 @@ import { qrSvg } from "@/lib/print/qr";
  *
  * This is an ATTACHMENT ONLY — never a Delivery Receipt or Sales Invoice.
  * It is computer-generated and always issued with the manual BIR DR/SI.
- * Contents: items + qty + serial numbers, warranty period/note, official
- * HACIEN bank details, linked manual DR and SI numbers, QR + policies URL.
+ * Contents: items + qty + serial numbers, warranty period/note,
+ * linked manual DR and SI numbers, QR + policies URL. NO payment/bank
+ * block: this sheet goes to drivers and customer receiving staff —
+ * payment instructions belong on the quote/billing prints only
+ * (Step 5 task 5.3, findings 53/113/131/161/197/232/177).
  * The version line uses the live policies constant (the board row's
  * "Privacy v2.2" text is stale — the live line wins).
  */
@@ -54,7 +52,6 @@ export type AttachmentSheet = {
   contactPhone: string | null;
   items: AttachmentSheetItem[];
   warrantyNotes: string | null;
-  banks: { label: string; accountName: string; accountPrinted: string }[];
   company: ReturnType<typeof printCompanyBlock>;
   qrSvg: string;
   policiesUrl: string;
@@ -62,8 +59,6 @@ export type AttachmentSheet = {
   /** Print wording from the pinned Settings (Company Profile slice 2). */
   packingDisclaimer: string;
   inputTaxDisclaimer: string;
-  /** "<short name> bank details" — the payment block's label, from Settings identity. */
-  bankLabel: string;
   /** @page footer identity from the pinned Settings (slice 2, census F1). */
   footerLine: string;
   footerMark: string;
@@ -205,14 +200,12 @@ export async function getAttachmentSheetModel(deliveryId: string): Promise<Attac
       })),
     })),
     warrantyNotes,
-    banks: paymentInstructionsFromSettings(settings.print).filter((p) => p.kind === "bank"),
     company: printCompanyBlock(company, settings.wording),
     qrSvg: await qrSvg(settings.identity.policiesUrl),
     policiesUrl: settings.identity.policiesUrl,
     versionLine: settings.identity.policyVersionLine,
     packingDisclaimer: settings.wording.packingListDisclaimer,
     inputTaxDisclaimer: settings.wording.inputTaxDisclaimer,
-    bankLabel: `${settings.identity.appShortName} bank details`,
     footerLine: footerIdentity.line,
     footerMark: footerIdentity.mark,
     missing: [],

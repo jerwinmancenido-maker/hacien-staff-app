@@ -45,10 +45,12 @@ describe("S-64 attachment sheet", () => {
     expect(doc).toContain("versionLine");
   });
 
-  it("warranty falls back from the quote to Settings, and banks use print rules", () => {
+  it("warranty falls back from the quote to Settings", () => {
     const model = src("src/lib/print/attachment.ts");
     expect(model).toContain("so.quote?.warrantyNotes?.trim() || settings.print.warrantyNotes?.trim() || null");
-    expect(model).toContain("paymentInstructionsFromSettings");
+    // Task 5.3: the sheet carries no payment block — the per-kind pins
+    // live in tests/print-bank-block-census.test.ts.
+    expect(model).not.toContain("paymentInstructionsFromSettings");
   });
 
   it("the SO page links each delivery to its attachment print", () => {
@@ -129,7 +131,6 @@ describe("S-64 attachment sheet — lot parts, contact, whole quantities", () =>
         },
       ],
       warrantyNotes: null,
-      banks: [],
       company: {
         registeredName: "HACIEN Information Technology Solutions",
         tradeName: "",
@@ -145,7 +146,6 @@ describe("S-64 attachment sheet — lot parts, contact, whole quantities", () =>
       versionLine: "Policies v2.2",
       packingDisclaimer: "PACKING LIST / ATTACHMENT ONLY — NOT A BIR-REGISTERED SALES INVOICE, DELIVERY RECEIPT, OR COLLECTION/OFFICIAL RECEIPT. Not valid for claiming input tax; must accompany the official HACIEN Non-VAT Sales Invoice or BIR-registered Delivery Receipt.",
       inputTaxDisclaimer: "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
-      bankLabel: "HACIEN bank details",
       footerLine: "HACIEN Information Technology Solutions · sales@haciensolutions.com · haciensolutions.com",
       footerMark: "■ HACIEN",
       missing: [],
@@ -246,7 +246,6 @@ describe("S-64 attachment sheet — catalog identity (D18)", () => {
         { description: "Free-text labour", meta: null, qty: "1 lot", serials: [], note: null, isLot: false, parts: [] },
       ],
       warrantyNotes: null,
-      banks: [],
       company: {
         registeredName: "HACIEN Information Technology Solutions",
         tradeName: "",
@@ -262,7 +261,6 @@ describe("S-64 attachment sheet — catalog identity (D18)", () => {
       versionLine: "Policies v2.2",
       packingDisclaimer: "PACKING LIST / ATTACHMENT ONLY — NOT A BIR-REGISTERED SALES INVOICE, DELIVERY RECEIPT, OR COLLECTION/OFFICIAL RECEIPT. Not valid for claiming input tax; must accompany the official HACIEN Non-VAT Sales Invoice or BIR-registered Delivery Receipt.",
       inputTaxDisclaimer: "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
-      bankLabel: "HACIEN bank details",
       footerLine: "HACIEN Information Technology Solutions · sales@haciensolutions.com · haciensolutions.com",
       footerMark: "■ HACIEN",
       missing: [],
@@ -297,7 +295,6 @@ describe("S-64 attachment sheet — Received by block (mock v2 fields)", () => {
       contactPhone: null,
       items: [],
       warrantyNotes: null,
-      banks: [],
       company: {
         registeredName: "HACIEN Information Technology Solutions",
         tradeName: "",
@@ -313,7 +310,6 @@ describe("S-64 attachment sheet — Received by block (mock v2 fields)", () => {
       versionLine: "Policies v2.2",
       packingDisclaimer: "PACKING LIST / ATTACHMENT ONLY — NOT A BIR-REGISTERED SALES INVOICE, DELIVERY RECEIPT, OR COLLECTION/OFFICIAL RECEIPT. Not valid for claiming input tax; must accompany the official HACIEN Non-VAT Sales Invoice or BIR-registered Delivery Receipt.",
       inputTaxDisclaimer: "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
-      bankLabel: "HACIEN bank details",
       footerLine: "HACIEN Information Technology Solutions · sales@haciensolutions.com · haciensolutions.com",
       footerMark: "■ HACIEN",
       missing: [],
