@@ -152,11 +152,13 @@ const alertRule = z.object({
  * Finding 1653: the letterhead Website field once saved an autofill-written
  * email address as the company website, and it flowed onto prints. A website
  * must look like a web address: an optional http(s):// scheme, a dotted
- * hostname, an optional port and path — never an "@" or spaces.
+ * hostname, an optional port and an optional path, query or fragment
+ * (the query/fragment may follow the hostname directly, with no slash)
+ * — never an "@" or spaces.
  */
 export const WEBSITE_FORMAT_MESSAGE =
   "Enter the website as a web address, like haciensolutions.com \u2014 not an email address.";
-const WEBSITE_RE = /^(https?:\/\/)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:\/\S*)?$/i;
+const WEBSITE_RE = /^(https?:\/\/)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[\/?#]\S*)?$/i;
 export const isPlausibleWebsite = (v: string) => !/[\s@]/.test(v) && WEBSITE_RE.test(v);
 
 export const settingsSections = {
