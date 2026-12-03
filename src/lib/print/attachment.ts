@@ -111,13 +111,41 @@ export function itemMetaText(
 const stripCodBankClause = (sentence: string): string =>
   sentence.replace(/,?\s*\bor by bank transfer\b[^.!?]*[.!?]?$/i, ".");
 
+/** Drop a kept sentence's TRAILING payment-pointer clause (fix round 3):
+ * a clause at the sentence's end, introduced by ", or" / ",or", that
+ * points at a payment destination — it names a transfer, remittance,
+ * deposit, bank, account or "details printed", in any phrasing (wire
+ * transfer, direct deposit, fund transfer, …), not only the exact
+ * "bank transfer" wording stripCodBankClause knows. The clause is cut
+ * and the sentence's closing period restored, so everything before the
+ * clause — including the pay-to sentence's "(against an official
+ * HACIEN Sales Invoice or Collection Receipt)" parenthetical — survives
+ * intact. A trailing ", or …" clause naming none of those destinations
+ * is the admin's own collection wording and is left as written. */
+const stripTrailingPaymentPointerClause = (sentence: string): string => {
+  const match = sentence.match(/,\s*or\b[^.!?]*[.!?]?$/i);
+  if (!match || match.index === undefined) return sentence;
+  if (!/(transfer|remittance|deposit|bank|account|details printed)/i.test(match[0])) return sentence;
+  return `${sentence.slice(0, match.index).trimEnd()}.`;
+};
+
+/** Sanitise one shape-kept sentence before it prints: the exact
+ * bank-transfer strip, then the general trailing payment-pointer strip. */
+const sanitiseKeptCodSentence = (sentence: string): string =>
+  stripTrailingPaymentPointerClause(stripCodBankClause(sentence));
+
 /** The two collection shapes a driver at the gate acts on (fix round 2:
  * a WHITELIST, not a trim). A sentence of the shared COD Point-2 wording
  * reaches this sheet ONLY when it matches one of these shapes
  * (case-insensitive anchors); every other sentence of that shared,
- * admin-editable paragraph — prepayment rules, bank pointers in any
- * wording, admin notes — is structurally unable to reach this sheet,
- * however it is paraphrased (PR #458 delta review, Finding 1). */
+ * admin-editable paragraph — prepayment rules, standalone bank
+ * pointers, admin notes — cannot reach this sheet as a sentence of its
+ * own. Within a KEPT sentence the granularity is narrower (fix round 3,
+ * PR #458 delta re-review 2, Finding 1): only a trailing ", or …"
+ * payment-pointer clause is stripped (see
+ * stripTrailingPaymentPointerClause); any other within-sentence edit to
+ * a kept collection sentence is the admin's own collection wording and
+ * prints as written. */
 type CodCollectionShape = "proportion" | "payTo";
 
 function codSentenceShape(sentence: string): CodCollectionShape | null {
@@ -128,17 +156,22 @@ function codSentenceShape(sentence: string): CodCollectionShape | null {
 }
 
 /** The whitelisted collection sentences of a COD Point-2 wording, in the
- * wording's own order, with each kept sentence's shape. The pay-to
- * sentence's trailing bank-transfer clause is stripped before it is
- * classified and printed. */
+ * wording's own order, with each kept sentence's shape. Only the FIRST
+ * sentence of each shape is kept, so a duplicated collection sentence
+ * cannot print twice (fix round 3). Each kept sentence is sanitised
+ * (trailing bank-transfer / payment-pointer clauses stripped) before it
+ * is joined. */
 function whitelistedCodSentences(codText: string): { sentence: string; shape: CodCollectionShape }[] {
+  const seen = new Set<CodCollectionShape>();
   return codText
     .split(/(?<=[.!?])\s+/)
-    .map((sentence) => stripCodBankClause(sentence.trim()))
+    .map((sentence) => sentence.trim())
     .filter(Boolean)
     .flatMap((sentence) => {
       const shape = codSentenceShape(sentence);
-      return shape ? [{ sentence, shape }] : [];
+      if (!shape || seen.has(shape)) return [];
+      seen.add(shape);
+      return [{ sentence: sanitiseKeptCodSentence(sentence), shape }];
     });
 }
 
@@ -157,7 +190,7 @@ function collectionOnlyCodText(codText: string): string {
  * wording: only its two collection sentences may print here — the full
  * Point-2 paragraph also carries a software-prepayment sentence and a
  * bank-transfer sentence pointing at an account this sheet does not
- * print (PR #458 fix rounds 1–2). When the stored wording yields fewer
+ * print (PR #458 fix rounds 1–3). When the stored wording yields fewer
  * than both collection shapes, the line falls back to the whitelist
  * extraction of COD_POINT2_TEXT, which is exactly the pinned collection
  * line. No free-text invention here. */

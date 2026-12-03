@@ -465,6 +465,49 @@ describe("S-64 attachment sheet \u2014 COD line derivation (task 5.8)", () => {
     expect(codCollectionLine("COD", onlyPayTo)).toBe(COD_COLLECTION_LINE);
   });
 
+  it("a paraphrased bank-pointer clause INSIDE the pay-to sentence is stripped (fix round 3, delta re-review 2 probe K)", () => {
+    const proportion =
+      "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final).";
+    // Probe K verbatim: the default pay-to sentence with its bank clause
+    // reworded by one word ("bank transfer" -> "wire transfer").
+    const payToProbeK =
+      "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
+      "(against an official HACIEN Sales Invoice or Collection Receipt), or by wire transfer to the bank details printed on this document.";
+    const line = codCollectionLine("COD", `${proportion} ${payToProbeK}`);
+    expect(line).toBe(COD_COLLECTION_LINE);
+    expect(line).not.toContain("wire transfer");
+    expect(line).not.toContain("bank details printed");
+  });
+
+  it("other within-sentence bank-pointer paraphrases are stripped the same way (fix round 3)", () => {
+    const proportion =
+      "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final).";
+    const payToBase =
+      "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
+      "(against an official HACIEN Sales Invoice or Collection Receipt)";
+    const variants: [string, string][] = [
+      ["direct deposit", ", or by direct deposit to the account on file."],
+      ["fund transfer", ", or by fund transfer using the details printed on this document."],
+    ];
+    for (const [label, clause] of variants) {
+      const line = codCollectionLine("COD", `${proportion} ${payToBase}${clause}`);
+      expect(line, label).toBe(COD_COLLECTION_LINE);
+      expect(line, label).not.toContain("deposit");
+      expect(line, label).not.toContain("fund transfer");
+    }
+  });
+
+  it("a duplicated collection sentence prints only once — first per shape wins (fix round 3)", () => {
+    const proportion =
+      "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final).";
+    const payTo =
+      "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
+      "(against an official HACIEN Sales Invoice or Collection Receipt).";
+    const line = codCollectionLine("COD", `${proportion} ${proportion} ${payTo}`);
+    expect(line).toBe(COD_COLLECTION_LINE);
+    expect(line?.split(proportion).length).toBe(2);
+  });
+
   it("falls back to the pinned default collection line when the stored wording holds no collection sentence", () => {
     expect(codCollectionLine("COD", "Software and special orders: 100% before we order.")).toBe(COD_COLLECTION_LINE);
     expect(codCollectionLine("COD", "")).toBe(COD_COLLECTION_LINE);
