@@ -116,7 +116,16 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     const quoteModel = await getQuotePrintModel(q.id);
     const soModel = await getSalesOrderPrintModel(so.id);
     expect(soModel).not.toBeNull();
-    expect(soModel!.doc.termsBlock).toEqual(quoteModel!.doc.termsBlock);
+    // Task 5.6 (finding 1356): the SO block is the quote block with the
+    // document-sensitive points (1 and 5) re-voiced as a sales order;
+    // every other point is identical.
+    const qBlock = quoteModel!.doc.termsBlock!;
+    const soBlock = soModel!.doc.termsBlock!;
+    expect(soBlock).toHaveLength(qBlock.length);
+    expect(soBlock[0]).toContain("This sales order is valid");
+    expect(soBlock[0]).not.toContain("quotation");
+    expect(soBlock[4]).toContain("on this sales order");
+    for (const i of [1, 2, 3, 5, 6]) expect(soBlock[i]).toBe(qBlock[i]);
     expect(soModel!.doc.termsBlock![1]).toContain("2. Payment: 50% down payment upon order confirmation");
     expect(soModel!.doc.termsBlock![2]).toContain("3. Estimated lead time: 7 business days");
   });
@@ -154,7 +163,14 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     const soModel = await getSalesOrderPrintModel(so.id);
     expect(soModel).not.toBeNull();
     expect(soModel!.doc.terms).toBe("COD");
-    expect(soModel!.doc.termsBlock).toEqual(block);
+    // Task 5.6: same voice rule — points 1 and 5 speak as a sales order,
+    // the COD Point 2 and every other point are identical to the quote's.
+    const soBlock = soModel!.doc.termsBlock!;
+    expect(soBlock).toHaveLength(block.length);
+    expect(soBlock[0]).toContain("This sales order is valid");
+    expect(soBlock[1]).toBe(block[1]);
+    expect(soBlock[4]).toContain("on this sales order");
+    for (const i of [2, 3, 5, 6]) expect(soBlock[i]).toBe(block[i]);
   });
 
   it("custom-terms quote prints its own text with the Option 3A anti-fraud sentence", async () => {
