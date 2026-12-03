@@ -72,9 +72,16 @@ describe("professional print documents", () => {
     });
   }
 
-  it("shows VOID and DRAFT watermarks", () => {
-    expect(html(voidQuoteFixture())).toContain("VOID");
-    expect(html(draftPoFixture())).toContain("DRAFT");
+  it("shows VOID and DRAFT watermarks as images, not text nodes (task 5.4)", () => {
+    // Findings 51/214: the stamp must not be a DOM text node (it polluted
+    // the PDF text layer and painted over operative text). Full pins live
+    // in tests/print-watermark.test.ts; here the render contract is that
+    // each watermarked doc carries the .pp-watermark <img> stamp.
+    for (const fixture of [voidQuoteFixture, draftPoFixture]) {
+      const markup = html(fixture());
+      expect(markup).toMatch(/<img[^>]*class="pp-watermark"[^>]*src="data:image\/svg\+xml,/);
+      expect(markup).not.toMatch(/<div class="pp-watermark"/);
+    }
   });
 
   it("statements label the number block with the party, not a document number", () => {
@@ -251,8 +258,11 @@ describe("professional print documents", () => {
     }
     expect(html(quotePrintFixture())).not.toContain(">SENT<");
     expect(html(poPrintFixture())).not.toContain(">OPEN<");
-    expect(html(draftPoFixture())).toContain("DRAFT");
-    expect(html(voidQuoteFixture())).toContain("VOID");
+    // The DRAFT/VOID state still shows — as the watermark stamp image
+    // (task 5.4: vector paths, never a text node, so the literal word no
+    // longer appears in the markup or the PDF text layer).
+    expect(html(draftPoFixture())).toMatch(/<img[^>]*class="pp-watermark"/);
+    expect(html(voidQuoteFixture())).toMatch(/<img[^>]*class="pp-watermark"/);
   });
 
   it("shows company email in the letterhead whenever it is set", () => {
