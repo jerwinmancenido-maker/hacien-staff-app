@@ -9,7 +9,12 @@ import { describe, expect, it } from "vitest";
 // A closed native select and a single-line input cannot wrap, so the full
 // selected value repeats in a wrapping .quote-selected-name line under the
 // control, phone widths only. These pins keep that line wired for every
-// details-card picker whose value can be a long name.
+// details-card picker whose value can be a long name. Fix round (F1, cold
+// review of PR #453): the census extends to the line-item Supplier
+// SearchPickers — line supplier and lot-component supplier, desktop and
+// phone — which are closed pickers in the same editor carrying long names
+// in a single-line input; they get the same repeated-name line, bound to
+// the same supplier selection state the picker displays.
 const editor = readFileSync(
   path.join(process.cwd(), "src/components/docs/QuoteEditor.tsx"),
   "utf8",
@@ -33,6 +38,28 @@ describe("quote editor closed selects stay identifiable at phone width (1656)", 
 
   it("the Contact picker repeats the full contact name under the control", () => {
     expect(editor).toContain("contacts.find((c) => c.id === h.contactId)?.name");
+  });
+
+
+  it("the line Supplier pickers (desktop and phone) repeat the full supplier name under the control", () => {
+    expect(editor).toContain("id={`sup-${i.key}`}");
+    expect(editor).toContain("id={`m-sup-${i.key}`}");
+    // Guard + body at each of the two instances.
+    expect(editor.split("(s) => s.id === i.supplierId").length - 1).toBe(4);
+    expect(editor).toContain("{(supplierList ?? []).find((s) => s.id === i.supplierId)?.name}");
+  });
+
+  it("the lot-component Supplier pickers (desktop and phone) repeat the full supplier name under the control", () => {
+    expect(editor).toContain("id={`comp-sup-${c.key}`}");
+    expect(editor).toContain("id={`m-comp-sup-${c.key}`}");
+    // Guard + body at each of the two instances.
+    expect(editor.split("(s) => s.id === c.supplierId").length - 1).toBe(4);
+    expect(editor).toContain("{(supplierList ?? []).find((s) => s.id === c.supplierId)?.name}");
+  });
+
+  it("the supplier repeated-name lines render nothing when no supplier is picked", () => {
+    expect(editor).toContain("i.supplierId && (supplierList ?? []).find((s) => s.id === i.supplierId)");
+    expect(editor).toContain("c.supplierId && (supplierList ?? []).find((s) => s.id === c.supplierId)");
   });
 
   it("the repeated-name line is hidden above phone width and wraps on a phone", () => {

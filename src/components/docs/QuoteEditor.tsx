@@ -2123,6 +2123,9 @@ export function QuoteEditor({
                                       addLabel="Add supplier"
                                       onAdd={() => openAddSupplier(i.key, c.key)}
                                     />
+                                    {c.supplierId && (supplierList ?? []).find((s) => s.id === c.supplierId) && (
+                                      <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === c.supplierId)?.name}</div>
+                                    )}
                                   </div>
                                   <div className="field">
                                     <label className="label" htmlFor={`comp-cost-${c.key}`}>
@@ -2188,6 +2191,9 @@ export function QuoteEditor({
                                   addLabel="Add supplier"
                                   onAdd={() => openAddSupplier(i.key, null)}
                                 />
+                                {i.supplierId && (supplierList ?? []).find((s) => s.id === i.supplierId) && (
+                                  <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === i.supplierId)?.name}</div>
+                                )}
                               </div>
                               <div className="field">
                                 <label className="label" htmlFor={`cost-${i.key}`}>
@@ -2549,6 +2555,9 @@ export function QuoteEditor({
                                       addLabel="Add supplier"
                                       onAdd={() => openAddSupplier(i.key, c.key)}
                                     />
+                                    {c.supplierId && (supplierList ?? []).find((s) => s.id === c.supplierId) && (
+                                      <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === c.supplierId)?.name}</div>
+                                    )}
                                   </div>
                                   <div className="field">
                                     <label className="label" htmlFor={`m-comp-cost-${c.key}`}>
@@ -2614,6 +2623,9 @@ export function QuoteEditor({
                                   addLabel="Add supplier"
                                   onAdd={() => openAddSupplier(i.key, null)}
                                 />
+                                {i.supplierId && (supplierList ?? []).find((s) => s.id === i.supplierId) && (
+                                  <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === i.supplierId)?.name}</div>
+                                )}
                               </div>
                               <div className="field">
                                 <label className="label" htmlFor={`m-cost-${i.key}`}>
