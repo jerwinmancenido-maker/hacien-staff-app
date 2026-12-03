@@ -12,16 +12,74 @@ import { describe, expect, it } from "vitest";
 // stacks and numeric values wrap whole; the booklet number loses .num.
 // These pins hold the CSS shape; the appearance is proven by the task's
 // before/after 390px captures (PR body census table).
+//
+// F-A hardening (test-only): content assertions run against
+// comment-stripped CSS. Substring-matching the raw text is blind to a
+// comment-out disablement — wrapping the pinned block in /* … */ leaves
+// every substring in place while the rule is dead in the browser (proven
+// by the #449/#450 scenario hunts: 8/8 green with the block commented
+// out). The section marker is located in the RAW text first because the
+// marker itself lives inside a header comment; the slice is then
+// stripped before the content assertions run. The few checks that
+// legitimately target comment text or raw positions (the section's
+// placement before the Release 19 section, whose name lives in ITS
+// header comment) stay on the raw text and are marked as such below.
 const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
 const billingPage = readFileSync(
   join(process.cwd(), "src/app/(app)/billing/billings/[id]/page.tsx"),
   "utf8",
 );
 
+/** Remove every CSS block comment (string-aware, mirroring css-brace-balance). */
+const stripComments = (s: string) => {
+  let out = "";
+  let state: "normal" | "comment" | "single" | "double" = "normal";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    const next = s[i + 1];
+    if (state === "comment") {
+      if (ch === "*" && next === "/") {
+        state = "normal";
+        i++;
+      }
+      continue;
+    }
+    if (state === "single") {
+      out += ch;
+      if (ch === "'") state = "normal";
+      continue;
+    }
+    if (state === "double") {
+      out += ch;
+      if (ch === '"') state = "normal";
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      state = "comment";
+      i++;
+      continue;
+    }
+    if (ch === "'") state = "single";
+    else if (ch === '"') state = "double";
+    out += ch;
+  }
+  return out;
+};
+
 const sectionStart = css.indexOf(
   "Release 20 (Done Review Step 5, task 4.1)",
 );
 const section = sectionStart >= 0 ? css.slice(sectionStart) : "";
+
+// Live (comment-stripped) views for every content assertion. The section
+// slice begins INSIDE its header comment (the marker is comment text), so
+// the comment tail up to its closing */ is dropped before stripping —
+// that text is comment by construction, never live CSS.
+const cssLive = stripComments(css);
+const sectionLive =
+  sectionStart >= 0
+    ? stripComments(section.slice(section.indexOf("*/") + 2))
+    : "";
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -49,14 +107,14 @@ const blockAfter = (selector: string, source: string) => {
 
 describe("num wrap — desktop mechanism is untouched", () => {
   it("keeps the base .num rule nowrap/right-aligned (desktop unchanged)", () => {
-    const base = blockAfter(".num {", css);
+    const base = blockAfter(".num {", cssLive);
     expect(base).toContain("white-space: nowrap");
     expect(base).toContain("text-align: right");
     expect(base).toContain("font-variant-numeric: tabular-nums");
   });
 
   it("keeps the base .kv two-column grid (desktop unchanged)", () => {
-    const base = blockAfter(".kv {", css);
+    const base = blockAfter(".kv {", cssLive);
     expect(base).toContain("grid-template-columns:");
     expect(base).toContain("140px");
   });
@@ -65,33 +123,39 @@ describe("num wrap — desktop mechanism is untouched", () => {
 describe("num wrap — phone mechanism fix lives only at phone width", () => {
   it("lives inside one @media screen and (max-width: 640px) block", () => {
     expect(sectionStart).toBeGreaterThan(-1);
-    expect(section).toContain("@media screen and (max-width: 640px)");
-    expect(section).not.toContain("@media print");
+    expect(sectionLive).toContain("@media screen and (max-width: 640px)");
+    expect(sectionLive).not.toContain("@media print");
     // The section sits BEFORE the Release 19 checkbox section, whose own
-    // pins require that section to remain the file tail.
+    // pins require that section to remain the file tail. RAW-text check:
+    // both markers live inside header comments, so this placement check
+    // legitimately reads the raw file.
     const r19 = css.indexOf("Release 19 (Done Review Step 3)");
     expect(sectionStart).toBeLessThan(r19);
-    const media = braceBlock(section, "@media screen and (max-width: 640px) {");
-    expect(section.indexOf(media) + media.length).toBeLessThan(
+    const media = braceBlock(sectionLive, "@media screen and (max-width: 640px) {");
+    expect(media).toContain(".kv");
+    // Same placement pin for the media block itself, on the RAW slice
+    // ("Release 19" is header-comment text, stripped from sectionLive).
+    const rawMedia = braceBlock(section, "@media screen and (max-width: 640px) {");
+    expect(section.indexOf(rawMedia) + rawMedia.length).toBeLessThan(
       section.indexOf("Release 19"),
     );
   });
 
   it("stacks the record meta row to a single minmax(0, 1fr) column", () => {
-    const kv = blockAfter(".kv,", section);
+    const kv = blockAfter(".kv,", sectionLive);
     expect(kv).toContain("grid-template-columns: minmax(0, 1fr)");
   });
 
   it("makes .num values inside meta rows wrap whole, left-aligned with their label", () => {
-    const num = blockAfter(".kv .num,", section);
+    const num = blockAfter(".kv .num,", sectionLive);
     expect(num).toContain("white-space: normal");
     expect(num).toContain("text-align: left");
     // Money must render whole: no ellipsis machinery on record values.
-    expect(section).not.toContain("text-overflow");
+    expect(sectionLive).not.toContain("text-overflow");
   });
 
   it("gives .stat .value the wrap-safe treatment (601)", () => {
-    const value = blockAfter(".stat .value {", section);
+    const value = blockAfter(".stat .value {", sectionLive);
     expect(value).toContain("white-space: normal");
     expect(value).toContain("overflow-wrap: break-word");
   });
