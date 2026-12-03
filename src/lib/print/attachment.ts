@@ -5,7 +5,7 @@ import { formatDate } from "@/lib/format";
 import { formatBookletNumber } from "@/lib/billing/booklet";
 import { mergeCompanyLetterhead, printCompanyBlock, printFooterIdentity } from "@/lib/print/company";
 import { qrSvg } from "@/lib/print/qr";
-import { COD_POINT2_TEXT, resolvePaymentTerm } from "@/lib/print/terms-block";
+import { resolvePaymentTerm } from "@/lib/print/terms-block";
 
 /**
  * S-64: packing list & delivery details attachment sheet.
@@ -50,9 +50,9 @@ export type AttachmentSheet = {
    * resolves the same pair in the reverse direction — the quote's own
    * value first, then the SO's.) Null when neither carries one. */
   buyerPoNumber: string | null;
-  /** COD collection line for the driver (finding 190): the order's
-   * structured term resolved through the same machinery as the printed
-   * terms block; null for every non-COD term. */
+  /** COD collection line for the driver (finding 190): this sheet's own
+   * pinned line (PACKING_LIST_COD_COLLECTION_LINE) when the order's
+   * structured term resolves to COD; null for every non-COD term. */
   codCollectionLine: string | null;
   drNumber: string;
   siNumbers: string;
@@ -104,105 +104,33 @@ export function itemMetaText(
   return text || null;
 }
 
-/** Drop a trailing ", or by bank transfer …" clause from one sentence,
- * keeping the sentence's closing period: the packing list prints no bank
- * account (see the header note), so a collection instruction must never
- * point the receiver at one. */
-const stripCodBankClause = (sentence: string): string =>
-  sentence.replace(/,?\s*\bor by bank transfer\b[^.!?]*[.!?]?$/i, ".");
-
-/** Drop a kept sentence's TRAILING payment-pointer clause (fix round 3):
- * a clause at the sentence's end, introduced by ", or" / ",or", that
- * points at a payment destination — it names a transfer, remittance,
- * deposit, bank, account or "details printed", in any phrasing (wire
- * transfer, direct deposit, fund transfer, …), not only the exact
- * "bank transfer" wording stripCodBankClause knows. The clause is cut
- * and the sentence's closing period restored, so everything before the
- * clause — including the pay-to sentence's "(against an official
- * HACIEN Sales Invoice or Collection Receipt)" parenthetical — survives
- * intact. A trailing ", or …" clause naming none of those destinations
- * is the admin's own collection wording and is left as written. */
-const stripTrailingPaymentPointerClause = (sentence: string): string => {
-  const match = sentence.match(/,\s*or\b[^.!?]*[.!?]?$/i);
-  if (!match || match.index === undefined) return sentence;
-  if (!/(transfer|remittance|deposit|bank|account|details printed)/i.test(match[0])) return sentence;
-  return `${sentence.slice(0, match.index).trimEnd()}.`;
-};
-
-/** Sanitise one shape-kept sentence before it prints: the exact
- * bank-transfer strip, then the general trailing payment-pointer strip. */
-const sanitiseKeptCodSentence = (sentence: string): string =>
-  stripTrailingPaymentPointerClause(stripCodBankClause(sentence));
-
-/** The two collection shapes a driver at the gate acts on (fix round 2:
- * a WHITELIST, not a trim). A sentence of the shared COD Point-2 wording
- * reaches this sheet ONLY when it matches one of these shapes
- * (case-insensitive anchors); every other sentence of that shared,
- * admin-editable paragraph — prepayment rules, standalone bank
- * pointers, admin notes — cannot reach this sheet as a sentence of its
- * own. Within a KEPT sentence the granularity is narrower (fix round 3,
- * PR #458 delta re-review 2, Finding 1): only a trailing ", or …"
- * payment-pointer clause is stripped (see
- * stripTrailingPaymentPointerClause); any other within-sentence edit to
- * a kept collection sentence is the admin's own collection wording and
- * prints as written. */
-type CodCollectionShape = "proportion" | "payTo";
-
-function codSentenceShape(sentence: string): CodCollectionShape | null {
-  if (/cash on delivery/i.test(sentence) && /release of goods/i.test(sentence)) return "proportion";
-  if (/pay by cash or check/i.test(sentence) && /authorized delivery representative/i.test(sentence))
-    return "payTo";
-  return null;
-}
-
-/** The whitelisted collection sentences of a COD Point-2 wording, in the
- * wording's own order, with each kept sentence's shape. Only the FIRST
- * sentence of each shape is kept, so a duplicated collection sentence
- * cannot print twice (fix round 3). Each kept sentence is sanitised
- * (trailing bank-transfer / payment-pointer clauses stripped) before it
- * is joined. */
-function whitelistedCodSentences(codText: string): { sentence: string; shape: CodCollectionShape }[] {
-  const seen = new Set<CodCollectionShape>();
-  return codText
-    .split(/(?<=[.!?])\s+/)
-    .map((sentence) => sentence.trim())
-    .filter(Boolean)
-    .flatMap((sentence) => {
-      const shape = codSentenceShape(sentence);
-      if (!shape || seen.has(shape)) return [];
-      seen.add(shape);
-      return [{ sentence: sanitiseKeptCodSentence(sentence), shape }];
-    });
-}
-
-/** The collection-only line of a COD Point-2 wording: its whitelisted
- * sentences joined, or "" when it holds neither collection shape. */
-function collectionOnlyCodText(codText: string): string {
-  return whitelistedCodSentences(codText)
-    .map((kept) => kept.sentence)
-    .join(" ");
-}
+/**
+ * The packing list's dedicated COD collection line (finding 190) —
+ * a PINNED constant owned by this sheet alone.
+ *
+ * It is NOT derived from the shared, admin-editable Settings Point-2
+ * COD wording. PR #458 fix rounds 1\u20133 derived it from that wording
+ * (blacklist filter \u2192 sentence whitelist \u2192 whitelist + clause
+ * strip); three cold delta re-reviews each found the next variation of
+ * the same harm, because the Point-2 paragraph is free text written
+ * for documents where the bank account prints \u2014 every sanitiser of
+ * it leaves the next paraphrase able to point this sheet's receiver at
+ * payment details this sheet does not print. The re-derived fix: the
+ * line below is the whole mechanism. It prints exactly as written when
+ * the order's structured term resolves to COD, and the Settings
+ * wording no longer feeds this sheet's COD line at all.
+ */
+export const PACKING_LIST_COD_COLLECTION_LINE =
+  "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final). " +
+  "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
+  "(against an official HACIEN Sales Invoice or Collection Receipt).";
 
 /** The COD collection line the driver works from (finding 190): only a
- * COD-structured term produces one. Its text is derived from the COD
- * wording the printed terms machinery uses (the pinned Settings wording,
- * whose fallback is COD_POINT2_TEXT) but built by WHITELIST from that
- * wording: only its two collection sentences may print here — the full
- * Point-2 paragraph also carries a software-prepayment sentence and a
- * bank-transfer sentence pointing at an account this sheet does not
- * print (PR #458 fix rounds 1–3). When the stored wording yields fewer
- * than both collection shapes, the line falls back to the whitelist
- * extraction of COD_POINT2_TEXT, which is exactly the pinned collection
- * line. No free-text invention here. */
-export function codCollectionLine(
-  paymentTerms?: string | null,
-  codText: string = COD_POINT2_TEXT,
-): string | null {
+ * COD-structured term produces one, and it is always this sheet's own
+ * pinned line above \u2014 never text derived from the Settings wording. */
+export function codCollectionLine(paymentTerms?: string | null): string | null {
   if (resolvePaymentTerm(paymentTerms).kind !== "COD") return null;
-  const kept = whitelistedCodSentences(codText);
-  const shapes = new Set(kept.map((k) => k.shape));
-  if (shapes.has("proportion") && shapes.has("payTo")) return kept.map((k) => k.sentence).join(" ");
-  return collectionOnlyCodText(COD_POINT2_TEXT);
+  return PACKING_LIST_COD_COLLECTION_LINE;
 }
 
 /** First non-blank of two optional print values, trimmed ("" and
@@ -302,7 +230,7 @@ export async function getAttachmentSheetModel(deliveryId: string): Promise<Attac
     salesOrderNumber: so.number,
     quoteNumber: so.quote?.number ?? null,
     buyerPoNumber: firstNonEmpty(so.buyerPoNo, so.quote?.buyerPoNo),
-    codCollectionLine: codCollectionLine(so.terms, settings.wording.termsPoint2Cod),
+    codCollectionLine: codCollectionLine(so.terms),
     drNumber: delivery.drNumber,
     siNumbers: formatSiNumbers(billings.map((b) => formatBookletNumber(b.invoiceNo))),
     deliveryDate: formatDate(new Date(ymd(delivery.deliveryDate)!)),

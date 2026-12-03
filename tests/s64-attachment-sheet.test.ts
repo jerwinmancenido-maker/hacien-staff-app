@@ -1,12 +1,60 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { codCollectionLine, firstNonEmpty, formatSiNumbers, itemMetaText, splitSerials, type AttachmentSheet } from "@/lib/print/attachment";
+import { codCollectionLine, firstNonEmpty, formatSiNumbers, getAttachmentSheetModel, itemMetaText, splitSerials, type AttachmentSheet } from "@/lib/print/attachment";
 import { COD_POINT2_TEXT } from "@/lib/print/terms-block";
 import { PackingListDocument } from "@/components/docs/PackingListDocument";
 import { QR_CAPTION } from "@/lib/print/qr";
+
+// Seam for the model-builder pins in the task-5.8 block below: the DB
+// and the Settings store are mocked so getAttachmentSheetModel runs
+// against a snapshot whose Point-2 COD wording the test controls (the
+// "hostile snapshot"). No other test in this file touches either seam.
+const seam = vi.hoisted(() => ({ terms: "COD" as string | null, codText: "" }));
+
+vi.mock("@/lib/db", () => ({
+  db: {
+    delivery: {
+      findUnique: async () => ({
+        id: "delivery-seam",
+        voidedAt: null,
+        drNumber: "DR-SEAM",
+        deliveryDate: new Date("2026-11-21T00:00:00.000Z"),
+        receivedBy: null,
+        items: [],
+        salesOrder: {
+          id: "so-seam",
+          number: "SO-SEAM",
+          settingsVersionId: null,
+          deliveryAddress: "1 Seam Street",
+          terms: seam.terms,
+          buyerPoNo: null,
+          customer: { name: "Seam Customer", address: null },
+          contact: null,
+          quote: null,
+        },
+      }),
+    },
+    quoteItem: { findMany: async () => [] },
+    billing: { findMany: async () => [] },
+  },
+}));
+
+vi.mock("@/lib/settings", async () => {
+  const { DEFAULT_SETTINGS } = await import("@/lib/settings/defaults");
+  const snapshot = () => ({
+    settings: {
+      ...DEFAULT_SETTINGS,
+      wording: { ...DEFAULT_SETTINGS.wording, termsPoint2Cod: seam.codText },
+    },
+  });
+  return {
+    getSettingsSnapshot: async () => snapshot(),
+    getSettingsVersion: async () => snapshot(),
+  };
+});
 
 const root = process.cwd();
 const src = (p: string) => readFileSync(join(root, p), "utf8");
@@ -387,130 +435,92 @@ describe("S-64 attachment sheet — Received by block (mock v2 fields)", () => {
   });
 });
 
-// Step 5 task 5.8 (findings 173/190): COD line derivation + model wiring.
-describe("S-64 attachment sheet \u2014 COD line derivation (task 5.8)", () => {
+// Step 5 task 5.8 (findings 173/190): COD line + model wiring.
+//
+// RE-DERIVED FIX (PR #458, replacing fix rounds 1\u20133): the packing
+// list's COD line is a dedicated pinned constant in attachment.ts,
+// independent of the Settings Point-2 wording. Rounds 1\u20133 derived
+// the line from that shared, admin-editable wording (blacklist filter
+// \u2192 sentence whitelist \u2192 whitelist + clause strip) and three
+// cold delta re-reviews each found the next variation of the same
+// harm: the wording is free text written for documents where the bank
+// account prints, so any derivation from it can point this sheet's
+// receiver at payment details this sheet does not print. The pins
+// below state the new contract.
+describe("S-64 attachment sheet \u2014 COD line (task 5.8, re-derived pinned line)", () => {
   const model = src("src/lib/print/attachment.ts");
 
-  // The collection-only line pinned from COD_POINT2_TEXT: the COD
-  // sentence and the pay-to sentence, WITHOUT the software-prepayment
-  // sentence and WITHOUT the bank-transfer clause (the packing list
-  // prints no bank account — PR #458 fix round).
+  // The pinned line, stated here as a test-local literal INDEPENDENT of
+  // the production constant (never imported as its own expectation):
+  // if either text drifts, these pins fail.
   const COD_COLLECTION_LINE =
     "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final). " +
     "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
     "(against an official HACIEN Sales Invoice or Collection Receipt).";
 
-  it("COD line comes only from a COD-structured term, using the terms machinery's COD text", () => {
+  it("COD line is the pinned line for a COD-structured term, null for every other term", () => {
     expect(codCollectionLine("COD")).toBe(COD_COLLECTION_LINE);
     expect(codCollectionLine("cod")).toBe(COD_COLLECTION_LINE);
-    expect(codCollectionLine("COD", "PINNED COD WORDING")).toBe(COD_COLLECTION_LINE);
     expect(codCollectionLine("Net 30 (approved accounts only)")).toBeNull();
     expect(codCollectionLine("50% down, 50% on delivery")).toBeNull();
     expect(codCollectionLine(null)).toBeNull();
     expect(codCollectionLine("")).toBeNull();
   });
 
-  it("COD line carries the collection sentences only — no bank transfer, no software prepayment", () => {
+  it("the pinned line is collection-only \u2014 no bank pointer, no software prepayment", () => {
     const line = codCollectionLine("COD");
     expect(line).toContain("100% Cash on Delivery (COD) upon release of goods");
     expect(line).toContain("authorized delivery representative");
     expect(line).not.toContain("bank transfer");
     expect(line).not.toContain("account printed");
     expect(line).not.toContain("Software and special orders");
-    // The full paragraph itself is untouched — only this sheet trims it.
+    // The shared Point-2 paragraph itself is untouched \u2014 it still
+    // carries its bank-transfer sentence for the documents that print
+    // the bank block; only this sheet no longer derives from it.
     expect(COD_POINT2_TEXT).toContain("bank transfer");
   });
 
-  it("extra sentences in a Settings wording override are EXCLUDED — only the two collection sentences print (fix round 2, whitelist)", () => {
-    const collectionPair =
-      "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final). " +
-      "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
-      "(against an official HACIEN Sales Invoice or Collection Receipt), or by bank transfer only to the account printed on this document.";
-    const extras: [string, string][] = [
-      // (i) the delta review's wire-transfer paraphrase of Finding 1's bank pointer
-      ["wire transfer paraphrase", "Pay by cash to our representative, or by wire transfer to the bank details printed on this document."],
-      // (ii) the delta review's paraphrased prepayment rule
-      ["digital prepayment paraphrase", "Digital products: 100% prepaid before dispatch."],
-      // (iii) a benign admin note
-      ["admin note", "Admin note: gate closes at 5 PM."],
-    ];
-    for (const [label, extra] of extras) {
-      const line = codCollectionLine("COD", `${collectionPair} ${extra}`);
-      expect(line, label).toBe(COD_COLLECTION_LINE);
-      expect(line, label).not.toContain(extra);
-    }
-    // All three extras at once, plus the software sentence: still exactly the pair.
-    const combined = codCollectionLine(
-      "COD",
-      `${collectionPair} Software and special orders: 100% before we order. ${extras.map(([, e]) => e).join(" ")}`,
-    );
-    expect(combined).toBe(COD_COLLECTION_LINE);
-    expect(combined).not.toContain("wire transfer");
-    expect(combined).not.toContain("Digital products");
-    expect(combined).not.toContain("Admin note");
-    expect(combined).not.toContain("Software and special orders");
+  it("the Settings point-2 wording no longer feeds the sheet \u2014 no derivation seam remains in the model source", () => {
+    expect(model).not.toContain("termsPoint2Cod");
+    expect(model).not.toContain("collectionOnlyCodText");
+    expect(model).not.toContain("whitelistedCodSentences");
+    expect(model).toContain("codCollectionLine: codCollectionLine(so.terms)");
   });
 
-  it("a stored wording missing one collection shape falls back to the full default collection line", () => {
-    // Only the proportion sentence, reworded (90%): the pay-to shape is
-    // absent, so the stored wording does not print at all — the full
-    // default line does, not the reworded fragment.
-    const onlyProportion = "Payment: 90% Cash on Delivery (COD) upon release of goods.";
-    const line = codCollectionLine("COD", onlyProportion);
-    expect(line).toBe(COD_COLLECTION_LINE);
-    expect(line).not.toContain("90%");
-    // Only the pay-to sentence: likewise incomplete, same fallback.
-    const onlyPayTo =
-      "Pay by cash or check payable to the name on this document only to our authorized delivery representative.";
-    expect(codCollectionLine("COD", onlyPayTo)).toBe(COD_COLLECTION_LINE);
-  });
-
-  it("a paraphrased bank-pointer clause INSIDE the pay-to sentence is stripped (fix round 3, delta re-review 2 probe K)", () => {
-    const proportion =
-      "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final).";
-    // Probe K verbatim: the default pay-to sentence with its bank clause
-    // reworded by one word ("bank transfer" -> "wire transfer").
-    const payToProbeK =
-      "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
-      "(against an official HACIEN Sales Invoice or Collection Receipt), or by wire transfer to the bank details printed on this document.";
-    const line = codCollectionLine("COD", `${proportion} ${payToProbeK}`);
-    expect(line).toBe(COD_COLLECTION_LINE);
-    expect(line).not.toContain("wire transfer");
-    expect(line).not.toContain("bank details printed");
-  });
-
-  it("other within-sentence bank-pointer paraphrases are stripped the same way (fix round 3)", () => {
-    const proportion =
-      "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final).";
-    const payToBase =
-      "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
-      "(against an official HACIEN Sales Invoice or Collection Receipt)";
-    const variants: [string, string][] = [
-      ["direct deposit", ", or by direct deposit to the account on file."],
-      ["fund transfer", ", or by fund transfer using the details printed on this document."],
-    ];
-    for (const [label, clause] of variants) {
-      const line = codCollectionLine("COD", `${proportion} ${payToBase}${clause}`);
-      expect(line, label).toBe(COD_COLLECTION_LINE);
-      expect(line, label).not.toContain("deposit");
-      expect(line, label).not.toContain("fund transfer");
-    }
-  });
-
-  it("a duplicated collection sentence prints only once — first per shape wins (fix round 3)", () => {
+  it("hostile Settings point-2 wordings cannot reach the sheet's COD line (real model builder, hostile snapshot)", async () => {
     const proportion =
       "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final).";
     const payTo =
       "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
-      "(against an official HACIEN Sales Invoice or Collection Receipt).";
-    const line = codCollectionLine("COD", `${proportion} ${proportion} ${payTo}`);
-    expect(line).toBe(COD_COLLECTION_LINE);
-    expect(line?.split(proportion).length).toBe(2);
-  });
-
-  it("falls back to the pinned default collection line when the stored wording holds no collection sentence", () => {
-    expect(codCollectionLine("COD", "Software and special orders: 100% before we order.")).toBe(COD_COLLECTION_LINE);
-    expect(codCollectionLine("COD", "")).toBe(COD_COLLECTION_LINE);
+      "(against an official HACIEN Sales Invoice or Collection Receipt)";
+    const hostile: [string, string][] = [
+      // The full default paragraph, bank-transfer sentence included.
+      ["full default paragraph", COD_POINT2_TEXT],
+      // Delta re-review 2 probe K: wire-transfer pay-to clause.
+      ["probe K wire transfer", `${proportion} ${payTo}, or by wire transfer to the bank details printed on this document.`],
+      // Delta re-review 3 Finding 2: GCash pointer, no bank vocabulary.
+      ["GCash pointer", `${proportion} ${payTo}, or via GCash to the number printed on this document.`],
+      // Delta re-review 3 Finding 3: pointer clause mid-sentence.
+      [
+        "mid-sentence pointer",
+        `${proportion} Pay by cash or check payable to the name on this document, or by wire transfer to the bank details printed on this document, only to our authorized delivery representative (against an official HACIEN Sales Invoice or Collection Receipt).`,
+      ],
+      // Software-only wording: no collection sentence at all.
+      ["software-only wording", "Software and special orders: 100% before we order."],
+      // Empty wording.
+      ["empty wording", ""],
+    ];
+    for (const [label, wording] of hostile) {
+      seam.codText = wording;
+      seam.terms = "COD";
+      const sheet = await getAttachmentSheetModel("delivery-seam");
+      expect(sheet?.codCollectionLine, label).toBe(COD_COLLECTION_LINE);
+    }
+    // With the same hostile snapshot, a non-COD term prints no line.
+    seam.codText = COD_POINT2_TEXT;
+    seam.terms = "Net 30 (approved accounts only)";
+    const netSheet = await getAttachmentSheetModel("delivery-seam");
+    expect(netSheet?.codCollectionLine).toBeNull();
   });
 
   it("buyer PO falls back to the quote's value when the SO's is blank (fix round, finding 3)", () => {
@@ -526,6 +536,6 @@ describe("S-64 attachment sheet \u2014 COD line derivation (task 5.8)", () => {
     expect(model).toContain("quote: { select: { number: true, buyerPoNo: true, deliveryNotes: true, warrantyNotes: true } }");
     expect(model).toContain("quoteNumber: so.quote?.number ?? null");
     expect(model).toContain("buyerPoNumber: firstNonEmpty(so.buyerPoNo, so.quote?.buyerPoNo)");
-    expect(model).toContain("codCollectionLine: codCollectionLine(so.terms, settings.wording.termsPoint2Cod)");
+    expect(model).toContain("codCollectionLine: codCollectionLine(so.terms)");
   });
 });
