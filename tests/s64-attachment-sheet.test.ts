@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { formatSiNumbers, itemMetaText, splitSerials, type AttachmentSheet } from "@/lib/print/attachment";
+import { codCollectionLine, formatSiNumbers, itemMetaText, splitSerials, type AttachmentSheet } from "@/lib/print/attachment";
+import { COD_POINT2_TEXT } from "@/lib/print/terms-block";
 import { PackingListDocument } from "@/components/docs/PackingListDocument";
 import { QR_CAPTION } from "@/lib/print/qr";
 
@@ -105,6 +106,9 @@ describe("S-64 attachment sheet — lot parts, contact, whole quantities", () =>
       receivedBy: "Juan Dela Cruz",
       customerName: "Acme Corporation",
       customerAddress: "123 Gate Street, Pasig",
+      quoteNumber: "QT-2026-0007",
+      buyerPoNumber: "PO-BUYER-441",
+      codCollectionLine: null,
       contactName: "Maria Santos",
       contactPhone: "0917 123 4567",
       items: [
@@ -184,6 +188,32 @@ describe("S-64 attachment sheet — lot parts, contact, whole quantities", () =>
     expect(html).not.toContain("2.00 pc");
     expect(html).not.toContain("3.00 pc");
   });
+
+  it("renders the quote number and buyer PO in the meta strip (findings 173/190)", () => {
+    const html = renderToStaticMarkup(createElement(PackingListDocument, { sheet: sheetFixture() }));
+    expect(html).toContain("Quote no.");
+    expect(html).toContain("QT-2026-0007");
+    expect(html).toContain("Buyer PO no.");
+    expect(html).toContain("PO-BUYER-441");
+  });
+
+  it("renders clean blanks (no meta cells) when quote and buyer PO are absent", () => {
+    const html = renderToStaticMarkup(
+      createElement(PackingListDocument, { sheet: sheetFixture({ quoteNumber: null, buyerPoNumber: null }) }),
+    );
+    expect(html).not.toContain("Quote no.");
+    expect(html).not.toContain("Buyer PO no.");
+  });
+
+  it("renders the COD collection line for the driver only when the sheet carries one (finding 190)", () => {
+    const cod = renderToStaticMarkup(
+      createElement(PackingListDocument, { sheet: sheetFixture({ codCollectionLine: COD_POINT2_TEXT }) }),
+    );
+    expect(cod).toContain("Collect on delivery (COD): ");
+    expect(cod).toContain("100% Cash on Delivery (COD)");
+    const plain = renderToStaticMarkup(createElement(PackingListDocument, { sheet: sheetFixture() }));
+    expect(plain).not.toContain("Collect on delivery (COD)");
+  });
 });
 
 // VR1 D18: brand/model/SKU reached no print. The packing list now prints
@@ -216,6 +246,9 @@ describe("S-64 attachment sheet — catalog identity (D18)", () => {
       deliveryId: "del-1",
       salesOrderId: "so-1",
       salesOrderNumber: "SO-2026-0001",
+      quoteNumber: null,
+      buyerPoNumber: null,
+      codCollectionLine: null,
       drNumber: "10452",
       siNumbers: "10",
       deliveryDate: "November 21, 2026",
@@ -285,6 +318,9 @@ describe("S-64 attachment sheet — Received by block (mock v2 fields)", () => {
       deliveryId: "del-1",
       salesOrderId: "so-1",
       salesOrderNumber: "SO-2026-0001",
+      quoteNumber: null,
+      buyerPoNumber: null,
+      codCollectionLine: null,
       drNumber: "10452",
       siNumbers: "10",
       deliveryDate: "November 21, 2026",
@@ -342,5 +378,27 @@ describe("S-64 attachment sheet — Received by block (mock v2 fields)", () => {
     // "Delivery date" cell is a different, earlier part of the sheet).
     expect(html.slice(timeAt, timeAt + 40)).not.toContain("November 21, 2026");
     expect(html).not.toContain("Juan Dela Cruz");
+  });
+});
+
+// Step 5 task 5.8 (findings 173/190): COD line derivation + model wiring.
+describe("S-64 attachment sheet \u2014 COD line derivation (task 5.8)", () => {
+  const model = src("src/lib/print/attachment.ts");
+
+  it("COD line comes only from a COD-structured term, using the terms machinery's COD text", () => {
+    expect(codCollectionLine("COD")).toBe(COD_POINT2_TEXT);
+    expect(codCollectionLine("cod")).toBe(COD_POINT2_TEXT);
+    expect(codCollectionLine("COD", "PINNED COD WORDING")).toBe("PINNED COD WORDING");
+    expect(codCollectionLine("Net 30 (approved accounts only)")).toBeNull();
+    expect(codCollectionLine("50% down, 50% on delivery")).toBeNull();
+    expect(codCollectionLine(null)).toBeNull();
+    expect(codCollectionLine("")).toBeNull();
+  });
+
+  it("model loads quote number, buyer PO (SO first, quote fallback) and SO terms", () => {
+    expect(model).toContain("quote: { select: { number: true, buyerPoNo: true, deliveryNotes: true, warrantyNotes: true } }");
+    expect(model).toContain("quoteNumber: so.quote?.number ?? null");
+    expect(model).toContain("buyerPoNumber: so.buyerPoNo ?? so.quote?.buyerPoNo ?? null");
+    expect(model).toContain("codCollectionLine: codCollectionLine(so.terms, settings.wording.termsPoint2Cod)");
   });
 });

@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/format";
 import { formatBookletNumber } from "@/lib/billing/booklet";
 import { mergeCompanyLetterhead, printCompanyBlock, printFooterIdentity } from "@/lib/print/company";
 import { qrSvg } from "@/lib/print/qr";
+import { COD_POINT2_TEXT, resolvePaymentTerm } from "@/lib/print/terms-block";
 
 /**
  * S-64: packing list & delivery details attachment sheet.
@@ -40,6 +41,18 @@ export type AttachmentSheet = {
   deliveryId: string;
   salesOrderId: string;
   salesOrderNumber: string;
+  /** Source quotation number (findings 173/190): the packing list is the
+   * paper the receiver reconciles against the quote; null on
+   * store-converted orders with no source quote. */
+  quoteNumber: string | null;
+  /** Buyer / customer PO reference from the sales order (falling back to
+   * the source quote's, mirroring the quote print's own fallback in
+   * views.ts); null when neither carries one. */
+  buyerPoNumber: string | null;
+  /** COD collection line for the driver (finding 190): the order's
+   * structured term resolved through the same machinery as the printed
+   * terms block; null for every non-COD term. */
+  codCollectionLine: string | null;
   drNumber: string;
   siNumbers: string;
   deliveryDate: string;
@@ -90,6 +103,17 @@ export function itemMetaText(
   return text || null;
 }
 
+/** The COD collection line the driver works from (finding 190): only a
+ * COD-structured term produces one, and its text is exactly the COD
+ * wording the printed terms machinery uses (the pinned Settings wording,
+ * whose fallback is COD_POINT2_TEXT) — no free-text invention here. */
+export function codCollectionLine(
+  paymentTerms?: string | null,
+  codText: string = COD_POINT2_TEXT,
+): string | null {
+  return resolvePaymentTerm(paymentTerms).kind === "COD" ? codText : null;
+}
+
 /** SI numbers for the title line: linked manual SI numbers, or a blank when none yet. */
 export function formatSiNumbers(invoiceNos: string[]): string {
   const nos = invoiceNos.map((n) => n.trim()).filter(Boolean);
@@ -134,9 +158,11 @@ export async function getAttachmentSheetModel(deliveryId: string): Promise<Attac
           number: true,
           settingsVersionId: true,
           deliveryAddress: true,
+          terms: true,
+          buyerPoNo: true,
           customer: { select: { name: true, address: true } },
           contact: { select: { name: true, phone: true } },
-          quote: { select: { deliveryNotes: true, warrantyNotes: true } },
+          quote: { select: { number: true, buyerPoNo: true, deliveryNotes: true, warrantyNotes: true } },
         },
       },
     },
@@ -173,6 +199,9 @@ export async function getAttachmentSheetModel(deliveryId: string): Promise<Attac
     deliveryId: delivery.id,
     salesOrderId: so.id,
     salesOrderNumber: so.number,
+    quoteNumber: so.quote?.number ?? null,
+    buyerPoNumber: so.buyerPoNo ?? so.quote?.buyerPoNo ?? null,
+    codCollectionLine: codCollectionLine(so.terms, settings.wording.termsPoint2Cod),
     drNumber: delivery.drNumber,
     siNumbers: formatSiNumbers(billings.map((b) => formatBookletNumber(b.invoiceNo))),
     deliveryDate: formatDate(new Date(ymd(delivery.deliveryDate)!)),

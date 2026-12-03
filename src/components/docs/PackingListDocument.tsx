@@ -59,7 +59,28 @@ export function PackingListDocument({ sheet }: { sheet: AttachmentSheet }) {
           <div className="pp-meta-label">Delivery date</div>
           <div className="pp-meta-value">{sheet.deliveryDate}</div>
         </div>
+        {sheet.quoteNumber ? (
+          <div className="pp-meta-cell">
+            <div className="pp-meta-label">Quote no.</div>
+            <div className="pp-meta-value">{sheet.quoteNumber}</div>
+          </div>
+        ) : null}
+        {sheet.buyerPoNumber ? (
+          <div className="pp-meta-cell">
+            <div className="pp-meta-label">Buyer PO no.</div>
+            <div className="pp-meta-value">{sheet.buyerPoNumber}</div>
+          </div>
+        ) : null}
       </div>
+
+      {sheet.codCollectionLine ? (
+        <section className="pp-notes">
+          <div className="pp-note-row">
+            <span className="pp-label-inline">Collect on delivery (COD): </span>
+            <span className="pp-pre">{sheet.codCollectionLine}</span>
+          </div>
+        </section>
+      ) : null}
 
       <section className="pp-party-grid" aria-label="Customer and delivery address">
         <div className="pp-party-box">
