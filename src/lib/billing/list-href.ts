@@ -3,6 +3,28 @@
  * same param names; Billings adds customerId (a hidden filter threaded from
  * the customer page) and page/pageSize for its pager.
  */
+/**
+ * True when any list filter is active (text query, status, the customerId
+ * threaded from the customer page, or a date bound). The billing lists use
+ * this to branch their empty state: an active filter with zero rows is a
+ * "No matches" state, not the genuine empty-database state — the pattern the
+ * sales-order list already proves. Shared here so Billings, Collections and
+ * any sibling billing list branch identically instead of copying the check.
+ */
+export function billingListIsFiltered(s: BillingListSearch): boolean {
+  return !!(s.q || s.status || s.customerId || s.from || s.to);
+}
+
+/**
+ * The no-result line for a filtered billing list, naming the query when one
+ * is active (the SO list's proven wording, with the query folded in).
+ */
+export function billingNoMatchesLine(q?: string): string {
+  return q
+    ? `No matches for "${q}" — try another number or customer, or clear the filter.`
+    : "Try another number or customer, or clear the filter.";
+}
+
 export type BillingListSearch = {
   q?: string;
   status?: string;
