@@ -6,7 +6,7 @@
 import { db, type Tx } from "../db";
 import { writeAudit } from "../audit";
 import { assertCan, assertCanVoid, type PermissionUser } from "../permissions";
-import { bookletRangeError, formatBookletNumber, parseBookletSerial } from "../billing/booklet";
+import { bookletRangeError, formatBookletNumber, formatSerialDisplay, parseBookletSerial } from "../billing/booklet";
 import { DocRuleError, DOC_TX, money, withTxRetry, ymd } from "../documents/common";
 import { applyDelivery, checkDelivery, type OpenDeliveryLine } from "../sales-orders/delivery";
 import { getSettingsSnapshot } from "../settings";
@@ -316,18 +316,59 @@ export async function searchDeliveries(qRaw: string) {
     orderBy: [{ deliveryDate: "desc" }, { createdAt: "desc" }],
     take: 50,
   });
+  let merged = rows;
+  if (serial != null) {
+    // Precision (fix round): the broad query above takes the 50 newest
+    // substring matches BEFORE the parsed-serial filter runs, so an older
+    // delivery carrying the exact serial could be crowded out and never
+    // considered. Fetch the plausible stored spellings of the parsed serial
+    // directly (staff type the serial as "5", "DR-5" or padded "DR-005")
+    // and merge them in, deduped by id, before filtering and capping.
+    const spellings = [
+      ...new Set(
+        [
+          String(serial),
+          `DR-${serial}`,
+          `DR${serial}`,
+          formatSerialDisplay(String(serial)),
+          formatSerialDisplay(`DR-${serial}`),
+        ].filter((x): x is string => !!x),
+      ),
+    ];
+    const exactRows = await db.delivery.findMany({
+      where: { drNumber: { in: spellings } },
+      include: {
+        salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } },
+      },
+      orderBy: [{ deliveryDate: "desc" }, { createdAt: "desc" }],
+    });
+    const seen = new Set(rows.map((r) => r.id));
+    merged = [...rows, ...exactRows.filter((r) => !seen.has(r.id))];
+  }
   const ql = q.toLowerCase();
   const matched =
     serial == null
-      ? rows
-      : rows.filter(
+      ? merged
+      : merged.filter(
           (r) =>
             parseBookletSerial(r.drNumber) === serial ||
             r.drNumber.toLowerCase().includes(ql) ||
             r.salesOrder.number.toLowerCase().includes(ql) ||
             r.salesOrder.customer.name.toLowerCase().includes(ql),
         );
-  return matched.slice(0, 25).map((d) => ({
+  // Precision (fix round): when the query parses as a booklet serial, exact
+  // parsed-serial matches rank BEFORE substring/other matches (stable sort,
+  // so the existing newest-first order is kept inside each rank). Non-serial
+  // queries keep the plain newest-first house order unchanged.
+  const ranked =
+    serial == null
+      ? matched
+      : [...matched].sort(
+          (a, b) =>
+            (parseBookletSerial(a.drNumber) === serial ? 0 : 1) -
+            (parseBookletSerial(b.drNumber) === serial ? 0 : 1),
+        );
+  return ranked.slice(0, 25).map((d) => ({
     id: d.id,
     drNumber: d.drNumber,
     deliveryDate: ymd(d.deliveryDate)!,
