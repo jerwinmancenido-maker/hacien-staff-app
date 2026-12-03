@@ -110,12 +110,19 @@ function toSnapshot(v: SettingsVersionRecord): SettingsSnapshot {
         // signed-in page, and a corrective save reads the snapshot first).
         // Coerce just that one stored value to "" so reads succeed and the
         // field can be corrected by a normal save; the strict refine on the
-        // company section still refuses any NEW implausible website.
+        // company section still refuses any NEW implausible website. The
+        // stored value is kept verbatim only when it would pass the field
+        // schema itself: a string whose trimmed form is "" or is plausible
+        // AND within the 191-char cap — a non-string, implausible, or
+        // overlong stored value is coerced the same way.
         const stored = merged.website;
-        if (typeof stored === "string" && stored.trim() !== "" && !isPlausibleWebsite(stored.trim())) {
-          return { ...merged, website: "" };
+        if (typeof stored === "string") {
+          const trimmed = stored.trim();
+          if (trimmed === "" || (isPlausibleWebsite(trimmed) && trimmed.length <= 191)) {
+            return merged;
+          }
         }
-        return merged;
+        return { ...merged, website: "" };
       })(),
       identity: { ...DEFAULT_SETTINGS.identity, ...(v.data as Partial<Settings>).identity },
       wording: { ...DEFAULT_SETTINGS.wording, ...(v.data as Partial<Settings>).wording },
