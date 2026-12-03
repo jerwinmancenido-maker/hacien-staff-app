@@ -581,10 +581,13 @@ model EmailSuppression {
   @@index([email])
 }
 
-// Q16 S-95: duplicate prevention for order texts. One row per event that
-// was actually sent (confirmed = SO id, delivered = delivery id that made
-// the SO fully delivered, payment = collection id). A failed / not-sent
-// attempt creates no row, so an Admin retry from the send log is not blocked.
+// Q16 S-95: duplicate prevention for order texts. One row per event
+// (confirmed = SO id, delivered = delivery id that made the SO fully
+// delivered, payment = collection id). The row is created as a claim
+// BEFORE the provider call (finding 1651) and then follows the `state`
+// lifecycle below: a failed send leaves the row in 'released', so an
+// Admin retry from the send log can claim the event again; only a
+// 'sent' row blocks the event forever.
 model OrderTextSent {
   id           String   @id @default(cuid())
   eventKey     String   @unique @db.VarChar(191)
@@ -595,6 +598,13 @@ model OrderTextSent {
   // Claim lifecycle (finding 1651): claimed -> sent | released.
   // Default 'sent' preserves the pre-claim meaning of existing rows.
   state        String   @default("sent") @db.VarChar(20)
+  // Ownership fence for the live claim: stamped when a claim is created
+  // and re-stamped on every takeover / release-reclaim. confirm/release
+  // only apply while the row still carries the caller's stamp, so a
+  // stale owner whose provider call outlived the claim TTL cannot flip
+  // the new owner's claim. NULL on rows written before this column
+  // existed; a NULL-stamped claim counts as expired (takeable).
+  claimedAt    DateTime?
 
   @@index([salesOrderId])
 }

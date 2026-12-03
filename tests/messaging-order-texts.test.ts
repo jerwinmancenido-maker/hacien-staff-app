@@ -34,23 +34,24 @@ function memDedup(): OrderTextDedupStore & { rows: Map<string, { state: string; 
     claim(input: { eventKey: string }) {
       const row = rows.get(input.eventKey);
       if (!row) {
-        rows.set(input.eventKey, { state: "claimed", claimedAt: Date.now() });
-        return Promise.resolve(true);
+        const stamp = Date.now();
+        rows.set(input.eventKey, { state: "claimed", claimedAt: stamp });
+        return Promise.resolve(new Date(stamp));
       }
       if (row.state === "released" || (row.state === "claimed" && Date.now() - row.claimedAt > ORDER_TEXT_CLAIM_TTL_MS)) {
         row.state = "claimed";
         row.claimedAt = Date.now();
-        return Promise.resolve(true);
+        return Promise.resolve(new Date(row.claimedAt));
       }
-      return Promise.resolve(false);
+      return Promise.resolve(null);
     },
-    async confirm(eventKey: string) {
+    async confirm(eventKey: string, claimedAt: Date) {
       const row = rows.get(eventKey);
-      if (row?.state === "claimed") row.state = "sent";
+      if (row?.state === "claimed" && row.claimedAt === claimedAt.getTime()) row.state = "sent";
     },
-    async release(eventKey: string) {
+    async release(eventKey: string, claimedAt: Date) {
       const row = rows.get(eventKey);
-      if (row?.state === "claimed") row.state = "released";
+      if (row?.state === "claimed" && row.claimedAt === claimedAt.getTime()) row.state = "released";
     },
   };
 }
@@ -222,13 +223,34 @@ describe("order text claim-first dedup (finding 1651)", () => {
   it("an expired claim (owner died mid-send) can be taken over, a live claim cannot", async () => {
     const dedup = memDedup();
     const claimInput = { eventKey: "confirmed:so-1", kind: "confirmed" as const, salesOrderId: "so-1", sourceId: "so-1" };
-    expect(await dedup.claim(claimInput)).toBe(true);
-    expect(await dedup.claim(claimInput)).toBe(false);
+    expect(await dedup.claim(claimInput)).not.toBeNull();
+    expect(await dedup.claim(claimInput)).toBeNull();
     // Age the claim past the TTL, as a crashed process would leave it.
     const row = dedup.rows.get("confirmed:so-1");
     if (row) row.claimedAt = Date.now() - ORDER_TEXT_CLAIM_TTL_MS - 1;
-    expect(await dedup.claim(claimInput)).toBe(true);
-    expect(await dedup.claim(claimInput)).toBe(false);
+    expect(await dedup.claim(claimInput)).not.toBeNull();
+    expect(await dedup.claim(claimInput)).toBeNull();
+  });
+
+  it("a stale owner's confirm/release cannot touch the new owner's claim (fix round)", async () => {
+    const dedup = memDedup();
+    const claimInput = { eventKey: "confirmed:so-1", kind: "confirmed" as const, salesOrderId: "so-1", sourceId: "so-1" };
+    // Seed A's claim directly with an old stamp, exactly as a claim whose
+    // provider call hung past the TTL would look.
+    const stampA = new Date(Date.now() - ORDER_TEXT_CLAIM_TTL_MS - 1000);
+    dedup.rows.set("confirmed:so-1", { state: "claimed", claimedAt: stampA.getTime() });
+    // B takes over.
+    const stampB = await dedup.claim(claimInput);
+    expect(stampB).toBeInstanceOf(Date);
+    // A's stale release and stale confirm both fire: neither may touch
+    // B's live claim.
+    await dedup.release(claimInput.eventKey, stampA);
+    expect(dedup.rows.get("confirmed:so-1")?.state).toBe("claimed");
+    await dedup.confirm(claimInput.eventKey, stampA);
+    expect(dedup.rows.get("confirmed:so-1")?.state).toBe("claimed");
+    // B's own confirm still works.
+    await dedup.confirm(claimInput.eventKey, stampB as Date);
+    expect(dedup.rows.get("confirmed:so-1")?.state).toBe("sent");
   });
 
   it("a throwing send also releases the claim", async () => {
