@@ -79,35 +79,30 @@ describe("menu clamp — phone fix lives only at phone width", () => {
     expect(css.split("Step 5 task 4.2 (finding 1654").length).toBe(2);
   });
 
-  it("lives inside one @media screen and (max-width: 640px) block", () => {
-    const mediaStart = section.indexOf("@media screen and (max-width: 640px) {");
-    expect(mediaStart).toBeGreaterThan(-1);
-    // The prose header before the media block carries no rule of its own:
-    // the clamp exists only inside the phone-width block, so it cannot
-    // leak to desktop widths or print.
-    expect(section.slice(0, mediaStart)).not.toContain("left: 0;");
-    const media = braceBlock(section, "@media screen and (max-width: 640px) {");
-    expect(squash(media)).toContain(".menu {");
-    expect(media).not.toContain("@media print");
+  it("lives inside the existing phone screen block, not a new one", () => {
+    // tests/phone-ui-scale.test.ts reads the FIRST max-width: 640px
+    // screen block in the file as the phone-scale block, so the clamp
+    // rides inside that block instead of opening an earlier one.
+    const phoneBlock = braceBlock(css, "@media screen and (max-width: 640px) {");
+    expect(phoneBlock).toContain("--ui-scale: 0.65;");
+    expect(phoneBlock).toContain("Step 5 task 4.2 (finding 1654");
+    expect(sectionStart).toBeGreaterThan(
+      css.indexOf("@media screen and (max-width: 640px) {"),
+    );
   });
 
   it("anchors the menu to the wrap's left edge at phone width", () => {
-    const media = braceBlock(section, "@media screen and (max-width: 640px) {");
-    const menu = blockAfter(".menu {", media);
+    const menu = blockAfter(".menu {", section);
     expect(menu).toContain("left: 0");
     expect(menu).toContain("right: auto");
   });
 
   it("caps the menu width to the viewport at phone width", () => {
-    const media = braceBlock(section, "@media screen and (max-width: 640px) {");
-    const menu = blockAfter(".menu {", media);
+    const menu = blockAfter(".menu {", section);
     expect(menu).toContain("max-width: calc(100vw -");
   });
 
-  it("sits near the menu rules, before the Release 19 tail section", () => {
-    const menuRules = css.indexOf("/* Actions ▾ dropdown */");
-    expect(menuRules).toBeGreaterThan(-1);
-    expect(sectionStart).toBeGreaterThan(menuRules);
+  it("sits before the Release 19 tail section", () => {
     const r19 = css.indexOf("Release 19 (Done Review Step 3)");
     if (r19 > -1) expect(sectionStart).toBeLessThan(r19);
   });

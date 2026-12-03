@@ -4165,26 +4165,6 @@ pre.json {
   color: var(--red);
 }
 
-/* Step 5 task 4.2 (finding 1654, Major): the record Actions menu ran off
-   the LEFT edge at phone width — measured left = -32px on SO-2026-0002 at
-   390px, every label sliced. At phone width the record header stacks and
-   .menu-wrap lands at the left edge of the viewport (x = 10px), while the
-   desktop rule anchors .menu with right: 0, so the menu (min-width 200px,
-   130px at the phone ui-scale) extends left past the viewport edge.
-   Phone width only: anchor the menu to the wrap's left edge instead and
-   cap its width to the viewport, so the menu's box always sits inside
-   [0, 100vw]. Desktop placement (right: 0) is unchanged — every rule
-   below lives inside the max-width: 640px screen block. Census:
-   .menu/.menu-wrap have exactly one consumer, ActionsMenu (the quote,
-   sales-order and purchase-order record pages), and all three stack
-   their wrap to the left edge at phone width (measured, PR body). */
-@media screen and (max-width: 640px) {
-  .menu {
-    left: 0;
-    right: auto;
-    max-width: calc(100vw - calc(20px * var(--ui-scale, 1)));
-  }
-}
 
 /* Items + totals */
 .items-table {
@@ -9988,6 +9968,28 @@ a.home-count {
   .home-sales-ml {
     padding-left: 0 !important;
     padding-right: 0 !important;
+  }
+
+  /* Step 5 task 4.2 (finding 1654, Major): the record Actions menu ran
+     off the LEFT edge at phone width — measured left = -32px on
+     SO-2026-0002 at 390px, every label sliced. At phone width the record
+     header stacks and .menu-wrap lands at the left edge of the viewport
+     (x = 10px), while the desktop rule anchors .menu with right: 0, so
+     the menu (min-width 200px, 130px at this 0.65 phone scale) extends
+     left past the viewport edge. Inside this phone block only: anchor
+     the menu to the wrap's left edge instead and cap its width to the
+     viewport, so the menu's box always sits inside [0, 100vw]. Desktop
+     placement (right: 0) is unchanged. The rule lives in THIS block,
+     not a new one: tests/phone-ui-scale.test.ts reads the first
+     max-width: 640px screen block in the file as the scale block.
+     Census: .menu/.menu-wrap have exactly one consumer, ActionsMenu
+     (the quote, sales-order and purchase-order record pages), and all
+     three stack their wrap to the left edge at phone width (measured,
+     PR body). */
+  .menu {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - calc(20px * var(--ui-scale, 1)));
   }
 }
 
