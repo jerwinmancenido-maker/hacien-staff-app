@@ -587,3 +587,90 @@ describe("company website validation — finding 1653", () => {
     expect(store.rows).toHaveLength(2);
   });
 });
+
+describe("tax year holiday duplicates — finding 1650", () => {
+  // The settings form value for the taxYear section, built the same way the
+  // Settings page submits it: holiday lines are kept verbatim by the form
+  // parse (src/lib/settings/form.ts), duplicates included.
+  const taxYearForm = (holidaysText: string) => {
+    const values: Record<string, string> = {
+      year: "2026",
+      nonVatLimit: "3000000",
+      warnFirstPct: "70",
+      warnSecondPct: "90",
+      incomeTaxMethod: "EIGHT_PERCENT",
+      isVatRegistered: "false",
+      booksType: "",
+      holidays: holidaysText,
+    };
+    return settingsValueFromForm("taxYear", (n) => values[n] ?? null);
+  };
+
+  it("refuses a form save whose holiday lines repeat a date, naming the date, and writes no version", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: taxYearForm("2026-12-25 regular Christmas Day\n2026-12-25 special Christmas Day (entered twice)"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors.holidays).toContain("2026-12-25");
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("refuses duplicate holiday dates in an object-shaped value, naming the date, and writes no version", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: {
+        ...v1.settings.taxYear,
+        holidays: [
+          { ymd: "2026-01-01", kind: "regular" as const, name: "New Year's Day" },
+          { ymd: "2026-01-01", kind: "special" as const },
+        ],
+      },
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors.holidays).toContain("2026-01-01");
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("saves a single-date holiday list normally", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: taxYearForm("2026-12-25 regular Christmas Day"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.taxYear.holidays).toEqual([{ ymd: "2026-12-25", kind: "regular", name: "Christmas Day" }]);
+  });
+
+  it("saves distinct holiday dates normally, including the same month/day in different years", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: taxYearForm(
+        "2026-12-25 regular Christmas Day\n2027-12-25 regular Christmas Day\n2026-12-30 regular Rizal Day",
+      ),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.taxYear.holidays.map((h) => h.ymd)).toEqual(["2026-12-25", "2027-12-25", "2026-12-30"]);
+  });
+});
