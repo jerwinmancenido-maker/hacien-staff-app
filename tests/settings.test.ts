@@ -624,7 +624,7 @@ describe("company website read tolerance - follow-up to 1653 (PR #443 review Maj
     expect(snap.settings.company.website).toBe("");
     const byId = await getSettingsVersion(store, snap.versionId);
     expect(byId?.settings.company.website).toBe("");
-    const fromRecord = settingsSnapshotFromRecord(store.rows[0]);
+    const fromRecord = settingsSnapshotFromRecord(store.rows[0]!);
     expect(fromRecord.settings.company.website).toBe("");
   });
 
@@ -690,5 +690,58 @@ describe("company website read tolerance - follow-up to 1653 (PR #443 review Maj
     bad.company.name = "";
     await seedStored(store, bad);
     await expect(getSettingsSnapshot(store)).rejects.toThrow();
+  });
+
+  it("coerces a non-string stored website to blank on read", async () => {
+    for (const corrupt of [123, null] as unknown[]) {
+      const store = memoryStore();
+      const legacy = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+      (legacy.company as Record<string, unknown>).website = corrupt;
+      await seedStored(store, legacy as unknown as Settings);
+      const snap = await getSettingsSnapshot(store);
+      expect(snap.settings.company.website, String(corrupt)).toBe("");
+    }
+  });
+
+  it("coerces a plausible but overlong stored website (>191 chars) to blank on read", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.company.website = `haciensolutions.com/${"a".repeat(200)}`;
+    expect(legacy.company.website.length).toBeGreaterThan(191);
+    await seedStored(store, legacy);
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.company.website).toBe("");
+  });
+
+  it("another section saves on top of a corrupt stored website", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.company.website = "sales@haciensolutions.com";
+    await seedStored(store, legacy);
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "quotes",
+      value: { defaultValidityDays: 20 },
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.version.version).toBe(2);
+    expect(store.rows).toHaveLength(2);
+    const after = await getSettingsSnapshot(store);
+    expect(after.settings.quotes.defaultValidityDays).toBe(20);
+    expect(after.settings.company.website).toBe("");
+  });
+
+  it("reads a stored blank website and a stored valid website back verbatim", async () => {
+    for (const stored of ["", "haciensolutions.com"]) {
+      const store = memoryStore();
+      const legacy = structuredClone(DEFAULT_SETTINGS);
+      legacy.company.website = stored;
+      await seedStored(store, legacy);
+      const snap = await getSettingsSnapshot(store);
+      expect(snap.settings.company.website, stored || "(blank)").toBe(stored);
+    }
   });
 });
