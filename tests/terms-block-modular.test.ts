@@ -5,9 +5,15 @@
 // line. Points keep their numbers when one is omitted.
 
 import { describe, expect, it } from "vitest";
+import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
+const FALLBACK_FOR_TEST = DEFAULT_SETTINGS.wording;
 import {
   buildQuoteSoTermsPoints,
   COD_POINT2_TEXT,
+  deliveryFeeLineTotal,
+  deliveryFeeSentence,
+  TERMS_POINT1_DELIVERY_DEFAULT,
+  TERMS_POINT1_DELIVERY_FREE,
   findBlockedPaymentTerms,
   getQuoteSoTermsPoints,
   printedTermsLabel,
@@ -195,7 +201,7 @@ describe("SO print terms speak as a sales order (finding 1356, task 5.6)", () =>
 
   it("point 1 default validity speaks of the sales order, exactly", () => {
     expect(so()[0]).toBe(
-      "1. This sales order is valid for 15 days unless the order states otherwise. Prices are in PHP. HACIEN is NON-VAT registered. The delivery fee is quoted separately. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised sales order first.",
+      "1. This sales order is valid for 15 days unless the order states otherwise. Prices are in PHP. HACIEN is NON-VAT registered. No delivery fee is charged on this document; any delivery cost is at our expense. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised sales order first.",
     );
     expect(quoteSoTermsPoint1(15, undefined, "sales_order")).toContain(
       "This sales order is valid for 15 days unless the order states otherwise.",
@@ -249,8 +255,68 @@ describe("SO print terms speak as a sales order (finding 1356, task 5.6)", () =>
 
   it("the quote variant is byte-unchanged", () => {
     expect(buildQuoteSoTermsPoints({})[0]).toBe(
-      "1. This quotation is valid for 15 days unless the quote states otherwise. Prices are in PHP. HACIEN is NON-VAT registered. The delivery fee is quoted separately. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
+      "1. This quotation is valid for 15 days unless the quote states otherwise. Prices are in PHP. HACIEN is NON-VAT registered. No delivery fee is charged on this document; any delivery cost is at our expense. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
     );
     expect(buildQuoteSoTermsPoints({ documentType: "quote" })).toEqual(buildQuoteSoTermsPoints({}));
+  });
+});
+
+describe("point 1 delivery-fee sentence follows the document's own facts (findings 159/212, task 5.9)", () => {
+  const CHARGED = "A delivery fee of \u20b11,500.00 is included in the total on this document.";
+
+  it("charged: a delivery-fee line amount prints with its amount, quote + SO", () => {
+    const q = buildQuoteSoTermsPoints({ deliveryFeeAmount: "1,500.00" })[0];
+    expect(q).toContain(CHARGED);
+    expect(q).not.toContain(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(q).not.toContain("quoted separately");
+    const soP = buildQuoteSoTermsPoints({ deliveryFeeAmount: "1,500.00", documentType: "sales_order" })[0];
+    expect(soP).toContain(CHARGED);
+    expect(soP).toContain("This sales order is valid for 15 days");
+    expect(soP).not.toContain("quotation");
+  });
+
+  it("free: a zero delivery-fee line prints the free sentence, quote + SO", () => {
+    expect(buildQuoteSoTermsPoints({ deliveryFeeAmount: "0.00" })[0]).toContain(TERMS_POINT1_DELIVERY_FREE);
+    const soP = buildQuoteSoTermsPoints({ deliveryFeeAmount: "0.00", documentType: "sales_order" })[0];
+    expect(soP).toContain(TERMS_POINT1_DELIVERY_FREE);
+    expect(soP).not.toContain("quoted separately");
+  });
+
+  it("no fee data: the ruled-model default sentence prints, quote + SO", () => {
+    expect(buildQuoteSoTermsPoints({})[0]).toContain(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(buildQuoteSoTermsPoints({ deliveryFeeAmount: null })[0]).toContain(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(
+      buildQuoteSoTermsPoints({ documentType: "sales_order" })[0],
+    ).toContain(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(deliveryFeeSentence(null)).toBe(TERMS_POINT1_DELIVERY_DEFAULT);
+    expect(deliveryFeeSentence("0.00")).toBe(TERMS_POINT1_DELIVERY_FREE);
+  });
+
+  it("deliveryFeeLineTotal reads only delivery-fee lines, from the document's items", () => {
+    expect(deliveryFeeLineTotal([])).toBeNull();
+    expect(deliveryFeeLineTotal([{ description: "Laptop i5", total: "520000.00" }])).toBeNull();
+    expect(deliveryFeeLineTotal([{ description: "Delivery fee", total: "1500.00" }])).toBe("1,500.00");
+    expect(deliveryFeeLineTotal([{ description: "Delivery fee", total: "0.00" }])).toBe("0.00");
+    expect(deliveryFeeLineTotal([{ description: "Delivery charge (Lalamove)", total: "250.50" }])).toBe("250.50");
+    expect(
+      deliveryFeeLineTotal([
+        { description: "Delivery fee", total: "1000.00" },
+        { description: "delivery fee", total: "500.25" },
+      ]),
+    ).toBe("1,500.25");
+    // A delivery mention in an item's detail lines is not a fee line.
+    expect(deliveryFeeLineTotal([{ description: "Laptop\nDelivery fee included", total: "10.00" }])).toBeNull();
+    // Lookalike descriptions are not fee lines.
+    expect(deliveryFeeLineTotal([{ description: "Delivery fees and handling", total: "10.00" }])).toBeNull();
+  });
+
+  it("a settings-customised point 1 body without the default sentence prints verbatim", () => {
+    const wording = {
+      ...FALLBACK_FOR_TEST,
+      termsPoint1Body: "Prices are in PHP. Custom body, admin-written.",
+    };
+    const p1 = quoteSoTermsPoint1(15, wording, "quote", "1,500.00");
+    expect(p1).toContain("Custom body, admin-written.");
+    expect(p1).not.toContain(CHARGED);
   });
 });

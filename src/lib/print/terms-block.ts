@@ -137,15 +137,100 @@ export function quoteValiditySentence(
 }
 
 /**
+ * Point 1's delivery-fee sentence (findings 159/212, task 5.9). Census:
+ * a quote/SO record carries NO delivery-fee field and NO free/included
+ * flag — the only delivery-fee fact a document itself can hold is a
+ * delivery-fee LINE (staff-typed, or the "Delivery fee" line a converted
+ * store order carries), whose amount is already inside the document
+ * total. Everything else is governed by Jerwin's ruled model (2026-11-14,
+ * D3): delivery fees are NOT charged on the quote/PO/SO — delivery is
+ * sometimes free and sometimes booked at HACIEN's own expense, recorded
+ * as an Expense linked to the order. So the sentence is derived:
+ * - a delivery-fee line totalling > 0 -> charged, with its amount,
+ *   stated as included in this document's total (it is, by construction);
+ * - a delivery-fee line totalling exactly 0 -> free, stated as free;
+ * - no delivery-fee line at all -> the ruled-model default below: no
+ *   delivery fee is charged on this document and any delivery cost is
+ *   at our expense. (A fee "included in the prices" with no line cannot
+ *   be told apart from no fee at all in the data, so no such statement
+ *   is ever printed.)
+ * The old line — "The delivery fee is quoted separately." — was false
+ * under the ruled model: no separate quote of a delivery fee exists.
+ */
+export const TERMS_POINT1_DELIVERY_DEFAULT =
+  "No delivery fee is charged on this document; any delivery cost is at our expense.";
+export const TERMS_POINT1_DELIVERY_FREE =
+  "Delivery is free \u2014 no delivery fee is charged on this document.";
+
+export function deliveryFeeSentence(deliveryFeeAmount?: string | null): string {
+  if (deliveryFeeAmount == null) return TERMS_POINT1_DELIVERY_DEFAULT;
+  const value = Number(String(deliveryFeeAmount).replace(/,/g, ""));
+  if (!Number.isFinite(value)) return TERMS_POINT1_DELIVERY_DEFAULT;
+  if (value === 0) return TERMS_POINT1_DELIVERY_FREE;
+  return `A delivery fee of \u20b1${deliveryFeeAmount} is included in the total on this document.`;
+}
+
+const DELIVERY_LINE_RE = /^delivery (fee|charge)(\s*\(.*\))?$/;
+
+function toHundredths(v: string): bigint | null {
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(v).replace(/,/g, "").trim());
+  if (!m) return null;
+  const h = BigInt(m[2] ?? "0") * 100n + BigInt((m[3] ?? "").padEnd(2, "0") || "0");
+  return m[1] ? -h : h;
+}
+
+function fromHundredths(h: bigint): string {
+  const neg = h < 0n; const abs = neg ? -h : h;
+  const intPart = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const frac = (abs % 100n).toString().padStart(2, "0");
+  return `${neg ? "-" : ""}${intPart}.${frac}`;
+}
+
+/**
+ * The document's own delivery-fee fact: the summed total of its
+ * delivery-fee lines (main description — the first line of the item
+ * description, as printed — is "Delivery fee" / "Delivery charge",
+ * optionally with a parenthetical), formatted like print money
+ * ("1,500.00"), or null when the document carries no such line.
+ */
+export function deliveryFeeLineTotal(
+  items: { description: string; total: string }[],
+): string | null {
+  let sum: bigint | null = null;
+  for (const item of items) {
+    const main = (item.description.split("\n")[0] ?? "").trim().toLowerCase().replace(/\.+$/, "");
+    if (!DELIVERY_LINE_RE.test(main)) continue;
+    const h = toHundredths(item.total);
+    if (h == null) continue;
+    sum = (sum ?? 0n) + h;
+  }
+  return sum == null ? null : fromHundredths(sum);
+}
+
+/**
  * Point 1 with the validity sentence substituted verbatim per legal specs.
  */
 export function quoteSoTermsPoint1(
   validityDays?: number | null,
   wording: TermsWording = FALLBACK_TERMS_WORDING,
   documentType: TermsDocumentType = "quote",
+  deliveryFeeAmount?: string | null,
 ): string {
   const sentence = quoteValiditySentence(validityDays, wording);
-  return inDocumentVoice(`${sentence} ${wording.termsPoint1Body}`, documentType);
+  // The delivery-fee sentence is the ONE derived segment of Point 1's
+  // body: the default (ruled-model) sentence in the wording is replaced
+  // by the sentence the document's own facts support. A settings-
+  // customised body that no longer contains the default sentence is
+  // printed verbatim — the established pattern for customised wording
+  // (same as salesOrderVoice): the transform never invents wording in
+  // a body an admin rewrote.
+  const body = wording.termsPoint1Body.includes(TERMS_POINT1_DELIVERY_DEFAULT)
+    ? wording.termsPoint1Body.replace(
+        TERMS_POINT1_DELIVERY_DEFAULT,
+        deliveryFeeSentence(deliveryFeeAmount),
+      )
+    : wording.termsPoint1Body;
+  return inDocumentVoice(`${sentence} ${body}`, documentType);
 }
 
 /** The anti-fraud sentence that ends every standard Point 2 variant. */
@@ -379,7 +464,7 @@ const FALLBACK_TERMS_WORDING: TermsWording = {
     "This quotation is valid for 15 days unless the quote states otherwise.",
   termsPoint1ValidityCustom: "This quotation is valid for {days} days.",
   termsPoint1Body:
-    "Prices are in PHP. HACIEN is NON-VAT registered. The delivery fee is quoted separately. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
+    "Prices are in PHP. HACIEN is NON-VAT registered. No delivery fee is charged on this document; any delivery cost is at our expense. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
   termsPoint2Upfront:
     "Payment: 100% payment upon order confirmation, before we place the supplier or license order.",
   termsPoint2FiftyFifty:
@@ -415,6 +500,10 @@ export type TermsBlockInput = {
   isServicesOnly?: boolean;
   /** True when the customer is a private individual buying for personal use. */
   isIndividual?: boolean;
+  /** The document's delivery-fee line total (see deliveryFeeLineTotal),
+   * formatted like print money, or null when the document carries no
+   * delivery-fee line. Drives Point 1's delivery-fee sentence. */
+  deliveryFeeAmount?: string | null;
 };
 
 /**
@@ -429,7 +518,7 @@ export function buildQuoteSoTermsPoints(
 ): string[] {
   const documentType = input.documentType ?? "quote";
   const points: string[] = [
-    `1. ${quoteSoTermsPoint1(input.validityDays, wording, documentType)}`,
+    `1. ${quoteSoTermsPoint1(input.validityDays, wording, documentType, input.deliveryFeeAmount)}`,
     `2. ${quoteSoTermsPoint2(input.paymentTerms, wording)}`,
     `3. ${quoteSoTermsPoint3(input.leadTimeDays, wording)}`,
   ];
