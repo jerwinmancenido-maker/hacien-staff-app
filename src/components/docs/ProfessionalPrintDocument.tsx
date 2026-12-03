@@ -5,6 +5,7 @@
 import { Fragment } from "react";
 import { formatPeso } from "@/lib/format";
 import { HIDE_STATUS_ON_PRINT } from "@/lib/print/tax-wording";
+import { watermarkImageSrc } from "@/lib/print/watermark-image";
 import { CompanyLetterhead } from "@/components/docs/CompanyLetterhead";
 import { PrintHeaderRepeat } from "@/components/docs/PrintHeaderRepeat";
 import { printFooterCss, printStripCss } from "@/lib/print/strip-style";
@@ -201,9 +202,16 @@ export function ProfessionalPrintDocument({ doc, hideCounterpartyTin = false }: 
             : "")}
       </style>
       {doc.watermark && (
-        <div className="pp-watermark" aria-hidden="true">
-          {doc.watermark}
-        </div>
+        // Findings 51/214 (task 5.4): the stamp is image content, never a
+        // text node — it stays out of the PDF text layer and the
+        // .pp-watermark rule paints it behind the document content.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          className="pp-watermark"
+          aria-hidden="true"
+          alt=""
+          src={watermarkImageSrc(doc.watermark)}
+        />
       )}
 
       {/* The letterhead rides in the PrintHeaderRepeat thead, so it prints

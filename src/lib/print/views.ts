@@ -3,7 +3,7 @@
 
 import { db } from "@/lib/db";
 import { formatDate, formatDateTime, isoDate, manilaToday } from "@/lib/format";
-import { formatBookletNumber } from "@/lib/billing/booklet";
+import { formatBookletNumber, formatSerialDisplay } from "@/lib/billing/booklet";
 import { money, ymd } from "@/lib/documents/common";
 import { getSettingsSnapshot, getSettingsVersion } from "@/lib/settings";
 import { customerBlockAddress, suggestedDeliveryAddress } from "@/lib/services/addresses";
@@ -31,6 +31,7 @@ import {
 import { qrSvg } from "./qr";
 import {
   buildQuoteSoTermsPoints,
+  humanPaymentTermsLabel,
   printedTermsLabel,
   sanitizePrintedNotes,
 } from "./terms-block";
@@ -440,7 +441,19 @@ export async function getBillingPrintModel(id: string): Promise<{ doc: Professio
     where: { id },
     include: {
       customer: true,
-      salesOrder: { select: { number: true, terms: true, buyerPoNo: true } },
+      salesOrder: {
+        select: {
+          number: true,
+          terms: true,
+          buyerPoNo: true,
+          quote: { select: { number: true } },
+          deliveries: {
+            where: { voidedAt: null },
+            orderBy: [{ deliveryDate: "asc" }, { createdAt: "asc" }],
+            select: { drNumber: true },
+          },
+        },
+      },
       createdBy: { select: { name: true } },
     },
   });
@@ -454,6 +467,7 @@ export async function getBillingPrintModel(id: string): Promise<{ doc: Professio
   const footer = await baseFooter("billing", letter, { thankYou: true, includePayment: true });
   const billingAddress = await customerBlockAddress(b.customer);
   const deliveryAddress = await suggestedDeliveryAddress(b.customer);
+  const termsLabel = humanPaymentTermsLabel(b.salesOrder.terms);
   const doc: ProfessionalPrintModel = {
     kind: "billing",
     title: "BILLING STATEMENT",
@@ -483,14 +497,23 @@ export async function getBillingPrintModel(id: string): Promise<{ doc: Professio
       { label: "Billing no.", value: b.number },
       { label: "Due date", value: day(ymd(b.dueDate)) },
       { label: "Sales order", value: b.salesOrder.number },
+      ...(b.salesOrder.quote ? [{ label: "Quote no.", value: b.salesOrder.quote.number }] : []),
+      ...(b.salesOrder.deliveries.length
+        ? [{ label: "DR no.", value: b.salesOrder.deliveries.map((d) => formatSerialDisplay(d.drNumber) ?? d.drNumber).join(", ") }]
+        : []),
       ...(b.salesOrder.buyerPoNo ? [{ label: "Customer PO/ref", value: b.salesOrder.buyerPoNo }] : []),
-      ...(b.salesOrder.terms ? [{ label: "Terms", value: b.salesOrder.terms }] : []),
+      ...(termsLabel ? [{ label: "Terms", value: termsLabel }] : []),
     ],
     items: [
+      // Finding 180: this row is the amount billed on this statement, not
+      // a line item — a billing can cover part of an order, so printing
+      // the order's real lines would misstate it. The row says so in its
+      // detail line and carries no fabricated quantity or unit.
       itemRow({
         description: `Billing for sales order ${b.salesOrder.number} (Sales Invoice No. ${formatBookletNumber(b.invoiceNo)})`,
-        qty: "1.00",
-        unit: "lot",
+        detail: "Amount billed on this statement — not a separate line item.",
+        qty: "",
+        unit: "",
         unitPrice: amount,
         amount,
       }),

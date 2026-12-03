@@ -405,7 +405,9 @@ describe("PO print", () => {
   });
 
   it("shows DRAFT watermark on draft POs", () => {
-    expect(renderToStaticMarkup(createElement(ProfessionalPrintDocument, { doc: draftPoFixture() }))).toContain("DRAFT");
+    // Task 5.4 (findings 51/214): the stamp is a vector-path image, never
+    // a text node — the literal word no longer appears in the markup.
+    expect(renderToStaticMarkup(createElement(ProfessionalPrintDocument, { doc: draftPoFixture() }))).toMatch(/<img[^>]*class="pp-watermark"/);
   });
 
   it("flags missing company TIN and address for the toolbar warning", () => {
