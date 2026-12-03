@@ -97,7 +97,35 @@ describe("preset divergence from the ruled 1% + 5% split (finding 1667)", () => 
       billings: [billing("333.33", "10.00", ["0.0100", "0.0200"])],
     });
     expect(text).not.toBeNull();
+    // The shown amounts are asserted, not just the difference: the exact
+    // preset effect on ₱333.33 at 1% + 2% is ₱9.9999 and the ruled
+    // effect at 6% is ₱19.9998, so half-up rounding shows ₱10.00 /
+    // ₱20.00. Truncating each leg would show ₱9.99 / ₱19.99 while
+    // leaving the difference at ₱10.00 — the difference alone cannot
+    // catch that mutation.
+    expect(text).toContain("withhold ₱10.00 of the ₱333.33");
+    expect(text).toContain("that would be ₱20.00");
     expect(text).toContain("a difference of ₱10.00");
+  });
+
+  it("rounds per billing before summing — never truncated, never rounded once on the total", () => {
+    // Two billings of ₱100.20 at the preset 1% + 2%: the exact preset
+    // effect per billing is 300.6 centavos, so per-billing half-up gives
+    // 301 + 301 = ₱6.02. Truncating each leg gives 300 + 300 = ₱6.00;
+    // rounding once on the summed total gives round(601.2) = ₱6.01. Only
+    // per-billing half-up shows ₱6.02. The ruled 6% effect per billing is
+    // 601.2 centavos → 601 + 601 = ₱12.02 either way, so the difference
+    // is ₱6.00 only under per-billing half-up.
+    const text = presetDivergenceText({
+      billings: [
+        billing("100.20", "3.01", ["0.0100", "0.0200"]),
+        billing("100.20", "3.01", ["0.0100", "0.0200"]),
+      ],
+    });
+    expect(text).not.toBeNull();
+    expect(text).toContain("withhold ₱6.02 of the ₱200.40");
+    expect(text).toContain("that would be ₱12.02");
+    expect(text).toContain("a difference of ₱6.00");
   });
 
   it("is silent when nothing is withheld, nothing is settled, or no usable rate is on the lines", () => {

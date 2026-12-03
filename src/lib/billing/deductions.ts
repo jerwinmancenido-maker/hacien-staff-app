@@ -234,10 +234,11 @@ export function withholdingWarningText(args: {
 
 /**
  * The ruled forecast split (finding 1667): Jerwin's ruled withholding
- * forecast is 1% + 5%. The two legs are read from the Settings ->
- * Withholding catalog itself — GOV_GOODS_1 (WI640 @ 1%) and GOV_VAT_5
- * (WV010/WV020 @ 5%) in WITHHOLDING_DEFAULT_ROWS — never re-typed here,
- * so a catalog change moves this comparison with it.
+ * forecast is a fixed 1% + 5%. The two legs are read from the seed rows
+ * GOV_GOODS_1 (WI640 @ 1%) and GOV_VAT_5 (WV010/WV020 @ 5%) in
+ * WITHHOLDING_DEFAULT_ROWS — the seed/default catalog in code — never
+ * re-typed here. Later edits to the Settings -> Withholding catalog do
+ * NOT move this comparison: it always uses the seed rows' 1% + 5%.
  */
 export const RULED_SPLIT_RATES: readonly string[] = [
   WITHHOLDING_DEFAULT_ROWS.GOV_GOODS_1.rate,
