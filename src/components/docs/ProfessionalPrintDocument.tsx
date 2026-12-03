@@ -11,6 +11,7 @@ import { printFooterCss, printStripCss } from "@/lib/print/strip-style";
 import { THANK_YOU } from "@/lib/print/tax-wording";
 import { printablePersonName, printablePosition } from "@/lib/print/signatory";
 import { POLICY_VERSION_LINE } from "@/lib/print/policies";
+import { QR_CAPTION } from "@/lib/print/qr";
 import { getQuoteSoTermsPoints, TERMS_AND_CONDITIONS_HEADING } from "@/lib/print/terms-block";
 import type { ProfessionalPrintModel, PrintSignatory } from "@/lib/print/types";
 
@@ -531,7 +532,7 @@ export function ProfessionalPrintDocument({ doc, hideCounterpartyTin = false }: 
         {doc.qrSvg ? (
           <div className="pp-qr-wrap">
             <div className="pp-qr" role="img" aria-label="QR code" dangerouslySetInnerHTML={{ __html: doc.qrSvg }} />
-            <div className="pp-qr-cap">Scan to verify</div>
+            <div className="pp-qr-cap">{QR_CAPTION}</div>
           </div>
         ) : (
           <div className="pp-qr-spacer" aria-hidden="true" />
