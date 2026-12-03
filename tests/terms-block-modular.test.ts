@@ -11,6 +11,7 @@ import {
   findBlockedPaymentTerms,
   getQuoteSoTermsPoints,
   printedTermsLabel,
+  quoteSoTermsPoint1,
   quoteSoTermsPoint2,
   quoteSoTermsPoint3,
   quoteSoTermsPoint5,
@@ -185,5 +186,71 @@ describe("COD structured term (lawyer ruling 2026-11-23, Option 1A + 3A)", () =>
     );
     expect(sanitizePrintedNotes(null)).toBeNull();
     expect(sanitizePrintedNotes("")).toBeNull();
+  });
+});
+
+describe("SO print terms speak as a sales order (finding 1356, task 5.6)", () => {
+  const so = (input: Parameters<typeof buildQuoteSoTermsPoints>[0] = {}) =>
+    buildQuoteSoTermsPoints({ ...input, documentType: "sales_order" });
+
+  it("point 1 default validity speaks of the sales order, exactly", () => {
+    expect(so()[0]).toBe(
+      "1. This sales order is valid for 15 days unless the order states otherwise. Prices are in PHP. HACIEN is NON-VAT registered. The delivery fee is quoted separately. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised sales order first.",
+    );
+    expect(quoteSoTermsPoint1(15, undefined, "sales_order")).toContain(
+      "This sales order is valid for 15 days unless the order states otherwise.",
+    );
+  });
+
+  it("point 1 custom validity speaks of the sales order", () => {
+    expect(so({ validityDays: 30 })[0]).toContain("1. This sales order is valid for 30 days.");
+    expect(so({ validityDays: 30 })[0]).not.toContain("quotation");
+  });
+
+  it("point 5 goods and services variants speak of this sales order", () => {
+    expect(so()[4]).toContain("Unless specific warranty notes on this sales order state otherwise");
+    expect(quoteSoTermsPoint5(false, undefined, "sales_order")).toContain("on this sales order");
+    const svc = so({ isServicesOnly: true });
+    const p5 = svc.find((x) => x.startsWith("5."));
+    expect(p5).toContain("on this sales order state otherwise");
+    expect(p5).toContain("the agreed scope on this sales order");
+    expect(p5).not.toContain("quotation");
+  });
+
+  it("no SO variant mentions a quotation, across the variant matrix", () => {
+    const paymentTermsList = [
+      "COD",
+      "Net 30 (approved accounts only)",
+      "50% down, 50% on delivery",
+      "100% upfront (software and special orders)",
+      "30% on order, balance on delivery",
+      null,
+    ];
+    for (const paymentTerms of paymentTermsList) {
+      for (const isIndividual of [false, true]) {
+        for (const isServicesOnly of [false, true]) {
+          const whole = so({ paymentTerms, isIndividual, isServicesOnly }).join("\n");
+          expect(whole).not.toContain("quotation");
+          expect(whole).not.toContain("the quote states");
+        }
+      }
+    }
+  });
+
+  it("SO variant behaviour is unchanged: numbering, point 4/6 omission, COD point 2", () => {
+    expect(so().map((x) => x.split(".")[0])).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
+    expect(so({ isIndividual: true }).map((x) => x.split(".")[0])).toEqual(["1", "2", "3", "4", "5", "7"]);
+    expect(so({ isServicesOnly: true }).map((x) => x.split(".")[0])).toEqual(["1", "2", "3", "5", "6", "7"]);
+    expect(so({ paymentTerms: "COD" })[1]).toBe(`2. ${COD_POINT2_TEXT}`);
+    expect(so({ paymentTerms: "Net 30 (approved accounts only)" })[1]).toBe(
+      buildQuoteSoTermsPoints({ paymentTerms: "Net 30 (approved accounts only)" })[1],
+    );
+  });
+
+  it("the quote variant is byte-unchanged", () => {
+    expect(buildQuoteSoTermsPoints({})[0]).toBe(
+      "1. This quotation is valid for 15 days unless the quote states otherwise. Prices are in PHP. HACIEN is NON-VAT registered. The delivery fee is quoted separately. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
+    );
+    expect(buildQuoteSoTermsPoints({ documentType: "quote" })).toEqual(buildQuoteSoTermsPoints({}));
   });
 });

@@ -5850,6 +5850,9 @@ button.contact-card-add {
   font-family: var(--font);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+  /* Task 5.4: stacking context so the .pp-watermark stamp (z-index: -1)
+     paints above this page's background but behind all page content. */
+  isolation: isolate;
 }
 .print-shell-letter .pp-page {
   width: 8.5in;
@@ -5858,19 +5861,19 @@ button.contact-card-add {
   box-sizing: border-box;
 }
 .pp-watermark {
+  /* Task 5.4 (findings 51/214): the DRAFT/VOID stamp is an <img> (SVG data
+     URI, src/lib/print/watermark-image.ts) — image content never enters
+     the PDF text layer — painted BEHIND the page content (z-index: -1
+     inside .pp-page's isolation stacking context) so it no longer lies
+     over the amount-in-words / terms text. The rotation and pale-red
+     treatment live in the SVG itself. */
   position: absolute;
   inset: 35% 10%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 72pt;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: rgba(185, 28, 28, 0.1);
-  transform: rotate(-28deg);
+  width: 80%;
+  height: 30%;
+  object-fit: contain;
   pointer-events: none;
-  z-index: 0;
-  text-transform: uppercase;
+  z-index: -1;
 }
 /* Letterhead Template v3: the header is logo left + company details right;
    the title block sits below the rule (see .pp-title-block). */
@@ -6634,6 +6637,54 @@ button.contact-card-add {
     padding: 0 !important;
     box-shadow: none;
     box-sizing: border-box;
+  }
+}
+
+/* ---------- Release 20 (Done Review Step 5, task 5.5) - print pagination: the closing group ----------
+   Finding 158 (Major): a quotation whose body + closing group missed one
+   printed page by a few points pushed a page 2 carrying ONLY the repeated
+   letterhead, the thank-you footer (.pp-foot), the version line and the
+   not-an-invoice line (proven on QT-2026-0015 and QT-2026-0014 at the base
+   head: flow overflow ~12px and ~47px respectively, the footer alone
+   spilling). The closing group itself FLOWING across pages is settled
+   design (owner 2026-11-10, QT-2026-0005: one unbreakable .pp-closing
+   half-emptied page 1) and stays - these rules only tighten the closing
+   group spacing IN PRINT so a document whose content fits one page
+   prints one page, while the footer keeps its keep-together rule (first
+   @media print block above) and genuinely long documents keep their
+   closing group on the final content page. Screen preview is untouched:
+   every value below lives inside @media print and sits after the base
+   .pp-* rules so it wins the print cascade. */
+@media print {
+  .pp-closing {
+    margin-top: 0;
+  }
+  .pp-totals {
+    margin-top: 2px;
+  }
+  .pp-words {
+    margin-top: 6px;
+  }
+  .pp-notes,
+  .pp-terms-block,
+  .pp-pay,
+  .pp-ewt-note {
+    margin-top: 6px;
+  }
+  .pp-terms-block {
+    line-height: 1.22;
+  }
+  .pp-total-emph th,
+  .pp-total-emph td {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .pp-signatories {
+    margin-top: 8px;
+  }
+  .pp-foot {
+    margin-top: 4px;
+    padding-top: 6px;
   }
 }
 
