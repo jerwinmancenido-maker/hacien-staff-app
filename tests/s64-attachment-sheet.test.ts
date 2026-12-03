@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { formatSiNumbers, itemMetaText, splitSerials, type AttachmentSheet } from "@/lib/print/attachment";
 import { PackingListDocument } from "@/components/docs/PackingListDocument";
+import { QR_CAPTION } from "@/lib/print/qr";
 
 const root = process.cwd();
 const src = (p: string) => readFileSync(join(root, p), "utf8");
@@ -151,6 +152,13 @@ describe("S-64 attachment sheet — lot parts, contact, whole quantities", () =>
       ...overrides,
     };
   }
+
+  it("QR caption says what the scan does — view our policies, never verify (finding 1646)", () => {
+    const html = renderToStaticMarkup(createElement(PackingListDocument, { sheet: sheetFixture() }));
+    expect(QR_CAPTION).toBe("Scan to view our policies");
+    expect(html).toContain(QR_CAPTION);
+    expect(html).not.toContain("Scan to verify");
+  });
 
   it("renders the contact person and phone in the customer box", () => {
     const html = renderToStaticMarkup(createElement(PackingListDocument, { sheet: sheetFixture() }));

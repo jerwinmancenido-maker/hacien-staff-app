@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { CompanyLetterhead } from "@/components/docs/CompanyLetterhead";
 import { printFooterCss, printStripCss } from "@/lib/print/strip-style";
 import type { AttachmentSheet } from "@/lib/print/attachment";
+import { QR_CAPTION } from "@/lib/print/qr";
 
 /**
  * S-64: packing list & delivery details attachment sheet.
@@ -178,7 +179,7 @@ export function PackingListDocument({ sheet }: { sheet: AttachmentSheet }) {
             aria-label="QR code to policies"
             dangerouslySetInnerHTML={{ __html: sheet.qrSvg }}
           />
-          <div className="pp-qr-cap">Scan to verify</div>
+          <div className="pp-qr-cap">{QR_CAPTION}</div>
         </div>
       </footer>
     </article>
