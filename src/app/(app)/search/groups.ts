@@ -1,11 +1,12 @@
-import { formatBookletNumber } from "@/lib/billing/booklet";
+import { formatBookletNumber, formatSerialDisplay } from "@/lib/billing/booklet";
 import { canSeeTin, type PermissionUser } from "@/lib/permissions";
-import { listBillings, BILLING_STATUS_LABELS } from "@/lib/billing/views";
+import { listBillings, listCollections, BILLING_STATUS_LABELS, COLLECTION_STATUS_LABELS } from "@/lib/billing/views";
 import { listPurchaseOrdersView, listReceivingView } from "@/lib/purchasing/views";
 import { PO_STATUS_LABELS } from "@/lib/purchasing/status";
 import { listQuotesView, listSalesOrdersView } from "@/lib/quotes/views";
 import { listCustomers, listSuppliers, suggestCustomersByName, suggestSuppliersByName } from "@/lib/services/companies";
 import { listItems } from "@/lib/services/items";
+import { searchDeliveries } from "@/lib/services/deliveries";
 import { QUOTE_STATUS_LABELS, SO_STATUS_LABELS } from "@/components/docs/DocParts";
 import {
   TOP_SEARCH_GROUP_LIMIT,
@@ -47,7 +48,7 @@ export type TopSearchResults = {
  */
 export async function getTopSearchResults(q: string, user: PermissionUser): Promise<TopSearchResults> {
   const showTin = canSeeTin(user);
-  const [quotes, salesOrders, customers, suppliers, items, purchaseOrders, receivingOpen, receivingHistory, billings] =
+  const [quotes, salesOrders, customers, suppliers, items, purchaseOrders, receivingOpen, receivingHistory, billings, collections, deliveries] =
     await Promise.all([
       listQuotesView({ q }, user),
       listSalesOrdersView({ q }),
@@ -58,6 +59,8 @@ export async function getTopSearchResults(q: string, user: PermissionUser): Prom
       listReceivingView({ q }, user),
       listReceivingView({ q, history: true }, user),
       listBillings({ q }),
+      listCollections({ q }),
+      searchDeliveries(q),
     ]);
 
   const receiving = mergeReceivingSearchRows(receivingOpen, receivingHistory);
@@ -198,6 +201,47 @@ export async function getTopSearchResults(q: string, user: PermissionUser): Prom
         status: BILLING_STATUS_LABELS[r.status] ?? r.status,
         amount: formatPeso(r.amount),
         date: day(r.invoiceDate),
+      })),
+    },
+    {
+      // Finding 200 (Step 5 task 6.1): collections join global search — a
+      // CR number found nothing before this group. Amount treatment mirrors
+      // Billings exactly: amountReceived is customer money (what the
+      // customer paid), not supplier cost, so it is shown the same way the
+      // billing amount is; no cost field exists on a collection row.
+      key: "collections",
+      title: "Collections",
+      seeAllLabel: "See all in Collections \u2192",
+      seeAllHref: topSearchListHref("/billing/collections", q),
+      hits: takeTopSearchHits(collections, (r) => ({
+        id: r.id,
+        href: `/billing/collections/${r.id}`,
+        primary: r.number,
+        secondary: r.customer.name,
+        status: COLLECTION_STATUS_LABELS[r.status] ?? r.status,
+        amount: formatPeso(r.amountReceived),
+        date: day(r.date),
+      })),
+    },
+    {
+      // Finding 200 (Step 5 task 6.1): deliveries join global search — a
+      // DR booklet number found nothing before this group. Cost fence:
+      // delivery rows carry no prices by design (the Receiving group's
+      // treatment), so the hit carries a date only, never an amount.
+      // Deliveries have no standalone list page; the hit lands on the
+      // sales order's Deliveries tab and See-all lands on the DR booklet,
+      // the register of DR serials.
+      key: "deliveries",
+      title: "Deliveries",
+      seeAllLabel: "See all in DR booklet \u2192",
+      seeAllHref: "/billing/booklet?type=DR",
+      hits: takeTopSearchHits(deliveries, (r) => ({
+        id: r.id,
+        href: `/sales-orders/${r.salesOrderId}?tab=deliveries`,
+        primary: formatSerialDisplay(r.drNumber) ?? r.drNumber,
+        secondary: `${r.salesOrderNumber} \u00b7 ${r.customerName}`,
+        status: r.status,
+        date: day(r.deliveryDate),
       })),
     },
   ].filter((g) => g.hits.length > 0);

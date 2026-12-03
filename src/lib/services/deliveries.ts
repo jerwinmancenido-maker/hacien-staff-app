@@ -287,3 +287,53 @@ export async function listSalesOrderDeliveries(salesOrderId: string) {
     },
   });
 }
+
+/**
+ * Finding 200 (Step 5 task 6.1): global-search rows for deliveries.
+ * A delivery's number is its hand-written DR booklet serial, stored as the
+ * exact string staff typed ("DR-5", "5", "DR-005" are the same serial), so
+ * a query that parses as a booklet serial also matches by parsed serial —
+ * a plain `contains` on the raw string would miss the other spellings.
+ * Rows carry NO amount: deliveries carry no prices by design (the same
+ * treatment the Receiving group uses), so there is no cost data to fence.
+ */
+export async function searchDeliveries(qRaw: string) {
+  const q = qRaw.trim();
+  if (!q) return [];
+  const serial = parseBookletSerial(q);
+  const rows = await db.delivery.findMany({
+    where: {
+      OR: [
+        { drNumber: { contains: q } },
+        ...(serial != null ? [{ drNumber: { contains: String(serial) } } as const] : []),
+        { salesOrder: { number: { contains: q } } },
+        { salesOrder: { customer: { name: { contains: q } } } },
+      ],
+    },
+    include: {
+      salesOrder: { select: { id: true, number: true, customer: { select: { name: true } } } },
+    },
+    orderBy: [{ deliveryDate: "desc" }, { createdAt: "desc" }],
+    take: 50,
+  });
+  const ql = q.toLowerCase();
+  const matched =
+    serial == null
+      ? rows
+      : rows.filter(
+          (r) =>
+            parseBookletSerial(r.drNumber) === serial ||
+            r.drNumber.toLowerCase().includes(ql) ||
+            r.salesOrder.number.toLowerCase().includes(ql) ||
+            r.salesOrder.customer.name.toLowerCase().includes(ql),
+        );
+  return matched.slice(0, 25).map((d) => ({
+    id: d.id,
+    drNumber: d.drNumber,
+    deliveryDate: ymd(d.deliveryDate)!,
+    status: d.voidedAt ? "Void" : "Delivered",
+    salesOrderId: d.salesOrder.id,
+    salesOrderNumber: d.salesOrder.number,
+    customerName: d.salesOrder.customer.name,
+  }));
+}
