@@ -12,6 +12,7 @@ import { RecordList, type RecordItem } from "@/components/RecordList";
 import { PillTabs } from "@/components/PillTabs";
 import { PageHeader, type ChipTone } from "@/components/ui";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const TONE: Record<WithholdingType, ChipTone> = {
@@ -140,6 +141,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
             Search by name, TIN, or contact phone
           </label>
           <input id="q" name="q" defaultValue={s.q} placeholder="Search by name, TIN, or contact phone" />
+          <SearchSubmitHint />
           {(wh || whNotSet) && <input type="hidden" name="wh" value={wh ?? "NOT_SET"} />}
           {showInactive && <input type="hidden" name="inactive" value="1" />}
           {expiringOnly && <input type="hidden" name="docs" value="expiring" />}

@@ -7,7 +7,7 @@ import { SearchIcon } from "@/components/Icons";
 import { ModalPortal } from "@/components/ModalPortal";
 import { FINDER_OPEN_EVENT, isModalDialogOpen } from "@/lib/keyboard";
 import { createLatestSearch } from "@/lib/search/latest-search";
-import { normalizeTopSearchQuery, topSearchListHref } from "@/lib/search/top-search";
+import { GLOBAL_SEARCH_PLACEHOLDER, normalizeTopSearchQuery, topSearchListHref } from "@/lib/search/top-search";
 
 type PaletteHit = { id: string; href: string; line: string };
 type PaletteGroup = {
@@ -186,7 +186,7 @@ export function FinderPalette() {
                   router.push(topSearchListHref("/search", q));
                 }
               }}
-              placeholder="Search quotes, SOs, customers…"
+              placeholder={GLOBAL_SEARCH_PLACEHOLDER}
               aria-label="Finder search"
               autoComplete="off"
               enterKeyHint="search"

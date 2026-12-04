@@ -10,6 +10,7 @@ import { DataTable } from "@/components/DataTable";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { listBusinesses } from "@/lib/services/businesses";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { QUOTE_STATUS_LABELS, QuoteStatusChip, QuoteWorkflowApprovalChip } from "@/components/docs/DocParts";
 import { QUOTE_APPROVAL_LABELS, quoteHeaderShowsStatusChip } from "@/lib/quotes/approval";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
@@ -76,6 +77,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
             Search by quote number or customer
           </label>
           <input id="q" name="q" defaultValue={s.q} placeholder="Search QT no. or customer" />
+          <SearchSubmitHint />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
         <Link

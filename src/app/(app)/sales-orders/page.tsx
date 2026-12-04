@@ -9,6 +9,7 @@ import { DataTable } from "@/components/DataTable";
 import { ProgressBars } from "@/components/ProgressBars";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { SO_STATUS_LABELS, SoStageLabel, SoStatusChip } from "@/components/docs/DocParts";
 import { listBusinesses } from "@/lib/services/businesses";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
@@ -61,6 +62,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
             Search by SO number, buyer PO, customer, or serial number
           </label>
           <input id="q" name="q" defaultValue={s.q} placeholder="Search SO no., buyer PO, customer, or serial" />
+          <SearchSubmitHint />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
         <Link
