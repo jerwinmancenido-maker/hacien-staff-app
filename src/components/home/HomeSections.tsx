@@ -353,6 +353,7 @@ export function HomeNeedsAction({
                         {r.hint}
                       </span>
                     )}
+                    {r.detail && <span className="home-na-d">{r.detail}</span>}
                   </span>
                   <span className={`home-na-c num${overdue ? " is-overdue" : ""}`}>
                     {formatHomeActionCount(r.count)}
