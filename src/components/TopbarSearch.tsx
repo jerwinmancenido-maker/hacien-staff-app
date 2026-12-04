@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SearchIcon } from "@/components/Icons";
-import { normalizeTopSearchQuery, topSearchListHref } from "@/lib/search/top-search";
+import { GLOBAL_SEARCH_PLACEHOLDER, normalizeTopSearchQuery, topSearchListHref } from "@/lib/search/top-search";
 import { FINDER_OPEN_EVENT, SEARCH_FOCUS_EVENT } from "@/lib/keyboard";
 
 function subscribeNarrow(callback: () => void) {
@@ -95,7 +95,7 @@ export function TopbarSearch() {
           ref={inputRef}
           type="search"
           name="q"
-          placeholder="Search quotes, SOs, customers…"
+          placeholder={GLOBAL_SEARCH_PLACEHOLDER}
           aria-label="Quick search"
           autoComplete="off"
           enterKeyHint="search"

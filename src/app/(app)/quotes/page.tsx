@@ -10,6 +10,7 @@ import { DataTable } from "@/components/DataTable";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { listBusinesses } from "@/lib/services/businesses";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { QUOTE_STATUS_LABELS, QuoteStatusChip, QuoteWorkflowApprovalChip } from "@/components/docs/DocParts";
 import { QUOTE_APPROVAL_LABELS, quoteHeaderShowsStatusChip } from "@/lib/quotes/approval";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
@@ -78,6 +79,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
           <input id="q" name="q" defaultValue={s.q} placeholder="Search QT no. or customer" />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
+        <SearchSubmitHint />
         <Link
           className={`filter-chip${!status && !needsApproval && !noReplyDays && !openOnly ? " active" : ""}`}
           href={href(s, { status: undefined, needsApproval: undefined, noReply: undefined, open: undefined })}
