@@ -1044,6 +1044,7 @@ export function QuoteEditor({
             type="button"
             className="btn-link danger"
             aria-label="Unlink product"
+            title="Unlink product"
             onClick={() => {
               setItem(line.key, { itemId: null, itemName: null });
               setPickedMeta((m) => {
@@ -1579,7 +1580,7 @@ export function QuoteEditor({
               <button type="button" className="btn" disabled={busy || !h.customerId || Object.keys(whPctErrors).length > 0 || hasValidityError} onClick={submitMarkSent}>
                 {sentPending ? "Sending…" : "Mark as sent"}
               </button>
-            ) : approvalStatus === "PENDING" || approvalStatus === "REJECTED" ? (
+            ) : !isNew && quoteId && (approvalStatus === "PENDING" || approvalStatus === "REJECTED") ? (
               <span className="small muted" style={{ alignSelf: "center" }}>
                 {approvalStatus === "REJECTED" ? "Rejected — save edits to wait for approval" : "Waiting for approval"}
               </span>
@@ -1917,16 +1918,17 @@ export function QuoteEditor({
                         </div>
                         <div className="quote-ln-total num strong">{formatPeso(a.total)}</div>
                         <div className="line-actions">
-                          <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} up`} disabled={idx === 0} onClick={() => move(idx, -1)}>
+                          <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} up`} title={`Move line ${idx + 1} up`} disabled={idx === 0} onClick={() => move(idx, -1)}>
                             ↑
                           </button>
-                          <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} down`} disabled={idx === items.length - 1} onClick={() => move(idx, 1)}>
+                          <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} down`} title={`Move line ${idx + 1} down`} disabled={idx === items.length - 1} onClick={() => move(idx, 1)}>
                             ↓
                           </button>
                           <button
                             type="button"
                             className="btn-link"
                             aria-label={`Line ${idx + 1} details`}
+                            title={expanded ? `Hide line ${idx + 1} details` : `Show line ${idx + 1} details`}
                             aria-expanded={expanded}
                             onClick={() => setExpandedLines((m) => ({ ...m, [i.key]: !expanded }))}
                           >
@@ -1951,6 +1953,7 @@ export function QuoteEditor({
                             type="button"
                             className="btn-link danger"
                             aria-label={`Remove line ${idx + 1}`}
+                            title={`Remove line ${idx + 1}`}
                             onClick={() => removeItem(i)}
                           >
                             ✕
@@ -2158,6 +2161,7 @@ export function QuoteEditor({
                                     type="button"
                                     className="btn-link danger"
                                     aria-label={`Remove component ${cIdx + 1} from line ${idx + 1}`}
+                                    title={`Remove component ${cIdx + 1} from line ${idx + 1}`}
                                     onClick={() => removeComponent(i.key, c.key)}
                                   >
                                     ✕
@@ -2248,16 +2252,17 @@ export function QuoteEditor({
                   return (
                     <article key={`m-${i.key}`} className="quote-line-card">
                       <div className="quote-line-card-actions line-actions">
-                        <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} up`} disabled={idx === 0} onClick={() => move(idx, -1)}>
+                        <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} up`} title={`Move line ${idx + 1} up`} disabled={idx === 0} onClick={() => move(idx, -1)}>
                           ↑
                         </button>
-                        <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} down`} disabled={idx === items.length - 1} onClick={() => move(idx, 1)}>
+                        <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} down`} title={`Move line ${idx + 1} down`} disabled={idx === items.length - 1} onClick={() => move(idx, 1)}>
                           ↓
                         </button>
                         <button
                           type="button"
                           className="btn-link"
                           aria-label={`Line ${idx + 1} details`}
+                          title={expanded ? `Hide line ${idx + 1} details` : `Show line ${idx + 1} details`}
                           aria-expanded={expanded}
                           onClick={() => setExpandedLines((m) => ({ ...m, [i.key]: !expanded }))}
                         >
@@ -2282,6 +2287,7 @@ export function QuoteEditor({
                           type="button"
                           className="btn-link danger"
                           aria-label={`Remove line ${idx + 1}`}
+                          title={`Remove line ${idx + 1}`}
                           onClick={() => removeItem(i)}
                         >
                           ✕
@@ -2590,6 +2596,7 @@ export function QuoteEditor({
                                     type="button"
                                     className="btn-link danger"
                                     aria-label={`Remove component ${cIdx + 1} from line ${idx + 1}`}
+                                    title={`Remove component ${cIdx + 1} from line ${idx + 1}`}
                                     onClick={() => removeComponent(i.key, c.key)}
                                   >
                                     ✕
@@ -2687,10 +2694,6 @@ export function QuoteEditor({
                           </>
                         )}
                       </span>
-                    </div>
-                    <div className="totals-row">
-                      <span>{INTERNAL_CASH_AFTER_WH_LABEL}</span>
-                      <span className="num">{formatPeso(totals.netReceived)}</span>
                     </div>
                   </div>
                 )}
