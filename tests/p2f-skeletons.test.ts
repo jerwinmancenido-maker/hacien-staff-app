@@ -180,7 +180,9 @@ describe("P2-F skeletons for the rest of the lists (#17 second half)", () => {
   it("the shared skeleton keeps the 1b rules: 300ms hold, static shapes, status role", () => {
     const css = src("src/app/globals.css");
     // The wrapper stays invisible for the first 300ms — fast loads never flash.
-    expect(css).toContain("animation: skel-show var(--motion-fast) var(--motion-ease) 0.3s forwards;");
+    // (Task 7.1 / finding 1658: the 300ms hold is the --motion-delay token,
+    // pinned at 300ms in tests/motion-tokens.test.ts.)
+    expect(css).toContain("animation: skel-show var(--motion-fast) var(--motion-ease) var(--motion-delay) forwards;");
     // Reduced motion: no fade/pulse, shapes just appear.
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.skel \{\s*opacity: 1;\s*animation: none;/);
     const comp = src("src/components/ListSkeleton.tsx");

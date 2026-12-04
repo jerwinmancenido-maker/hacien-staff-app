@@ -111,6 +111,15 @@
   --motion-base: 180ms;
   --motion-slow: 250ms;
   --motion-ease: ease-out;
+  /* Step 5 task 7.1 (finding 1658): the longer one-purpose durations
+     join the tokens at their exact literal values (won-draw 0.5s,
+     btn-spin 0.7s, field-flash 1.2s, skel-pulse 1.6s, and the 0.3s
+     skeleton fade-in delay) — values preserved, nothing retimed. */
+  --motion-draw: 500ms;
+  --motion-spin: 700ms;
+  --motion-flash: 1200ms;
+  --motion-pulse: 1600ms;
+  --motion-delay: 300ms;
 
   /* Self-hosted @font-face (print-pro) supplies Inter + Archivo Black; these
      names match what Home expects from next/font CSS variables. */
@@ -5086,7 +5095,7 @@ td.has-error input {
 }
 @media screen and (prefers-reduced-motion: no-preference) {
   .won-tick.won-tick-show .won-tick-path {
-    animation: won-draw 0.5s var(--motion-ease) forwards;
+    animation: won-draw var(--motion-draw) var(--motion-ease) forwards;
   }
 }
 @keyframes won-draw {
@@ -5182,7 +5191,7 @@ td.has-error input {
   border-radius: 50%;
   border: 2px solid currentColor;
   border-top-color: transparent;
-  animation: btn-spin 0.7s linear infinite;
+  animation: btn-spin var(--motion-spin) linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .btn[aria-busy="true"]::after {
@@ -5202,7 +5211,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   }
 }
 .field.field-flash {
-  animation: field-flash 1.2s var(--motion-ease);
+  animation: field-flash var(--motion-flash) var(--motion-ease);
   border-radius: var(--radius);
 }
 
@@ -5261,7 +5270,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
 }
 .skel {
   opacity: 0;
-  animation: skel-show var(--motion-fast) var(--motion-ease) 0.3s forwards;
+  animation: skel-show var(--motion-fast) var(--motion-ease) var(--motion-delay) forwards;
 }
 .skel-head {
   display: flex;
@@ -5358,7 +5367,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   /* One pulsing container, not every bar: per-bar pulses repainted two
      dozen elements for the whole load (~200ms on a throttled phone). */
   .skel-pulse {
-    animation: skel-pulse 1.6s ease-in-out 0.3s infinite;
+    animation: skel-pulse var(--motion-pulse) ease-in-out var(--motion-delay) infinite;
   }
 }
 @media (prefers-reduced-motion: reduce) {
