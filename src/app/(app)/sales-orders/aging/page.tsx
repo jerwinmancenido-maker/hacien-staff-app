@@ -98,7 +98,7 @@ export default async function SoAgingPage({ searchParams }: { searchParams: Prom
       </style>
       <PageHeader
         title="Sales order aging"
-        subtitle="Open sales orders by days since the order date, using Manila dates. Own-company orders only — fully billed orders sit in AR aging."
+        subtitle="Open sales orders by days since the order date, using Manila dates. Own-company orders only — fully billed orders sit in accounts receivable aging."
       />
       <div className="toolbar">
         <ListQueryLink className="btn secondary" href="/sales-orders">
@@ -134,7 +134,7 @@ export default async function SoAgingPage({ searchParams }: { searchParams: Prom
         <div className="card stat">
           <div className="label">Orders left to bill</div>
           <div className="value num">{view.orderCount}</div>
-          <div className="foot">Fully billed orders sit in AR aging</div>
+          <div className="foot">Fully billed orders sit in accounts receivable aging</div>
         </div>
         <div className={`card stat${oldestBand ? " stat-red" : ""}`}>
           <div className="label">Left to bill — 90+ days</div>

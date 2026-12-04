@@ -93,6 +93,41 @@ export function splitSerials(serialNumbers: string | null | undefined): string[]
 const qtyText = (qty: { toFixed(n: number): string } | number | string, unit: string) =>
   `${money(qty).replace(/\.00$/, "")} ${unit}`;
 
+/** Leading quantity number of a printed qty string ("3 pc" -> 3,
+ * "1.50 pc" -> 1.5); null when the string carries no number. */
+export function qtyNumber(qty: string): number | null {
+  const n = Number.parseFloat(qty.replace(/,/g, ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Task 8.2 (findings 168/198): how many ruled write-in lines the
+ * packing list's Serial numbers cell carries for hand-written serials.
+ * One serial per unit (the delivery form's own rule), so a whole-piece
+ * line gets one line per unrecorded piece; fully recorded lines get
+ * none and print exactly as before. Fractional quantities are not
+ * counted per piece — they carry a small generic write-in area
+ * (2 lines when nothing is recorded, 1 alongside recorded serials).
+ * Capped so a large-quantity line cannot blow up pagination. */
+export const SERIAL_WRITE_IN_MAX_LINES = 12;
+
+export function serialWriteInCount(item: { qty: string; serials: string[] }): number {
+  const pieces = qtyNumber(item.qty);
+  if (pieces !== null && Number.isInteger(pieces) && pieces >= 1) {
+    return Math.min(Math.max(pieces - item.serials.length, 0), SERIAL_WRITE_IN_MAX_LINES);
+  }
+  return item.serials.length ? 1 : 2;
+}
+
+/** Task 8.2 (finding 191): the sheet's total-pieces line. Total pieces
+ * follows the app's own definition (DeliverySection): the sum of the
+ * delivery lines' quantities — a lot line counts its lot quantity,
+ * exactly as the delivery form counts it. Formatted like the printed
+ * quantities: whole numbers without decimals, fractions exact. */
+export function totalPiecesText(items: { qty: string }[]): string {
+  const total = items.reduce((sum, i) => sum + (qtyNumber(i.qty) ?? 0), 0);
+  return String(Math.round(total * 100) / 100);
+}
+
 /** Catalog identity for a print line, in the quote editor caption's
  * format ("SKU x · Brand · Model"); null when the line links to no
  * catalog item, or the item carries none of the three fields. */

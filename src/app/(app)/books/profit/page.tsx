@@ -45,9 +45,10 @@ export default async function MonthlyProfitPage({ searchParams }: { searchParams
           </Link>
         </form>
         <p className="faint small">
-          Revenue is billings invoiced in {month}, less customer returns posted in {month}. Supplier bills are bills recorded in {month}, less supplier
-          returns posted in {month}. Expenses are posted expenses dated in {month}. Net is revenue minus supplier bills (payables) minus expenses. Margin by deal is
-          contract price (less the deal&apos;s returns) minus supplier cost for sales orders dated in {month}.
+          The totals below count records dated in {month}: revenue is billings invoiced in {month}, less customer returns posted in {month}; supplier bills
+          are bills recorded in {month}, less supplier returns posted in {month}; expenses are posted expenses dated in {month}. Net is revenue minus supplier
+          bills minus expenses. Margin by deal uses a different basis: it lists sales orders dated in {month}, and each deal&apos;s contract price is net of
+          that deal&apos;s returns posted on any date, minus the deal&apos;s supplier cost — so the deal margins do not add up to Net.
         </p>
         <div className="stat-grid" style={{ marginBottom: 20 }}>
           <div className="card stat">

@@ -13,7 +13,7 @@ export default async function AgingPage() {
 
   return (
     <>
-      <PageHeader title="AR aging" subtitle={`Balances by days past due, using Manila dates. ${gracePeriodLabel(summary.graceDays)}`} />
+      <PageHeader title="Accounts receivable aging" subtitle={`Balances by days past due, using Manila dates. ${gracePeriodLabel(summary.graceDays)}`} />
       <BillingNav active="aging" />
       <div className="stat-grid" style={{ marginBottom: 20 }}>
         <div className="card stat">

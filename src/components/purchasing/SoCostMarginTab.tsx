@@ -55,7 +55,7 @@ export function SoCostMarginTab({ summary }: { summary: CostMarginSummary }) {
           </div>
         </div>
         {summary.rows.length === 0 ? (
-          <p className="faint">No supplier POs linked to this sales order yet.</p>
+          <p className="faint">No purchase orders linked to this sales order yet.</p>
         ) : (
           <div className="table-wrap cost-margin-purchases">
             <table className="list" aria-label="Purchases for this order">

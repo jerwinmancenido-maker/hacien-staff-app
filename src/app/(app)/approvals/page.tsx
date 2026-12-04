@@ -76,7 +76,7 @@ export default async function ApprovalsPage() {
         subtitle="Everything waiting for an Approver or Admin, in one place. Approving or rejecting here is the same action as on the record itself — the approver and time are recorded the same way."
       />
       {inbox.total === 0 ? (
-        <EmptyState title="Nothing waiting" line="No quotes or supplier POs are waiting for approval right now." />
+        <EmptyState title="Nothing waiting" line="No quotes or purchase orders are waiting for approval right now." />
       ) : (
         <>
           <h2>Quotes — {inbox.quotes.length} waiting</h2>
@@ -104,7 +104,7 @@ export default async function ApprovalsPage() {
             <>
               <h2>Purchase Orders — {inbox.purchaseOrders.length} waiting</h2>
               {inbox.purchaseOrders.length === 0 ? (
-                <p className="faint">No supplier POs are waiting for approval.</p>
+                <p className="faint">No purchase orders are waiting for approval.</p>
               ) : (
                 <div className="table-wrap phone-cards">
                   <table className="list" aria-label="Purchase Orders waiting for approval">

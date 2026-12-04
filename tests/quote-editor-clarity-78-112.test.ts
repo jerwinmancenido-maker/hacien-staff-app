@@ -34,7 +34,7 @@ describe("78: icon-only line controls carry visible titles", () => {
 
   it("component remove and unlink buttons (same icon-only ✕ pattern) have titles", () => {
     expect(count("title={`Remove component ${cIdx + 1} from line ${idx + 1}`}")).toBe(2);
-    expect(editor).toContain('title="Unlink product"');
+    expect(editor).toContain('title="Unlink item"');
   });
 });
 
