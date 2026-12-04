@@ -17,6 +17,7 @@ import {
   type TopSearchHit,
 } from "@/lib/search/top-search";
 import { formatDate, formatPeso } from "@/lib/format";
+import { maskTin } from "@/lib/tin-mask";
 
 /** YMD string -> settled date style, the lists' day() wrapper pattern. */
 const day = (ymdStr: string) => formatDate(new Date(`${ymdStr}T00:00:00.000Z`));
@@ -125,7 +126,7 @@ export async function getTopSearchResults(q: string, user: PermissionUser): Prom
             contact && !matchedName && !matchedTin
               ? `Contact: ${contact.name} · ${contact.phone ?? "—"}`
               : showTin && r.tin
-                ? r.tin
+                ? maskTin(r.tin)
                 : "—",
           status: r.active ? "Active" : "Inactive",
         };
