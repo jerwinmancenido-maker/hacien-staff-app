@@ -101,7 +101,7 @@ export function ApplyCreditForm({
     return <p className="faint small">No open billing balance to apply credit against.</p>;
   }
 
-  const confirmBody = `Apply ₱${amount || "0.00"} of customer credit (available ₱${availableCredit}) to this billing’s open balance of ₱${selectedBalance}? This can’t be undone except by voiding the source collection.`;
+  const confirmBody = `Apply ${formatPeso(amount || "0.00")} of customer credit (available ${formatPeso(availableCredit)}) to this billing’s open balance of ${formatPeso(selectedBalance)}? This can’t be undone except by voiding the source collection.`;
 
   return (
     <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--border, #ddd)" }}>

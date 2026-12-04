@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -61,5 +63,25 @@ describe("ApplyCreditForm settled billing", () => {
       }),
     );
     expect(html).toContain("No customer credit to apply");
+  });
+});
+
+describe("ApplyCreditForm confirm dialog amounts (finding 1665)", () => {
+  // The dialog only renders after a client-side submit click, so it cannot be
+  // reached by the SSR renders above; pin the source instead (same pattern as
+  // tests/design-danger-retoken.test.ts): every amount in the confirm body
+  // must pass through formatPeso, the formatter the form behind it uses.
+  const src = readFileSync(join(process.cwd(), "src/components/billing/ApplyCreditForm.tsx"), "utf8");
+  const line = src.split("\n").find((l) => l.includes("const confirmBody")) ?? "";
+
+  it("formats all three dialog amounts with formatPeso", () => {
+    expect(line).toContain('formatPeso(amount || "0.00")');
+    expect(line).toContain("formatPeso(availableCredit)");
+    expect(line).toContain("formatPeso(selectedBalance)");
+  });
+
+  it("interpolates no raw peso amount into the dialog", () => {
+    expect(line).not.toContain("₱${");
+    expect(src).not.toContain("₱${");
   });
 });
