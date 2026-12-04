@@ -715,18 +715,139 @@ a.tracker-card:hover {
   background: var(--blue-dark);
 }
 /* Motion spec rule 4: press feedback scales to 0.97 (skipped under
-   reduced motion, which renders the final state). */
+   reduced motion, which renders the final state). Finding 1659 / Step 5
+   task 7.2: extended from .btn/.pill-tab/.filter-chip to the full census
+   of tappable classes in this file. Classes whose base rule already
+   carries a transition (.sort-chip, .topbar-icon-btn, .row-menu-btn,
+   .more-menu-item, .contact-card-add, .view-toggle-btn, .stat-link and
+   the .record-* rows) get transform appended to that base transition
+   instead of a second transition here, so neither list overwrites the
+   other; only their :active half lives in this block. Deliberately
+   excluded: .password-toggle (transform already carries its
+   translateY(-50%) centring), .check (checkbox label — the custom
+   checkbox paint owns its press-state visuals), .field (form fields —
+   a scale would clip field text and shift layout), .quote-drawer-backdrop
+   (full-screen overlay — a scale would uncover the screen edges),
+   .chip/.pill-tab-chip/.home-chip (non-interactive status badges),
+   table.list tr.clickable (transforms do not apply to table-row boxes
+   and would break column alignment — its card/compact/tile row forms
+   above do get the press), .wh-pick-row/.confirm-zero (label-wrapped
+   native inputs, same family as .check), a.link/.contact-link/.crumbs a
+   (inline text links with no box of their own),
+   .btn-secondary/.btn-danger (modifiers that always ride on .btn, which
+   already has the press), and container classes (.auth-card, .home-tax,
+   .crumbs, .phone-cards, .record-list-cards, .quotes-list) whose
+   tappable children carry their own classes above.
+   Fix round 2 (scenario hunt on #472): ONE exception to the scale —
+   .row-menu-btn inside a clickable .record-* row. :active matches
+   ancestors, so pressing the trigger also scaled the row; the row
+   shrinks about its own centre and carries the right-edge trigger
+   ~3% of its distance from the row centre away from the stationary
+   pointer, past the trigger's edge onto the row's stretched link, so
+   the release navigated into the record instead of opening the menu.
+   Inside those rows the trigger therefore presses with a background
+   change instead of the scale, and the row's own scale is suppressed
+   while a [data-no-row-click] control inside it is pressed (the two
+   rules after this block). Everywhere else .row-menu-btn keeps the
+   scale. */
 @media (prefers-reduced-motion: no-preference) {
   .btn,
   .pill-tab,
-  .filter-chip {
+  .filter-chip,
+  .btn-link,
+  .quote-tab,
+  .tab,
+  .menu-item,
+  .account-menu-item,
+  .account-menu-trigger,
+  .home-na-row,
+  .home-ra-row,
+  .home-lk,
+  .home-tax-strip,
+  .notif-item,
+  .top-search-hit,
+  .top-search-see-all,
+  .quote-picker-add,
+  .quote-picker-opt,
+  .copy-btn,
+  .toast-action,
+  .toast-close,
+  .nav-toggle,
+  .sidebar-toggle,
+  .pill-tabs-arrow,
+  .print-collapse-toggle,
+  .contact-inactive-toggle,
+  .settings-nav-link,
+  .nav-item,
+  .tracker-card,
+  table.list th button {
     transition: transform var(--motion-fast) var(--motion-ease);
   }
   .btn:active,
   .pill-tab:active,
-  .filter-chip:active {
+  .filter-chip:active,
+  .btn-link:active,
+  .quote-tab:active,
+  .tab:active,
+  .menu-item:active,
+  .account-menu-item:active,
+  .account-menu-trigger:active,
+  .row-menu-item:active,
+  .home-na-row:active,
+  .home-ra-row:active,
+  .home-lk:active,
+  .home-tax-strip:active,
+  .notif-item:active,
+  .top-search-hit:active,
+  .top-search-see-all:active,
+  .quote-picker-add:active,
+  .quote-picker-opt:active,
+  .copy-btn:active,
+  .toast-action:active,
+  .toast-close:active,
+  .nav-toggle:active,
+  .sidebar-toggle:active,
+  .pill-tabs-arrow:active,
+  .print-collapse-toggle:active,
+  .contact-inactive-toggle:active,
+  .settings-nav-link:active,
+  .nav-item:active,
+  .sort-chip:active,
+  .topbar-icon-btn:active,
+  .row-menu-btn:active,
+  .more-menu-item:active,
+  .contact-card-add:active,
+  .view-toggle-btn:active,
+  .stat-link:active,
+  .record-card-row.clickable:active,
+  .record-compact-row.clickable:active,
+  .record-tile-card.clickable:active,
+  .tracker-card:active,
+  table.list th button:active {
     transform: scale(0.97);
   }
+  /* Fix round 2: while a [data-no-row-click] control inside a clickable
+     row is being pressed, the row itself does not scale — its scale is
+     what carried the control out from under the pointer (see the note
+     above this block). The row's press is untouched for presses on the
+     row's own body. */
+  .record-card-row.clickable:has([data-no-row-click]:active):active,
+  .record-compact-row.clickable:has([data-no-row-click]:active):active,
+  .record-tile-card.clickable:has([data-no-row-click]:active):active {
+    transform: none;
+  }
+}
+/* Fix round 2: the Actions trigger inside a clickable record row presses
+   with a background change, not the scale (mechanism in the note above
+   the press block). The colour eases through the button's existing base
+   transition (background/color already listed there). Outside these
+   rows .row-menu-btn keeps the scale press from the block above. */
+.record-card-row.clickable .row-menu-btn:active,
+.record-compact-row.clickable .row-menu-btn:active,
+.record-tile-card.clickable .row-menu-btn:active {
+  transform: none;
+  background: var(--grey-200);
+  color: var(--text);
 }
 .btn:focus-visible {
   outline: none;
@@ -2723,7 +2844,7 @@ pre.json {
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .row-menu-btn:hover {
   background: var(--fill);
@@ -2758,7 +2879,7 @@ pre.json {
   border-radius: calc(8px * var(--ui-scale, 1));
   cursor: pointer;
   text-align: left;
-  transition: background var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
   white-space: nowrap;
 }
 .row-menu-item:hover,
@@ -2823,7 +2944,7 @@ pre.json {
   background: var(--card);
   color: var(--text-2);
   cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .topbar-icon-btn:hover {
   color: var(--text);
@@ -2992,7 +3113,7 @@ pre.json {
   padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   border-radius: calc(999px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+  transition: color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .sort-chip:hover {
   color: var(--text);
@@ -3025,7 +3146,7 @@ pre.json {
   font-weight: 500;
   border-radius: calc(7px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .view-toggle-btn:hover {
   color: var(--text);
@@ -3052,7 +3173,7 @@ pre.json {
   border-radius: calc(14px * var(--ui-scale, 1));
   padding: calc(12px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
+  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .record-card-row.clickable {
   cursor: pointer;
@@ -3128,7 +3249,7 @@ pre.json {
   gap: calc(12px * var(--ui-scale, 1));
   padding: calc(10px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
   border-top: 1px solid var(--divider);
-  transition: background var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
   min-height: calc(48px * var(--ui-scale, 1));
 }
 .record-compact-row:first-child {
@@ -3199,7 +3320,7 @@ pre.json {
   border-radius: var(--radius-card);
   padding: calc(18px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
+  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
   min-height: calc(175px * var(--ui-scale, 1));
 }
 .record-tile-card.clickable {
@@ -3396,7 +3517,7 @@ pre.json {
   font-weight: 600;
   font-size: calc(13px * var(--ui-text-scale, 1));
   cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .contact-card-add:hover {
   background: var(--hover);
@@ -5124,8 +5245,12 @@ td.has-error input {
 }
 
 /* B10: the active pill-tab highlight crossfades instead of snapping. */
+/* #472 fix round (finding 1659 cold-review finding 1): transform appended
+   to THIS rule — it is the winning .pill-tab transition (later than both
+   the press block and the main base rule), so the rule-4 :active scale
+   now animates on the token instead of applying instantly. */
 .pill-tab {
-  transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease);
+  transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 
 /* Phase 1b G3 (B15/B17/B18), screen only.
@@ -5553,7 +5678,7 @@ button.contact-card-add {
 .stat-link {
   color: inherit;
   text-decoration: none;
-  transition: border-color var(--motion-fast) var(--motion-ease);
+  transition: border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .stat-link:hover {
   border-color: #dcdcd7;
