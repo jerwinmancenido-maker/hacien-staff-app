@@ -376,8 +376,23 @@ export function IncomeTaxFilingsCard({
           />
         ) : null}
         {!filings?.q1701 && !filings?.a1701 ? (
-          <div className="muted small" style={{ padding: "12px 14px" }}>
-            No income tax filings to show.
+          <div style={{ padding: "12px 14px" }}>
+            <div className="muted small">No income tax filings to show.</div>
+            {/* Finding 151 follow-up (cold review of PR #485): with no income-tax
+                filing, the removed strip was the only visible rendering of the
+                next tax deadline (its fallback text). Render that fact once
+                here instead — tax.dueDetail, the fuller form of the same fact
+                (weekday, full date, days left) — but only in this empty state
+                and only when a next deadline exists; when filings exist the
+                rows carry the fact and this line must not duplicate them. */}
+            {tax.dueYmd ? (
+              <div
+                className="home-tax-next-deadline"
+                style={{ fontSize: "13px", color: "#4b5563", marginTop: 6 }}
+              >
+                Next tax deadline: {tax.dueDetail}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
