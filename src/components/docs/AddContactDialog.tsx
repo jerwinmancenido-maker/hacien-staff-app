@@ -12,6 +12,7 @@ import {
 } from "@/app/(app)/contacts/actions";
 import type { ContactOwner } from "@/lib/services/contacts";
 import { signalSessionExpired } from "@/components/useFormAction";
+import { useFocusReturn } from "@/components/useFocusReturn";
 
 type Props = {
   open: boolean;
@@ -28,6 +29,8 @@ type Props = {
 const empty = { name: "", role: "", email: "", phone: "", isMain: false };
 
 export function AddContactDialog({ open, onClose, owner, ownerName, roles, onSaved }: Props) {
+  // Finding 1648: same shared focus return as the Modal path.
+  useFocusReturn(open);
   const titleId = useId();
   const firstRef = useRef<HTMLInputElement>(null);
   const [formKey, setFormKey] = useState(0);
