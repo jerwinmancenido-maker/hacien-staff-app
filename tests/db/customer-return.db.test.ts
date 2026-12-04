@@ -14,7 +14,8 @@ import path from "node:path";
 import { db } from "@/lib/db";
 import { getSettingsSnapshot } from "@/lib/settings";
 import { approveQuote, convertQuoteToSalesOrder, createQuote, type DocActor } from "@/lib/services/quotes";
-import { recordBilling } from "@/lib/services/billings";
+import { recordBilling, updateBilling } from "@/lib/services/billings";
+import { money } from "@/lib/documents/common";
 import { recordDelivery } from "@/lib/services/deliveries";
 import { applyCreditSimple, customerCreditBalance } from "@/lib/services/collections";
 import { postCustomerReturn, voidCustomerReturn } from "@/lib/services/customer-returns";
@@ -196,6 +197,58 @@ describe.skipIf(!env.hasDb)("customer return / credit memo (MySQL)", () => {
     const after = await db.billing.findUniqueOrThrow({ where: { id: billing.id } });
     expect(after.status).toBe("PAID");
     expect(await customerCreditBalance(customer.id)).toBe("0.00");
+  });
+
+  it("a billing paid in full by return credit cannot be edited (Step 5 task 6.6, finding 95)", async () => {
+    const year = await freshYear();
+    const { customer, so, itemId, billing } = await makeDeliveredSo(year);
+
+    // Control: while the billing is OPEN, the same figures edit succeeds —
+    // the PAID gate must leave unpaid editing exactly as it was.
+    const openEdit = await updateBilling(
+      billing.id,
+      {
+        amount: "1000.00",
+        invoiceNo: billing.invoiceNo,
+        invoiceDate: new Date(Date.UTC(year, 2, 5)),
+        dueDate: new Date(Date.UTC(year, 3, 4)),
+        notes: "edited while open",
+      },
+      admin,
+    );
+    expect(openEdit.notes).toBe("edited while open");
+
+    // Settle the billing in full with return credit. This PAID state has
+    // NO posted collection allocations, so the pre-existing "posted
+    // collections" guard in updateBilling cannot refuse the edit — only
+    // a PAID status gate can.
+    await postCustomerReturn(
+      so.id,
+      { returnDate: new Date(Date.UTC(year, 2, 10)), reason: null, lines: [{ lineId: itemId, qty: "2" }] },
+      admin,
+    );
+    await applyCreditSimple(customer.id, billing.id, "1000.00", admin);
+    expect((await db.billing.findUniqueOrThrow({ where: { id: billing.id } })).status).toBe("PAID");
+    expect(await db.collectionAllocation.count({ where: { billingId: billing.id } })).toBe(0);
+
+    await expect(
+      updateBilling(
+        billing.id,
+        {
+          amount: "900.00",
+          invoiceNo: billing.invoiceNo,
+          invoiceDate: new Date(Date.UTC(year, 2, 5)),
+          dueDate: new Date(Date.UTC(year, 3, 4)),
+          notes: "edited while paid",
+        },
+        admin,
+      ),
+    ).rejects.toThrow(/paid/i);
+
+    // The settled figures are untouched.
+    const after = await db.billing.findUniqueOrThrow({ where: { id: billing.id } });
+    expect(money(after.amount)).toBe("1000.00");
+    expect(after.notes).toBe("edited while open");
   });
 
   it("voiding a return restores deliveredQty and reverses applied credit", async () => {

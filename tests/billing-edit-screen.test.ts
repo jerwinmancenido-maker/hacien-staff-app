@@ -52,6 +52,19 @@ describe("D5 billing edit screen", () => {
     expect(src).toContain("Scan of filled-in booklet (optional)");
   });
 
+  it("PAID billings get no edit affordance and the edit page refuses them (task 6.6, finding 95)", () => {
+    const detail = read("src/app/(app)/billing/billings/[id]/page.tsx");
+    expect(detail).toContain('canManage && b.status !== "VOID" && b.status !== "PAID"');
+    const edit = read("src/app/(app)/billing/billings/[id]/edit/page.tsx");
+    expect(edit).toContain('b.status === "VOID" || b.status === "PAID"');
+  });
+
+  it("the updateBilling service itself refuses PAID billings (task 6.6, finding 95)", () => {
+    const src = read("src/lib/services/billings.ts");
+    expect(src).toContain('before.status === "PAID"');
+    expect(src).toContain("This billing is paid; it can't be edited.");
+  });
+
   it("the action behind the screen still requires manage_billing", () => {
     const src = read("src/app/(app)/billing/actions.ts");
     expect(src).toContain("updateBillingAction");
