@@ -47,7 +47,7 @@ export default async function ItemHistoryPage({
             </label>
             <span className="search-box">
               <SearchIcon />
-              <input id="item" name="item" type="search" defaultValue="" placeholder="Type the item description exactly" />
+              <input id="item" name="item" type="search" defaultValue="" placeholder="Exact item description" />
             </span>
             <button className="btn secondary" type="submit">
               Show history

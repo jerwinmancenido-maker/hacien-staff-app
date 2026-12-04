@@ -82,7 +82,7 @@ export default async function ItemsPage({
               <label className="sr-only" htmlFor="cq">
                 Search catalog
               </label>
-              <input id="cq" name="cq" type="search" defaultValue={cq ?? ""} placeholder="Search name, brand, model, SKU" />
+              <input id="cq" name="cq" type="search" defaultValue={cq ?? ""} placeholder="Name, brand, model, SKU" />
               {includeInactive && <input type="hidden" name="showInactive" value="1" />}
             </form>
             <div className="right">
