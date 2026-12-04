@@ -141,12 +141,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
             Search by name, TIN, or contact phone
           </label>
           <input id="q" name="q" defaultValue={s.q} placeholder="Search by name, TIN, or contact phone" />
-          <SearchSubmitHint />
           {(wh || whNotSet) && <input type="hidden" name="wh" value={wh ?? "NOT_SET"} />}
           {showInactive && <input type="hidden" name="inactive" value="1" />}
           {expiringOnly && <input type="hidden" name="docs" value="expiring" />}
           {s.view && <input type="hidden" name="view" value={s.view} />}
         </form>
+        <SearchSubmitHint />
 
         <PillTabs
           ariaLabel="Withholding filter"

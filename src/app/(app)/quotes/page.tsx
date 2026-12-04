@@ -77,9 +77,9 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
             Search by quote number or customer
           </label>
           <input id="q" name="q" defaultValue={s.q} placeholder="Search QT no. or customer" />
-          <SearchSubmitHint />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
+        <SearchSubmitHint />
         <Link
           className={`filter-chip${!status && !needsApproval && !noReplyDays && !openOnly ? " active" : ""}`}
           href={href(s, { status: undefined, needsApproval: undefined, noReply: undefined, open: undefined })}

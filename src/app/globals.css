@@ -976,8 +976,9 @@ a.tracker-card:hover {
   flex: 1;
   color: var(--text);
 }
-/* Step 5 task 6.2 (finding 204): the submit-on-Enter lists say so, inside
-   the pill, in the quiet caption voice — never on a live-filter list. */
+/* Step 5 task 6.2 (finding 204): the submit-on-Enter lists say so, beside
+   the pill in the toolbar, in the quiet caption voice — never on a
+   live-filter list. */
 .search-submit-hint {
   font-size: calc(11px * var(--ui-text-scale, 1));
   color: var(--text-3);

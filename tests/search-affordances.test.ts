@@ -88,7 +88,7 @@ describe("204: submit-on-Enter lists carry the hint; live-filter lists do not", 
   });
 
   for (const [name, rel] of Object.entries(SUBMIT_LISTS)) {
-    it(`${name}: the hint sits inside the search-pill form, after the search input`, () => {
+    it(`${name}: the hint sits in the toolbar right after the search form — never inside the pill`, () => {
       const src = read(rel);
       const formStart = src.indexOf('<form className="search-pill"');
       const formEnd = src.indexOf("</form>", formStart);
@@ -96,8 +96,11 @@ describe("204: submit-on-Enter lists carry the hint; live-filter lists do not", 
       const inputAt = src.indexOf('name="q"', formStart);
       expect(formStart).toBeGreaterThan(-1);
       expect(inputAt).toBeGreaterThan(formStart);
-      expect(hintAt).toBeGreaterThan(inputAt);
-      expect(hintAt).toBeLessThan(formEnd);
+      expect(inputAt).toBeLessThan(formEnd);
+      // Beside the pill, not inside it: inside, the hint steals input width
+      // and clips the placeholder mid-word (D30 family, seen in captures).
+      expect(hintAt).toBeGreaterThan(formEnd);
+      expect(src.slice(formEnd, hintAt)).not.toContain("<Link");
       expect(src).toContain('import { SearchSubmitHint } from "@/components/SearchSubmitHint";');
     });
   }

@@ -56,9 +56,9 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
             Search by PO number, supplier or SO number
           </label>
           <input id="q" name="q" defaultValue={s.q} placeholder="Search PO no., supplier or SO no." />
-          <SearchSubmitHint />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
+        <SearchSubmitHint />
         <Link
           className={`filter-chip${!status && !billedOver ? " active" : ""}`}
           href={href(s, { status: undefined, billedOver: undefined })}
