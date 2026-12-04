@@ -53,6 +53,14 @@ import {
   salesOrdersOpenStatusHref,
   salesOrdersToDeliverHref,
 } from "./hrefs";
+import {
+  billingsOverdueActionWeight,
+  billsOverPoActionWeight,
+  pending2307ActionWeight,
+  quoteActionWeight,
+  receivingActionWeight,
+  salesOrderActionWeight,
+} from "./actionWeight";
 import { hasOverdueOwed, owedByCustomersSplit, sumPesoAmounts } from "./money";
 import { formatCompactPesoLimit } from "./nonVatCopy";
 import {
@@ -93,6 +101,9 @@ export type HomeActionRow = {
   label: string;
   /** Plain-words sub-line for shorthand a first-time user can't decode. */
   hint?: string;
+  /** Finding 139: ₱ amount / ageing weight behind the count, when the
+   *  already-fetched source rows carry one. Absent = count only. */
+  detail?: string;
   count: number;
   href: string;
 };
@@ -741,9 +752,10 @@ export async function loadHomeDashboard(
   const posAwaiting = receiving.length;
 
   let billsOverPoCount = 0;
+  let billsOverPoRows: Awaited<ReturnType<typeof listPurchaseOrdersView>> = [];
   if (withCosts) {
-    const over = await listPurchaseOrdersView({ billedOver: true }, user);
-    billsOverPoCount = over.length;
+    billsOverPoRows = await listPurchaseOrdersView({ billedOver: true }, user);
+    billsOverPoCount = billsOverPoRows.length;
   }
 
   const actionCounts: Record<HomeActionKind, { count: number; href: string }> = {
@@ -757,12 +769,28 @@ export async function loadHomeDashboard(
     pending2307: { count: pending2307Count, href: pending2307Href() },
   };
 
+  // Finding 139: weight per row, from the lists already fetched above for
+  // the counts (plus arAgingSummary's overdue / pending-2307 sums) — no new
+  // queries. customersNoWithholding has no amount or meaningful age in its
+  // fetched rows, so it stays count-only.
+  const todayYmd = isoDate(manilaToday(now));
+  const actionDetails: Partial<Record<HomeActionKind, string | undefined>> = {
+    quotesNeedsApproval: quoteActionWeight(quotesNeedsApproval, todayYmd, "waiting"),
+    quotesNoReply: quoteActionWeight(quotesNoReply, todayYmd, "without reply"),
+    salesOrdersNeedsPo: salesOrderActionWeight(salesOrdersNeedsPo, todayYmd),
+    posAwaitingReceipt: receivingActionWeight(receiving, todayYmd),
+    billsOverPo: billsOverPoActionWeight(billsOverPoRows, todayYmd),
+    billingsOverdue: billingsOverdueActionWeight(ar.overdue, billingsOverdue),
+    pending2307: pending2307ActionWeight(ar.pending2307),
+  };
+
   const actions: HomeActionRow[] = (Object.keys(ACTION_LABELS) as HomeActionKind[])
     .filter((kind) => canShowActionRow(kind, actionCounts[kind].count, user))
     .map((kind) => ({
       kind,
       label: ACTION_LABELS[kind],
       ...(ACTION_HINTS[kind] ? { hint: ACTION_HINTS[kind] } : {}),
+      ...(actionDetails[kind] ? { detail: actionDetails[kind] } : {}),
       count: actionCounts[kind].count,
       href: actionCounts[kind].href,
     }));

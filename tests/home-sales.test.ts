@@ -195,14 +195,14 @@ describe("home MTD vs same days of last month (fixed clock)", () => {
     const chip = mtdVsSameDaysChip(200_000, 100_000, "2026-10", manilaDayOfMonth(midMonth));
     expect(chip).not.toBeNull();
     expect(chip!.change).toEqual({ label: "Up 100%", tone: "up" });
-    expect(chip!.vsCaption).toBe("vs ₱100,000 by Oct 15");
+    expect(chip!.vsCaption).toBe("vs ₱100,000 in the same days last month, by Oct 15");
   });
 
   it("shows Down N% with vs ₱X by prior day when MTD is lower", () => {
     const chip = mtdVsSameDaysChip(50_000, 100_000, "2026-10", manilaDayOfMonth(midMonth));
     expect(chip).not.toBeNull();
     expect(chip!.change).toEqual({ label: "Down 50%", tone: "down" });
-    expect(chip!.vsCaption).toBe("vs ₱100,000 by Oct 15");
+    expect(chip!.vsCaption).toBe("vs ₱100,000 in the same days last month, by Oct 15");
   });
 
   it("on day 1 of the month compares against the 1st of last month only", () => {
@@ -213,8 +213,18 @@ describe("home MTD vs same days of last month (fixed clock)", () => {
     expect(chip).toBeNull();
     const withPrior = mtdVsSameDaysChip(10_000, 0, "2026-10", 1);
     expect(withPrior).not.toBeNull();
-    expect(withPrior!.vsCaption).toBe("vs ₱0 by Oct 1");
+    expect(withPrior!.vsCaption).toBe("no amount in the same days last month, by Oct 1");
     expect(withPrior!.change.tone).toBe("none"); // prior 0 → no % chip
+  });
+
+  it("zero prior renders an honest no-comparison caption, never vs ₱0 (findings 140, 230)", () => {
+    const chip = mtdVsSameDaysChip(10_000, 0, "2026-10", 15);
+    expect(chip).not.toBeNull();
+    expect(chip!.vsCaption).toBe("no amount in the same days last month, by Oct 15");
+    expect(chip!.vsCaption).not.toContain("vs ₱0");
+    expect(chip!.change).toEqual({ label: "—", tone: "none" });
+    const asString = mtdVsSameDaysChip("10000.00", "0.00", "2026-10", 15);
+    expect(asString!.vsCaption).toBe("no amount in the same days last month, by Oct 15");
   });
 
   it("caps same-days end to the prior month’s last day (31 → Feb 28/29, Apr 30)", () => {
@@ -231,7 +241,7 @@ describe("home MTD vs same days of last month (fixed clock)", () => {
     // Day 31 of March → compare into Feb 2026 caps to Feb 28 in the chip caption.
     const chip = mtdVsSameDaysChip(100_000, 80_000, "2026-02", 31);
     expect(chip).not.toBeNull();
-    expect(chip!.vsCaption).toBe("vs ₱80,000 by Feb 28");
+    expect(chip!.vsCaption).toBe("vs ₱80,000 in the same days last month, by Feb 28");
   });
 });
 

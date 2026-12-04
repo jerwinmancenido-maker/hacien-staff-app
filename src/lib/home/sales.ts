@@ -144,7 +144,8 @@ export function sameDaysEndYmd(monthKey: MonthKey, dayOfMonth: number): string {
 /**
  * MTD vs same-days-of-prior-month chip for Billed / Collected KPIs.
  * - both ₱0 → null (no chip; never “Down 100%”)
- * - otherwise Up/Down/Same when prior &gt; 0, plus “vs ₱X by Oct 1”
+ * - prior > 0 → Up/Down/Same, plus a caption naming its basis (findings 140, 230)
+ * - prior is 0 with a current amount → honest no-comparison caption, never a vs-zero fact
  */
 export function mtdVsSameDaysChip(
   thisMtd: number | string,
@@ -163,7 +164,10 @@ export function mtdVsSameDaysChip(
   const short = SHORT_MONTHS[Number(ms) - 1] ?? priorMonthKey;
   const dayNum = Number(ds);
   void ys;
-  const vsCaption = `vs ${formatCompactPesoWhole(prevN)} by ${short} ${dayNum}`;
+  const vsCaption =
+    prevN === 0
+      ? `no amount in the same days last month, by ${short} ${dayNum}`
+      : `vs ${formatCompactPesoWhole(prevN)} in the same days last month, by ${short} ${dayNum}`;
   return { change: salesChangeVsLastMonth(curN, prevN), vsCaption };
 }
 
