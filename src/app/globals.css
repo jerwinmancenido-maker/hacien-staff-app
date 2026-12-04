@@ -8078,6 +8078,12 @@ a.home-count {
   font-size: calc(13px * var(--ui-text-scale, 1));
   min-width: 0;
 }
+.home-na-d {
+  display: block;
+  font-weight: 600;
+  font-size: calc(12px * var(--ui-text-scale, 1));
+  color: var(--muted, #737373);
+}
 .home-na-c {
   font-weight: 900;
   font-size: calc(15px * var(--ui-text-scale, 1));
