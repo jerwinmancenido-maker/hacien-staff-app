@@ -728,7 +728,19 @@ a.tracker-card:hover {
    .btn-secondary/.btn-danger (modifiers that always ride on .btn, which
    already has the press), and container classes (.auth-card, .home-tax,
    .crumbs, .phone-cards, .record-list-cards, .quotes-list) whose
-   tappable children carry their own classes above. */
+   tappable children carry their own classes above.
+   Fix round 2 (scenario hunt on #472): ONE exception to the scale —
+   .row-menu-btn inside a clickable .record-* row. :active matches
+   ancestors, so pressing the trigger also scaled the row; the row
+   shrinks about its own centre and carries the right-edge trigger
+   ~3% of its distance from the row centre away from the stationary
+   pointer, past the trigger's edge onto the row's stretched link, so
+   the release navigated into the record instead of opening the menu.
+   Inside those rows the trigger therefore presses with a background
+   change instead of the scale, and the row's own scale is suppressed
+   while a [data-no-row-click] control inside it is pressed (the two
+   rules after this block). Everywhere else .row-menu-btn keeps the
+   scale. */
 @media (prefers-reduced-motion: no-preference) {
   .btn,
   .pill-tab,
@@ -805,6 +817,28 @@ a.tracker-card:hover {
   table.list th button:active {
     transform: scale(0.97);
   }
+  /* Fix round 2: while a [data-no-row-click] control inside a clickable
+     row is being pressed, the row itself does not scale — its scale is
+     what carried the control out from under the pointer (see the note
+     above this block). The row's press is untouched for presses on the
+     row's own body. */
+  .record-card-row.clickable:has([data-no-row-click]:active):active,
+  .record-compact-row.clickable:has([data-no-row-click]:active):active,
+  .record-tile-card.clickable:has([data-no-row-click]:active):active {
+    transform: none;
+  }
+}
+/* Fix round 2: the Actions trigger inside a clickable record row presses
+   with a background change, not the scale (mechanism in the note above
+   the press block). The colour eases through the button's existing base
+   transition (background/color already listed there). Outside these
+   rows .row-menu-btn keeps the scale press from the block above. */
+.record-card-row.clickable .row-menu-btn:active,
+.record-compact-row.clickable .row-menu-btn:active,
+.record-tile-card.clickable .row-menu-btn:active {
+  transform: none;
+  background: var(--grey-200);
+  color: var(--text);
 }
 .btn:focus-visible {
   outline: none;

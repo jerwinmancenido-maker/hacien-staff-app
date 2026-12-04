@@ -238,6 +238,40 @@ describe("press feedback census (finding 1659, task 7.2)", () => {
     );
   });
 
+  it("keeps the Actions trigger pressable inside clickable rows (fix round 2)", () => {
+    // Scenario hunt on #472: a held press on .row-menu-btn inside a
+    // clickable row navigated into the record instead of opening the
+    // menu — :active matches ancestors, so the row scaled too, and the
+    // row's scale carried the right-edge trigger out from under the
+    // stationary pointer onto the stretched link. The shipped fix: the
+    // trigger presses with a background change (no transform) inside
+    // the clickable row forms, and the row's own scale is suppressed
+    // while a [data-no-row-click] control inside it is pressed.
+    for (const row of [
+      ".record-card-row",
+      ".record-compact-row",
+      ".record-tile-card",
+    ]) {
+      expect(css, row).toContain(`${row}.clickable .row-menu-btn:active`);
+      expect(css, row).toContain(
+        `${row}.clickable:has([data-no-row-click]:active):active`,
+      );
+    }
+    const btnStart = css.indexOf(
+      ".record-card-row.clickable .row-menu-btn:active",
+    );
+    expect(btnStart).toBeGreaterThan(-1);
+    const btnBlock = css.slice(btnStart, css.indexOf("}", btnStart));
+    expect(btnBlock).toContain("transform: none");
+    expect(btnBlock).toContain("background:");
+    const rowStart = css.indexOf(
+      ".record-card-row.clickable:has([data-no-row-click]:active):active",
+    );
+    expect(rowStart).toBeGreaterThan(-1);
+    const rowBlock = css.slice(rowStart, css.indexOf("}", rowStart));
+    expect(rowBlock).toContain("transform: none");
+  });
+
   it("leaves the deliberately excluded classes without a press rule", () => {
     for (const cls of EXCLUDED) {
       expect(css, cls).not.toContain(`${cls}:active`);
