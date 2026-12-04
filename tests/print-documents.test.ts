@@ -505,7 +505,7 @@ describe("Q12 prints legal terms, validity, payment terms, tax line, QR and poli
     expect(defaultPoints[1]).toBe("2. Payment: Pay by bank transfer, check or cash, only to the account printed on this document.");
     expect(defaultPoints[2]).toContain("3. Lead times are estimates, not fixed deadlines, and are subject to supplier stock.");
     expect(defaultPoints[3]).toContain("4. On delivery, note any missing boxes");
-    expect(defaultPoints[4]).toContain("5. Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's");
+    expect(defaultPoints[4]).toContain("5. The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you.");
     expect(defaultPoints[5]).toContain("6. If you withhold tax, tell us before paying and give us a signed BIR Form 2307 upon payment.");
     expect(defaultPoints[6]).toContain("7. HACIEN keeps ownership of the goods until they are fully paid.");
     expect(defaultPoints[6]).toContain("Accounts unpaid past their due date are charged 24% interest a year");
