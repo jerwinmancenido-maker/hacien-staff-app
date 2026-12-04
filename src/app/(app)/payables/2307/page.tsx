@@ -53,7 +53,7 @@ export default async function Supplier2307Page({ searchParams }: { searchParams:
                 <th>Bill</th>
                 <th className="num">Amount</th>
                 <th className="col-tab-hide">Rate</th>
-                <th>ATC</th>
+                <th>ATC (Alphanumeric Tax Code)</th>
                 <th>Status</th>
                 <th className="col-tab-hide">Issued</th>
                 <th />

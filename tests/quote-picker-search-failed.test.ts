@@ -42,7 +42,7 @@ const pickerBox = editor.slice(editor.indexOf("function pickerBox"), editor.inde
 describe("quote editor picker wires the failed state", () => {
   it("renders the exact failure copy before the empty state", () => {
     const failedAt = pickerBox.indexOf("Search failed, try again.");
-    const emptyAt = pickerBox.indexOf("No product found for");
+    const emptyAt = pickerBox.indexOf("No item found for");
     expect(failedAt).toBeGreaterThanOrEqual(0);
     expect(emptyAt).toBeGreaterThan(failedAt);
     expect(pickerBox).toContain("pickerFailed ?");

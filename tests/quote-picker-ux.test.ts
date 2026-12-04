@@ -7,7 +7,7 @@ import { desktopCss } from "./desktop-css";
 // dropdown anchored under the description input, gains an inline add row
 // that opens the product drawer in create mode, and Product details opens
 // as a right slide-over instead of a centered modal. Compact lines Phase 1
-// (2026-11-08) renamed the add row to "+ Add to Products", made the drawer
+// (2026-11-08) renamed the add row to "+ Add to Items", made the drawer
 // title depend on the mode, and changed the empty-state wording.
 // Source-level guards (the editor is a client component).
 const editor = readFileSync(path.join(process.cwd(), "src/components/docs/QuoteEditor.tsx"), "utf8");
@@ -39,16 +39,16 @@ describe("catalog picker dropdown is anchored to the description input", () => {
 });
 
 describe("picker has an inline add-new-item row", () => {
-  it("renders the Add to Products row and opens the drawer", () => {
+  it("renders the Add to Items row and opens the drawer", () => {
     expect(pickerBox).toContain("quote-picker-add");
-    expect(pickerBox).toContain("+ Add to Products");
+    expect(pickerBox).toContain("+ Add to Items");
     expect(pickerBox).toContain("openDrawer(line)");
     expect(pickerBox).toContain("pickerQuery.trim()");
   });
 
   it("still offers the matches list and the free-text empty state", () => {
     expect(pickerBox).toContain("applyCatalogPick(line, r)");
-    expect(pickerBox).toContain("No product found for");
+    expect(pickerBox).toContain("No item found for");
     expect(pickerBox).toContain("this saves as a free-text line.");
   });
 });
@@ -56,7 +56,7 @@ describe("picker has an inline add-new-item row", () => {
 describe("product details opens as a right slide-over", () => {
   it("only the product details modal uses the drawer variant", () => {
     expect(editor.match(/variant="drawer-right"/g)?.length).toBe(1);
-    expect(editor).toContain('<Modal title={line.itemId ? "Product details" : "Add to Products"} labelId="product-details-title" variant="drawer-right"');
+    expect(editor).toContain('<Modal title={line.itemId ? "Item details" : "Add to Items"} labelId="product-details-title" variant="drawer-right"');
   });
 
   it("the shared Modal renders the drawer classes only for that variant", () => {

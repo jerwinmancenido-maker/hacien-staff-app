@@ -52,7 +52,7 @@ export default async function Withholding2307Page({
                 <th className="col-phone-cap col-tab-cap">Customer</th>
                 <th>Billing</th>
                 <th className="col-phone-hide">Collection</th>
-                <th className="col-phone-hide">ATC</th>
+                <th className="col-phone-hide">ATC (Alphanumeric Tax Code)</th>
                 <th className="num col-phone-hide">Rate</th>
                 <th className="num">Amount</th>
                 <th>Status</th>

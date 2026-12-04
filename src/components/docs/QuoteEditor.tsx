@@ -369,7 +369,7 @@ export function QuoteEditor({
   const skipWhNoneWarn = useRef(false);
   const alsoMarkSentRef = useRef<HTMLInputElement>(null);
   const alsoMarkSentConfirmedRef = useRef<HTMLInputElement>(null);
-  /** Finding 1364: near-duplicate "Add to Products" warning confirm. */
+  /** Finding 1364: near-duplicate "Add to Items" warning confirm. */
   const confirmDuplicateRef = useRef<HTMLInputElement>(null);
   const [dismissedDupeWarning, setDismissedDupeWarning] = useState<string | null>(null);
   /** F5: the Approver confirmed the approval prompt for this send. */
@@ -867,7 +867,7 @@ export function QuoteEditor({
     setDrawerFor(line.key);
     if (!line.itemId) {
       setDrawerItem(null);
-      // 2026-11-09 (Jerwin): opening "Add to Products" IS the intent — mark
+      // 2026-11-09 (Jerwin): opening "Add to Items" IS the intent — mark
       // the line so saving the quote creates the catalog item even if every
       // drawer field stays blank. Free-text lines never open the drawer and
       // stay out of the catalog.
@@ -969,7 +969,7 @@ export function QuoteEditor({
         ) : pickerFailed ? (
           <div className="small muted">Search failed, try again.</div>
         ) : pickerResults.length === 0 ? (
-          <div className="small muted">No product found for “{q}” — this saves as a free-text line.</div>
+          <div className="small muted">No item found for “{q}” — this saves as a free-text line.</div>
         ) : (
           <ul className="plain-list">
             {pickerResults.map((r, ix) => {
@@ -1017,7 +1017,7 @@ export function QuoteEditor({
               void openDrawer(line);
             }}
           >
-            + Add to Products
+            + Add to Items
           </button>
         ) : null}
         <button type="button" className="btn-link small" onClick={closePicker}>
@@ -1063,7 +1063,7 @@ export function QuoteEditor({
       return (
         <div className="quote-ln-meta-line">
           <button type="button" className="btn-link quote-linked" onClick={() => openDrawer(line)}>
-            + New product — will be added to Products when saved{line.newCatalog.sku ? ` · SKU ${line.newCatalog.sku}` : ""}
+            + New item — will be added to Items when saved{line.newCatalog.sku ? ` · SKU ${line.newCatalog.sku}` : ""}
           </button>
         </div>
       );
@@ -1802,7 +1802,7 @@ export function QuoteEditor({
               <div className="quote-items-desktop">
                 <div className="quote-lh" aria-hidden="true">
                   <span className="quote-lh-no">#</span>
-                  <span>Product — search by name or SKU</span>
+                  <span>Item — search by name or SKU</span>
                   <span className="num">Qty</span>
                   <span>Unit</span>
                   <span className="num">Unit price</span>
@@ -3011,7 +3011,7 @@ export function QuoteEditor({
           const nc = line.newCatalog ?? { brand: "", model: "", category: "", sku: "", details: "" };
           const setNc = (patch: Partial<typeof nc>) => setItem(line.key, { newCatalog: { ...nc, ...patch } });
           return (
-            <Modal title={line.itemId ? "Product details" : "Add to Products"} labelId="product-details-title" variant="drawer-right" onClose={() => setDrawerFor(null)}>
+            <Modal title={line.itemId ? "Item details" : "Add to Items"} labelId="product-details-title" variant="drawer-right" onClose={() => setDrawerFor(null)}>
               {line.itemId ? (
                 <>
                   {drawerBusy ? (

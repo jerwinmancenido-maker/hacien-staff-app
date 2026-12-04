@@ -30,7 +30,7 @@ describe("quote line has no product button row, only a quiet caption", () => {
   });
 
   it("a pending new product shows the will-be-added caption", () => {
-    expect(meta).toContain("will be added to Products when saved");
+    expect(meta).toContain("will be added to Items when saved");
   });
 
   it("a plain free-text line renders no caption", () => {

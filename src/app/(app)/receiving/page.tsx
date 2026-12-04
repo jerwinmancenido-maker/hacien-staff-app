@@ -178,7 +178,7 @@ export default async function ReceivingPage({
 
   return (
     <>
-      <PageHeader title="Receiving" subtitle="Supplier POs out for delivery. Open one to record what arrived." />
+      <PageHeader title="Receiving" subtitle="Purchase orders out for delivery. Open one to record what arrived." />
       <div className="toolbar">
         <form className="search-pill" action="/receiving" role="search">
           <SearchIcon />
