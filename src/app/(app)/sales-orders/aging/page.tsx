@@ -78,6 +78,24 @@ export default async function SoAgingPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
+      {/* Finding 604, phone width: globals.css makes the first cell of every
+          scrolling list table sticky at <=640px (.table-wrap table.list
+          td:first-child { position: sticky }). A sticky cell is positioned,
+          so it becomes the containing block for the row's absolutely
+          positioned .row-stretched-link (inset: 0) and the link shrinks to
+          the first cell only — tapping the customer, date or amounts cells
+          did nothing. The main lists escape this because their phone-cards
+          layout resets the first cell to position: static at phone width,
+          so their link resolves against the row again. This page keeps its
+          scrolling table, so it applies the same reset, scoped to the
+          aging tables only (header cell included, so the header column
+          cannot stay stuck while its body column scrolls). Page-local on
+          purpose: no globals.css change, desktop untouched. */}
+      <style>
+        {
+          "@media (max-width: 640px) { .table-wrap table.list.aging-table th:first-child, .table-wrap table.list.aging-table td:first-child { position: static; } }"
+        }
+      </style>
       <PageHeader
         title="Sales order aging"
         subtitle="Open sales orders by days since the order date, using Manila dates. Own-company orders only — fully billed orders sit in AR aging."

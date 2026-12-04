@@ -33,6 +33,21 @@ describe("SO aging page — clickable rows + visible sort state (finding 604)", 
     }
   });
 
+  it("phone width: the aging tables reset the sticky first cell so the stretched link spans the row", () => {
+    // At <=640px globals.css makes every scrolling list's first cell
+    // position: sticky, and a positioned cell becomes the containing block
+    // for the row's absolute inset:0 stretched link — the link shrank to
+    // the first cell and taps on the rest of the row did nothing (the main
+    // lists' phone-cards layout resets the first cell to static; this
+    // scrolling table applies the same reset, scoped to .aging-table).
+    // Source pin: the page is a server component and the mechanism is a
+    // CSS containing-block rule, so the live 390px link-box measurement in
+    // the fix-round captures is the behavioural proof.
+    expect(page).toContain(
+      "@media (max-width: 640px) { .table-wrap table.list.aging-table th:first-child, .table-wrap table.list.aging-table td:first-child { position: static; } }",
+    );
+  });
+
   it("days open, billed and left to bill stay plain (not sortable) headers", () => {
     expect(page).toContain('<th className="num">Days open</th>');
     expect(page).toContain('<th className="num col-phone-hide col-tab-hide">Billed</th>');
