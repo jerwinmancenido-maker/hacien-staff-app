@@ -30,7 +30,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
         <form className="toolbar" action="/books/operations" method="get">
           <label htmlFor="month">Month</label>
           <input id="month" name="month" type="month" defaultValue={month} />
-          <button className="btn btn-secondary" type="submit">
+          <button className="btn" type="submit">
             Show
           </button>
           <Link className="btn btn-secondary" href={`/books/operations/export?month=${month}`}>
@@ -70,7 +70,7 @@ export default async function OperationsPage({ searchParams }: { searchParams: P
         </div>
         <p className="faint small">
           For comparison: official billed revenue for {month} (Books, own company only) is{" "}
-          {formatPeso(report.officialBilledRevenue)}, and the official net profit is {formatPeso(report.officialNet)}.
+          {formatPeso(report.officialBilledRevenue)}, and the <Link className="link" href="/books/profit">official net profit</Link> is {formatPeso(report.officialNet)}.
           Those are the figures the Books and tax worksheets use — this page never feeds them.
         </p>
         <p className="faint small" style={{ marginBottom: 6 }}>

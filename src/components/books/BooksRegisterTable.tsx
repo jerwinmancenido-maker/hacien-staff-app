@@ -152,7 +152,7 @@ export function BooksRegisterTable({
                   if (c.key === "documentNumber") {
                     return (
                       <td key={c.key} data-col="number">
-                        {r.href ? <Link href={r.href}>{value}</Link> : value}
+                        {r.href ? <Link className="link" href={r.href}>{value}</Link> : value}
                       </td>
                     );
                   }
