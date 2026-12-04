@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FormState } from "@/lib/validation/forms";
 import { ModalPortal } from "../ModalPortal";
+import { useFocusReturn } from "../useFocusReturn";
 import { signalSessionExpired } from "../useFormAction";
 import type { EditorAddressOption } from "./DocumentEditor";
 
@@ -22,6 +23,9 @@ export function Modal({
   /** "drawer-right": slide-over panel pinned to the right edge (product details). Default: centered. */
   variant?: "drawer-right";
 }) {
+  // Finding 1648: the Modal only renders while open, so mount captures
+  // the trigger and unmount (every close path) returns focus to it.
+  useFocusReturn(true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);

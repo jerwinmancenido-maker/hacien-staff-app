@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BellIcon } from "./Icons";
 import { PushAlertsToggle } from "./PushAlertsToggle";
+import { useFocusReturn } from "./useFocusReturn";
 import { syncAppBadge } from "@/lib/app-badge";
 import { showToast } from "@/lib/toast";
 import {
@@ -52,6 +53,9 @@ export function NotificationsBell({ sections: serverSections }: { sections: Noti
   const [sections, setSections] = useState(serverSections);
   const [unread, setUnread] = useState(() => notificationUnreadTotal(serverSections));
   const [open, setOpen] = useState(false);
+  // Finding 1648: closing the panel (Escape, outside click, item click)
+  // returns focus to the bell button that opened it.
+  useFocusReturn(open);
   const [popSeq, setPopSeq] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const lastActivityRef = useRef(0);

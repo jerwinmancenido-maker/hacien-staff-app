@@ -23,6 +23,15 @@ export function MoreMenu({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // Finding 1648 (fix round): when an item is selected, focus the
+  // persistent trigger button BEFORE the item's action runs. The menu
+  // item itself is ephemeral — it is removed in the same commit that
+  // opens a dialog, and removing the focused element resets focus to
+  // <body> before the dialog's layout-effect capture can read it. With
+  // focus moved to the trigger (which survives the commit), the opening
+  // dialog captures the trigger and returns focus to it on close. This
+  // mirrors AccountMenu's close(returnFocus) pattern.
 
   useEffect(() => {
     if (!open) return;
@@ -49,6 +58,7 @@ export function MoreMenu({
   return (
     <div className="more-menu" ref={ref}>
       <button
+        ref={triggerRef}
         type="button"
         className={`btn ${primary ? "" : "btn-secondary"}`}
         onClick={() => setOpen((prev) => !prev)}
@@ -71,6 +81,7 @@ export function MoreMenu({
                   role="menuitem"
                   onClick={(e) => {
                     setOpen(false);
+                    triggerRef.current?.focus();
                     if (item.onClick) item.onClick(e);
                   }}
                 >
@@ -87,6 +98,7 @@ export function MoreMenu({
                 disabled={item.disabled}
                 onClick={(e) => {
                   setOpen(false);
+                  triggerRef.current?.focus();
                   if (item.onClick) item.onClick(e);
                 }}
               >
