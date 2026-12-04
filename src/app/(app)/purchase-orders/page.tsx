@@ -118,7 +118,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
       ) : (
         <DataTable
           label="Purchase Orders"
-          wrapClassName="phone-cards"
+          wrapClassName="phone-cards midband-cards"
           columns={[
             { key: "number", label: "PO no." },
             { key: "supplier", label: "Supplier" },

@@ -45,7 +45,7 @@ describe("phone card lists — the shared mechanism", () => {
 describe("phone card lists — converted surfaces", () => {
   const datatablePages: Array<[string, string]> = [
     ["src/app/(app)/sales-orders/page.tsx", "so-list-table phone-cards"],
-    ["src/app/(app)/purchase-orders/page.tsx", 'wrapClassName="phone-cards"'],
+    ["src/app/(app)/purchase-orders/page.tsx", 'wrapClassName="phone-cards midband-cards"'],
     ["src/app/(app)/receiving/page.tsx", 'wrapClassName="phone-cards"'],
     ["src/app/(app)/items/page.tsx", 'wrapClassName="phone-cards"'],
     ["src/app/(app)/messages/page.tsx", 'wrapClassName="phone-cards"'],

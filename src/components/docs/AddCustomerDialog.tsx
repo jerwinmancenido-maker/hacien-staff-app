@@ -5,6 +5,7 @@
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { signalSessionExpired } from "@/components/useFormAction";
+import { useFocusReturn } from "@/components/useFocusReturn";
 import { WithholdingPickField } from "@/components/WithholdingPickField";
 import type { WithholdingSnapshot } from "@/lib/quotes/calc";
 import { customerWithholdingHint } from "@/lib/quotes/customer-withholding-hint";
@@ -58,6 +59,8 @@ const empty = {
 };
 
 export function AddCustomerDialog({ open, onClose, onSaved, rates, terms }: Props) {
+  // Finding 1648: same shared focus return as the Modal path.
+  useFocusReturn(open);
   const titleId = useId();
   const firstRef = useRef<HTMLInputElement>(null);
   const [formKey, setFormKey] = useState(0);
