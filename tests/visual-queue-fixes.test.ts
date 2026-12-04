@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { readableDiffValue } from "@/components/DiffView";
-import { ApplyCreditForm } from "@/components/billing/ApplyCreditForm";
+import { ApplyCreditForm, formatApplyCreditAmount } from "@/components/billing/ApplyCreditForm";
 
 describe("breadcrumb labels", () => {
   it("ends the trail at the section name for a record id with no supplied label (finding 1113)", async () => {
@@ -75,7 +75,7 @@ describe("ApplyCreditForm confirm dialog amounts (finding 1665)", () => {
   const line = src.split("\n").find((l) => l.includes("const confirmBody")) ?? "";
 
   it("formats all three dialog amounts with formatPeso", () => {
-    expect(line).toContain('formatPeso(amount || "0.00")');
+    expect(line).toContain("formatApplyCreditAmount(amount)");
     expect(line).toContain("formatPeso(availableCredit)");
     expect(line).toContain("formatPeso(selectedBalance)");
   });
@@ -83,5 +83,24 @@ describe("ApplyCreditForm confirm dialog amounts (finding 1665)", () => {
   it("interpolates no raw peso amount into the dialog", () => {
     expect(line).not.toContain("₱${");
     expect(src).not.toContain("₱${");
+  });
+});
+
+describe("ApplyCreditForm confirm amount rendering (finding 1665, behavioural)", () => {
+  it("formats a comma-formatted amount instead of rendering ₱NaN", () => {
+    expect(formatApplyCreditAmount("5,450.00")).toBe("₱5,450.00");
+  });
+
+  it("formats a plain decimal amount", () => {
+    expect(formatApplyCreditAmount("5450.00")).toBe("₱5,450.00");
+  });
+
+  it("renders an empty amount as ₱0.00", () => {
+    expect(formatApplyCreditAmount("")).toBe("₱0.00");
+  });
+
+  it("never renders ₱NaN for non-numeric text — echoes the typed text", () => {
+    expect(formatApplyCreditAmount("abc")).toBe("abc");
+    expect(formatApplyCreditAmount("abc")).not.toContain("NaN");
   });
 });
