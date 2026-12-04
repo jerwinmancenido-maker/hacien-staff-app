@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { formatPeso } from "@/lib/format";
 import { arAgingSummary } from "@/lib/billing/views";
-import { pastDueGraceLabel } from "@/lib/billing/dates";
+import { gracePeriodLabel, pastDueGraceLabel } from "@/lib/billing/dates";
 import { AGING_BUCKET_LABELS, AGING_BUCKETS } from "@/lib/billing/aging";
 import { BillingNav } from "@/components/billing/BillingNav";
 import { EmptyState, PageHeader } from "@/components/ui";
@@ -13,7 +13,7 @@ export default async function AgingPage() {
 
   return (
     <>
-      <PageHeader title="AR aging" subtitle={`Balances by days past due, using Manila dates. Grace period: ${summary.graceDays} days.`} />
+      <PageHeader title="AR aging" subtitle={`Balances by days past due, using Manila dates. ${gracePeriodLabel(summary.graceDays)}`} />
       <BillingNav active="aging" />
       <div className="stat-grid" style={{ marginBottom: 20 }}>
         <div className="card stat">

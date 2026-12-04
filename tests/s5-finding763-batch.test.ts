@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { pastDueGraceLabel } from "@/lib/billing/dates";
+import { gracePeriodLabel, pastDueGraceLabel } from "@/lib/billing/dates";
 import { showLineWithholding } from "@/components/docs/DocParts";
 
 // Finding 763 (Step 5 task 6.9): the batch filing's five still-reproducing
@@ -18,6 +18,15 @@ describe("finding 763 N-8: grace wording is pluralised, one helper for both bill
     expect(pastDueGraceLabel(0)).toBe("Past due + 0 days grace");
     expect(pastDueGraceLabel(1)).toBe("Past due + 1 day grace");
     expect(pastDueGraceLabel(7)).toBe("Past due + 7 days grace");
+  });
+
+  it("pluralises the AR aging subtitle grace wording the same way", () => {
+    expect(gracePeriodLabel(0)).toBe("Grace period: 0 days.");
+    expect(gracePeriodLabel(1)).toBe("Grace period: 1 day.");
+    expect(gracePeriodLabel(7)).toBe("Grace period: 7 days.");
+    const aging = read("src/app/(app)/billing/aging/page.tsx");
+    expect(aging).toContain("gracePeriodLabel(summary.graceDays)");
+    expect(aging).not.toContain("Grace period: ${summary.graceDays} days.");
   });
 
   it("both billing stat cards render the helper, not the singular-only literal", () => {
@@ -77,7 +86,8 @@ describe("finding 763 N-24: the Payables disclaimer is scoped to Payables", () =
   const src = read("src/app/(app)/payables/page.tsx");
 
   it("no longer claims the whole app never sends email", () => {
-    expect(src).toContain("Payables never connects to a bank and sends no email.");
+    expect(src).toContain("Payables never connects to a bank or emails suppliers.");
+    expect(src).not.toContain("Payables never connects to a bank and sends no email.");
     expect(src).not.toContain("The app never connects to a bank or sends email.");
   });
 });

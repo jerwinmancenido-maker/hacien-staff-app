@@ -30,9 +30,19 @@ export function formatExpectedPaymentLabel(date: Date): string {
   return `Expected by ${formatDate(date)} (estimate)`;
 }
 
+/** The one day/days plural rule for grace wording (finding 763 N-8). */
+function dayUnit(graceDays: number): string {
+  return graceDays === 1 ? "day" : "days";
+}
+
 /** Stat-card foot for overdue totals (finding 763 N-8): one pluralised grace wording. */
 export function pastDueGraceLabel(graceDays: number): string {
-  return `Past due + ${graceDays} day${graceDays === 1 ? "" : "s"} grace`;
+  return `Past due + ${graceDays} ${dayUnit(graceDays)} grace`;
+}
+
+/** AR aging subtitle grace wording (finding 763 N-8): same plural rule as pastDueGraceLabel. */
+export function gracePeriodLabel(graceDays: number): string {
+  return `Grace period: ${graceDays} ${dayUnit(graceDays)}.`;
 }
 
 /**
