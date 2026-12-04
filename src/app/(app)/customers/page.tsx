@@ -8,6 +8,7 @@ import { formatAddress } from "@/lib/addresses/format";
 import { WITHHOLDING_LABELS, WITHHOLDING_TYPES } from "@/lib/validation/companies";
 import { customerArSnapshot } from "@/lib/billing/views";
 import { formatPeso } from "@/lib/format";
+import { maskTin } from "@/lib/tin-mask";
 import { RecordList, type RecordItem } from "@/components/RecordList";
 import { PillTabs } from "@/components/PillTabs";
 import { PageHeader, type ChipTone } from "@/components/ui";
@@ -75,7 +76,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     title: c.name,
     subtitle: showTin && c.tin ? (
       <span className="num" style={{ textAlign: "left" }}>
-        {c.tin}
+        {maskTin(c.tin)}
       </span>
     ) : c.active ? (
       address || "No address"
@@ -92,7 +93,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       ...(!c.active ? [{ label: "Inactive", tone: "red" as ChipTone }] : []),
     ],
     meta: [
-      ...(showTin ? [{ label: "TIN", value: c.tin ?? "—" }] : []),
+      ...(showTin ? [{ label: "TIN", value: c.tin ? maskTin(c.tin) : "—" }] : []),
       { label: "Terms", value: c.defaultTerms ?? "—" },
       { label: "Address", value: address ?? "—" },
     ],
@@ -110,7 +111,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     ],
     sortValues: {
       name: c.name,
-      tin: showTin ? (c.tin ?? "") : "",
+      tin: showTin ? maskTin(c.tin) : "",
       wh: WITHHOLDING_LABELS[c.withholdingType],
       terms: c.defaultTerms ?? "",
       balance: Number(balanceDue),
