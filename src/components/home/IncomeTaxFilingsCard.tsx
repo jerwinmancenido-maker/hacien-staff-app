@@ -319,13 +319,10 @@ export function IncomeTaxFilingsCard({
 
   return (
     <div className="card home-tax" style={{ overflow: "hidden" }}>
-      {/* Phone-only compact strip required by layout guards */}
-      <Link className="home-tax-strip home-phone-only" href={tax.href}>
-        <span className="home-tax-strip-text">{tax.stripLabel}</span>
-        <span className="home-tax-strip-arrow" aria-hidden>
-          →
-        </span>
-      </Link>
+      {/* Finding 151 / task 7.15: no phone-only strip here. The strip was a
+          pure duplicate of the first filing row below (same form, same due
+          date) and linked to the same tax-calendar href as the header link
+          — the fact now renders once, in the filings list. */}
 
       {/* Card header */}
       <div
@@ -379,8 +376,23 @@ export function IncomeTaxFilingsCard({
           />
         ) : null}
         {!filings?.q1701 && !filings?.a1701 ? (
-          <div className="muted small" style={{ padding: "12px 14px" }}>
-            No income tax filings to show.
+          <div style={{ padding: "12px 14px" }}>
+            <div className="muted small">No income tax filings to show.</div>
+            {/* Finding 151 follow-up (cold review of PR #485): with no income-tax
+                filing, the removed strip was the only visible rendering of the
+                next tax deadline (its fallback text). Render that fact once
+                here instead — tax.dueDetail, the fuller form of the same fact
+                (weekday, full date, days left) — but only in this empty state
+                and only when a next deadline exists; when filings exist the
+                rows carry the fact and this line must not duplicate them. */}
+            {tax.dueYmd ? (
+              <div
+                className="home-tax-next-deadline"
+                style={{ fontSize: "13px", color: "#4b5563", marginTop: 6 }}
+              >
+                Next tax deadline: {tax.dueDetail}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
