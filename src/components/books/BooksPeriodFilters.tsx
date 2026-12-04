@@ -41,7 +41,7 @@ export function BooksPeriodFilters({
       <label className="small">
         To <input type="date" name="to" defaultValue={to} required />
       </label>
-      <button className="btn btn-secondary" type="submit">
+      <button className="btn" type="submit">
         Apply dates
       </button>
       <a className="btn btn-secondary" href={exportHref}>

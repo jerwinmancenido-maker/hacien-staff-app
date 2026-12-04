@@ -37,7 +37,7 @@ export default async function MonthlyProfitPage({ searchParams }: { searchParams
         <form className="toolbar" action="/books/profit" method="get">
           <label htmlFor="month">Month</label>
           <input id="month" name="month" type="month" defaultValue={month} />
-          <button className="btn btn-secondary" type="submit">
+          <button className="btn" type="submit">
             Show
           </button>
           <Link className="btn btn-secondary" href={`/books/profit/export?month=${month}`}>
@@ -132,7 +132,7 @@ export default async function MonthlyProfitPage({ searchParams }: { searchParams
           differ because one follows orders and the other follows invoices and bills; neither is wrong.
         </p>
         <p className="faint small" style={{ marginTop: 16 }}>
-          Who owes us: <Link href="/billing/aging">Billing aging →</Link> · Who we owe: <Link href="/payables/aging">Payables aging →</Link>
+          Who owes us: <Link className="link" href="/billing/aging">Billing aging →</Link> · Who we owe: <Link className="link" href="/payables/aging">Payables aging →</Link>
         </p>
       </div>
     </>
