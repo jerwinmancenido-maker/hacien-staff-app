@@ -97,9 +97,23 @@ export function manilaHour(date: Date = new Date()): number {
   );
 }
 
+/**
+ * Avatar initials from LETTERS ONLY (7.11, findings 65/106): split into
+ * whitespace-separated words, keep only words containing a Unicode letter,
+ * and take each kept word's first letter — so "Ana (Admin)" is "AA", never
+ * "A(". A parenthesised word still counts (its letters are letters); a word
+ * with no letter (digits, punctuation only) is skipped and the search moves
+ * inward. One letter-bearing word yields one initial; none yields "?".
+ */
 export function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "")).toUpperCase() || "?";
+  const letters = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.match(/\p{L}/u)?.[0])
+    .filter((ch): ch is string => Boolean(ch));
+  if (letters.length === 0) return "?";
+  return ((letters[0] ?? "") + (letters.length > 1 ? (letters[letters.length - 1] ?? "") : "")).toUpperCase();
 }
 
 /** Today's date in Manila as a date-only value (00:00 UTC of that calendar day), for DATE columns. */
