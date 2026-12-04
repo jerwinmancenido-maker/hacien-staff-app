@@ -27,6 +27,27 @@ function defaultAmount(credit: string, balance: string): string {
 }
 
 /**
+ * Render the user-typed amount for the confirm dialog. `amount` is free text
+ * with no client validation before the dialog opens, and formatPeso on its
+ * own renders "₱NaN" for a comma-formatted entry — a shape that is
+ * valid everywhere else in this stack (toScaled strips commas, and the form
+ * itself displays comma amounts). Route it through the same guarded scaled
+ * pattern defaultAmount uses: a parseable amount is formatted via
+ * formatPeso; anything else falls back to the typed text itself (the
+ * pre-fix echo — never "₱NaN", and never an invented ₱0.00 for
+ * text the user did not mean; the server action rejects it anyway).
+ */
+export function formatApplyCreditAmount(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return formatPeso("0.00");
+  try {
+    return formatPeso(fromScaled(toScaled(trimmed, 2), 2));
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
  * Apply unapplied customer credit onto one open billing.
  * Shows available credit, defaults amount to min(credit, open balance),
  * confirms before submit, and surfaces actionable field errors.
@@ -101,7 +122,7 @@ export function ApplyCreditForm({
     return <p className="faint small">No open billing balance to apply credit against.</p>;
   }
 
-  const confirmBody = `Apply ₱${amount || "0.00"} of customer credit (available ₱${availableCredit}) to this billing’s open balance of ₱${selectedBalance}? This can’t be undone except by voiding the source collection.`;
+  const confirmBody = `Apply ${formatApplyCreditAmount(amount)} of customer credit (available ${formatPeso(availableCredit)}) to this billing’s open balance of ${formatPeso(selectedBalance)}? This can’t be undone except by voiding the source collection.`;
 
   return (
     <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--border, #ddd)" }}>

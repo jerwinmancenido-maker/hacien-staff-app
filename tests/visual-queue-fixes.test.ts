@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { readableDiffValue } from "@/components/DiffView";
-import { ApplyCreditForm } from "@/components/billing/ApplyCreditForm";
+import { ApplyCreditForm, formatApplyCreditAmount } from "@/components/billing/ApplyCreditForm";
 
 describe("breadcrumb labels", () => {
   it("ends the trail at the section name for a record id with no supplied label (finding 1113)", async () => {
@@ -61,5 +63,44 @@ describe("ApplyCreditForm settled billing", () => {
       }),
     );
     expect(html).toContain("No customer credit to apply");
+  });
+});
+
+describe("ApplyCreditForm confirm dialog amounts (finding 1665)", () => {
+  // The dialog only renders after a client-side submit click, so it cannot be
+  // reached by the SSR renders above; pin the source instead (same pattern as
+  // tests/design-danger-retoken.test.ts): every amount in the confirm body
+  // must pass through formatPeso, the formatter the form behind it uses.
+  const src = readFileSync(join(process.cwd(), "src/components/billing/ApplyCreditForm.tsx"), "utf8");
+  const line = src.split("\n").find((l) => l.includes("const confirmBody")) ?? "";
+
+  it("formats all three dialog amounts with formatPeso", () => {
+    expect(line).toContain("formatApplyCreditAmount(amount)");
+    expect(line).toContain("formatPeso(availableCredit)");
+    expect(line).toContain("formatPeso(selectedBalance)");
+  });
+
+  it("interpolates no raw peso amount into the dialog", () => {
+    expect(line).not.toContain("₱${");
+    expect(src).not.toContain("₱${");
+  });
+});
+
+describe("ApplyCreditForm confirm amount rendering (finding 1665, behavioural)", () => {
+  it("formats a comma-formatted amount instead of rendering ₱NaN", () => {
+    expect(formatApplyCreditAmount("5,450.00")).toBe("₱5,450.00");
+  });
+
+  it("formats a plain decimal amount", () => {
+    expect(formatApplyCreditAmount("5450.00")).toBe("₱5,450.00");
+  });
+
+  it("renders an empty amount as ₱0.00", () => {
+    expect(formatApplyCreditAmount("")).toBe("₱0.00");
+  });
+
+  it("never renders ₱NaN for non-numeric text — echoes the typed text", () => {
+    expect(formatApplyCreditAmount("abc")).toBe("abc");
+    expect(formatApplyCreditAmount("abc")).not.toContain("NaN");
   });
 });
