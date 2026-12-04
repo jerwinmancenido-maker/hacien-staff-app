@@ -4,9 +4,18 @@
 // 6.1 added collections + deliveries) — the old "Search quotes, SOs,
 // customers…" text survives nowhere. (204) The four submit-on-Enter lists
 // (Quotes, Sales orders, Purchase orders, Customers) carry the visible
-// "Press Enter to search" hint inside their search form; the live-filter
+// "Press Enter to search" hint beside their search form; the live-filter
 // lists (Billings / Collections via BillingListFilters) carry NO hint —
 // the hint is exactly the visible difference between the two behaviours.
+//
+// Fix round (cold review of PR #469, findings 1–4): the coverage pin is
+// EXHAUSTIVE — every group title the search core builds is extracted from
+// groups.ts and compared set-for-set with the expected coverage, so ADDING
+// a group fails this file until the title→term mapping below and the
+// placeholder constant are updated together (adding a group is exactly how
+// finding 201 happened). All source pins run on comment-stripped source, so
+// a commented-out hint, group title or placeholder usage cannot pass. The
+// hint component's own render is pinned too.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -16,18 +25,139 @@ import { SEARCH_SUBMIT_HINT_TEXT } from "@/components/SearchSubmitHint";
 
 const read = (rel: string) => readFileSync(path.join(process.cwd(), rel), "utf8");
 
-const COVERAGE_TERMS = [
-  "quotes",
-  "SOs",
-  "billings",
-  "collections",
-  "deliveries",
-  "POs",
-  "items",
-  "suppliers",
-  "receiving",
-  "customers",
-];
+/**
+ * Strip // line comments, /* *\/ block comments and JSX {/* *\/} comments
+ * (the block form, braces remain) while leaving string and template
+ * literals intact, so source pins cannot be satisfied by dead text.
+ */
+const stripComments = (src: string): string => {
+  let out = "";
+  type Frame = { kind: "code"; braces: number } | { kind: "template" };
+  const stack: Frame[] = [{ kind: "code", braces: 0 }];
+  let mode: "code" | "single" | "double" | "line" | "block" = "code";
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]!;
+    const next = src[i + 1];
+    const top = stack[stack.length - 1]!;
+    if (mode === "line") {
+      if (ch === "\n") {
+        mode = "code";
+        out += ch;
+      }
+      continue;
+    }
+    if (mode === "block") {
+      if (ch === "*" && next === "/") {
+        mode = "code";
+        i++;
+      } else if (ch === "\n") {
+        out += ch;
+      }
+      continue;
+    }
+    if (mode === "single" || mode === "double") {
+      out += ch;
+      if (ch === "\\") {
+        if (next !== undefined) {
+          out += next;
+          i++;
+        }
+      } else if ((mode === "single" && ch === "'") || (mode === "double" && ch === '"')) {
+        mode = "code";
+      }
+      continue;
+    }
+    if (top.kind === "template") {
+      out += ch;
+      if (ch === "\\") {
+        if (next !== undefined) {
+          out += next;
+          i++;
+        }
+      } else if (ch === "`") {
+        stack.pop();
+      } else if (ch === "$" && next === "{") {
+        out += next;
+        i++;
+        stack.push({ kind: "code", braces: 0 });
+      }
+      continue;
+    }
+    // Code frame.
+    if (ch === "/" && next === "/") {
+      mode = "line";
+      i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      mode = "block";
+      i++;
+      continue;
+    }
+    if (ch === "'") {
+      mode = "single";
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      mode = "double";
+      out += ch;
+      continue;
+    }
+    if (ch === "`") {
+      stack.push({ kind: "template" });
+      out += ch;
+      continue;
+    }
+    if (ch === "{") {
+      top.braces++;
+      out += ch;
+      continue;
+    }
+    if (ch === "}") {
+      if (top.braces === 0 && stack.length > 1) {
+        stack.pop();
+      } else {
+        top.braces--;
+      }
+      out += ch;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+};
+
+const readLive = (rel: string) => stripComments(read(rel));
+
+/**
+ * The title→placeholder-term mapping is explicit on purpose: a group title
+ * with no entry here fails the exhaustive pin loudly, forcing the mapping
+ * and GLOBAL_SEARCH_PLACEHOLDER to be updated together with any new group.
+ */
+const GROUP_TITLE_TO_PLACEHOLDER_TERM: Record<string, string> = {
+  Quotes: "quotes",
+  "Sales orders": "SOs",
+  Billings: "billings",
+  Collections: "collections",
+  Deliveries: "deliveries",
+  "Purchase Orders": "POs",
+  Items: "items",
+  Suppliers: "suppliers",
+  Receiving: "receiving",
+  Customers: "customers",
+};
+
+const COVERAGE_TERMS = Object.values(GROUP_TITLE_TO_PLACEHOLDER_TERM);
+
+/** Every `title: "…"` entry the search core builds, from live source. */
+const extractGroupTitles = (groupsSource: string): string[] => {
+  const titles: string[] = [];
+  for (const match of groupsSource.matchAll(/title:\s*"([^"]+)"/g)) {
+    titles.push(match[1]!);
+  }
+  return titles;
+};
 
 describe("201: the global search placeholder names the final coverage, written once", () => {
   it("the shared constant names every group the search actually covers", () => {
@@ -37,27 +167,26 @@ describe("201: the global search placeholder names the final coverage, written o
     expect(GLOBAL_SEARCH_PLACEHOLDER.startsWith("Search ")).toBe(true);
   });
 
-  it("the constant's coverage matches the groups the search core builds", () => {
-    const groups = read("src/app/(app)/search/groups.ts");
-    for (const title of [
-      "Quotes",
-      "Sales orders",
-      "Billings",
-      "Collections",
-      "Deliveries",
-      "Purchase Orders",
-      "Items",
-      "Suppliers",
-      "Receiving",
-      "Customers",
-    ]) {
-      expect(groups).toContain(`title: "${title}"`);
+  it("the constant's coverage matches the groups the search core builds — exhaustively, both directions", () => {
+    const extracted = extractGroupTitles(readLive("src/app/(app)/search/groups.ts"));
+    const expectedTitles = Object.keys(GROUP_TITLE_TO_PLACEHOLDER_TERM);
+    // Exact set equality: same count, same members, no duplicates. An
+    // ADDED group (the drift that caused 201) makes extracted longer; a
+    // removed or renamed group breaks membership the other way.
+    expect(extracted.length).toBe(expectedTitles.length);
+    expect(new Set(extracted).size).toBe(extracted.length);
+    expect([...extracted].sort()).toEqual([...expectedTitles].sort());
+    // And the placeholder names every extracted group, via the mapping.
+    for (const title of extracted) {
+      const term = GROUP_TITLE_TO_PLACEHOLDER_TERM[title];
+      expect(term, `no placeholder term mapped for group title "${title}"`).toBeDefined();
+      expect(GLOBAL_SEARCH_PLACEHOLDER).toContain(term!);
     }
   });
 
   it("both global surfaces render the shared constant, not a literal", () => {
     for (const rel of ["src/components/TopbarSearch.tsx", "src/components/FinderPalette.tsx"]) {
-      const src = read(rel);
+      const src = readLive(rel);
       expect(src).toContain("placeholder={GLOBAL_SEARCH_PLACEHOLDER}");
       expect(src).toContain("GLOBAL_SEARCH_PLACEHOLDER");
     }
@@ -70,7 +199,7 @@ describe("201: the global search placeholder names the final coverage, written o
       "src/lib/search/top-search.ts",
     ];
     for (const rel of surfaces) {
-      expect(read(rel)).not.toContain('placeholder="Search quotes, SOs, customers');
+      expect(readLive(rel)).not.toContain('placeholder="Search quotes, SOs, customers');
     }
   });
 });
@@ -87,9 +216,15 @@ describe("204: submit-on-Enter lists carry the hint; live-filter lists do not", 
     expect(SEARCH_SUBMIT_HINT_TEXT).toBe("Press Enter to search");
   });
 
+  it("SearchSubmitHint renders the hint text inside the search-submit-hint element", () => {
+    const src = readLive("src/components/SearchSubmitHint.tsx");
+    expect(src).toContain('className="search-submit-hint"');
+    expect(src).toMatch(/<span className="search-submit-hint">\{SEARCH_SUBMIT_HINT_TEXT\}<\/span>/);
+  });
+
   for (const [name, rel] of Object.entries(SUBMIT_LISTS)) {
     it(`${name}: the hint sits in the toolbar right after the search form — never inside the pill`, () => {
-      const src = read(rel);
+      const src = readLive(rel);
       const formStart = src.indexOf('<form className="search-pill"');
       const formEnd = src.indexOf("</form>", formStart);
       const hintAt = src.indexOf("<SearchSubmitHint />", formStart);
@@ -107,7 +242,7 @@ describe("204: submit-on-Enter lists carry the hint; live-filter lists do not", 
 
   it("the four lists still submit (server form, no live onChange filter on the search input)", () => {
     for (const rel of Object.values(SUBMIT_LISTS)) {
-      const src = read(rel);
+      const src = readLive(rel);
       const formStart = src.indexOf('<form className="search-pill"');
       const formEnd = src.indexOf("</form>", formStart);
       const form = src.slice(formStart, formEnd);
@@ -117,12 +252,12 @@ describe("204: submit-on-Enter lists carry the hint; live-filter lists do not", 
   });
 
   it("Billings / Collections stay live-filtered and carry no hint", () => {
-    const filters = read("src/components/billing/BillingListFilters.tsx");
+    const filters = readLive("src/components/billing/BillingListFilters.tsx");
     expect(filters).toContain("onChange");
     expect(filters).toContain("onSearchChange");
     expect(filters).not.toContain("SearchSubmitHint");
     for (const rel of ["src/app/(app)/billing/billings/page.tsx", "src/app/(app)/billing/collections/page.tsx"]) {
-      expect(read(rel)).not.toContain("SearchSubmitHint");
+      expect(readLive(rel)).not.toContain("SearchSubmitHint");
     }
   });
 });
