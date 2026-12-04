@@ -5188,8 +5188,12 @@ td.has-error input {
 }
 
 /* B10: the active pill-tab highlight crossfades instead of snapping. */
+/* #472 fix round (finding 1659 cold-review finding 1): transform appended
+   to THIS rule — it is the winning .pill-tab transition (later than both
+   the press block and the main base rule), so the rule-4 :active scale
+   now animates on the token instead of applying instantly. */
 .pill-tab {
-  transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease);
+  transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 
 /* Phase 1b G3 (B15/B17/B18), screen only.
