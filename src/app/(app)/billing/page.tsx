@@ -117,7 +117,7 @@ export default async function BillingHomePage() {
 
       <div className="card">
         <div className="card-head">
-          <h2>AR by customer</h2>
+          <h2>Accounts receivable by customer</h2>
           <div className="right">
             <Link className="btn-link small" href="/billing/aging">
               Full aging →
@@ -128,7 +128,7 @@ export default async function BillingHomePage() {
           <EmptyState line="No open receivables yet." />
         ) : (
           <div className="table-wrap">
-            <table className="list" aria-label="AR by customer">
+            <table className="list" aria-label="Accounts receivable by customer">
               <thead>
                 <tr>
                   <th>Customer</th>

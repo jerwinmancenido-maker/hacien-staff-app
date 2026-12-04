@@ -1,7 +1,7 @@
 // Task 7.18 (findings 223, 226, 582): copy consistency — source pins.
 // Every assertion names the NEW settled wording; reverting any changed
 // string in its source file fails the matching assertion here.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -123,5 +123,41 @@ describe("fix round: aging titles and picker wording (cold review findings 1-2)"
     expect(editor).toContain('aria-label="Unlink item"');
     expect(editor).toContain('title="Unlink item"');
     expect(editor).not.toContain("Unlink product");
+  });
+});
+
+describe("fix round 2: aging loading skeletons and by-party headings (delta review D1-D2)", () => {
+  it("the aging loading skeletons announce the expanded titles", () => {
+    expect(read("src/app/(app)/billing/aging/loading.tsx")).toContain('label="Accounts receivable aging"');
+    expect(read("src/app/(app)/payables/aging/loading.tsx")).toContain('label="Accounts payable aging"');
+  });
+
+  it("no slashed A/R or A/P aging form survives anywhere in src/", () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (/\.(ts|tsx|css)$/.test(e.name)) files.push(full);
+      }
+    };
+    walk(path.resolve(__dirname, "..", "src"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      const content = readFileSync(f, "utf8");
+      expect(content, f).not.toContain("A/R aging");
+      expect(content, f).not.toContain("A/P aging");
+    }
+  });
+
+  it("the billing and payables section headings name the party in full", () => {
+    const billing = read("src/app/(app)/billing/page.tsx");
+    expect(billing).toContain("<h2>Accounts receivable by customer</h2>");
+    expect(billing).toContain('aria-label="Accounts receivable by customer"');
+    expect(billing).not.toContain("AR by customer");
+    const payables = read("src/app/(app)/payables/page.tsx");
+    expect(payables).toContain("<h2>Accounts payable by supplier</h2>");
+    expect(payables).toContain('aria-label="Accounts payable by supplier"');
+    expect(payables).not.toContain("AP by supplier");
   });
 });
