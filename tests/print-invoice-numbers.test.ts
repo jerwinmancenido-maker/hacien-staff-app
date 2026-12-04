@@ -49,6 +49,9 @@ describe("standardized invoice numbers — packing list", () => {
     const sheet: AttachmentSheet = {
       deliveryId: "del-1",
       salesOrderId: "so-1",
+      quoteNumber: null,
+      buyerPoNumber: null,
+      codCollectionLine: null,
       salesOrderNumber: "SO-2026-0001",
       drNumber: "10452",
       siNumbers: "010, 011",

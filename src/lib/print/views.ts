@@ -31,6 +31,7 @@ import {
 import { qrSvg } from "./qr";
 import {
   buildQuoteSoTermsPoints,
+  deliveryFeeLineTotal,
   humanPaymentTermsLabel,
   printedTermsLabel,
   sanitizePrintedNotes,
@@ -318,6 +319,9 @@ export async function getQuotePrintModel(id: string): Promise<{ doc: Professiona
       {
         validityDays,
         paymentTerms: q.terms,
+        deliveryFeeAmount: deliveryFeeLineTotal(
+          q.items.map((i) => ({ description: i.description, total: money(i.total) })),
+        ),
         leadTimeDays: q.leadTimeDays,
         isServicesOnly: q.items.length > 0 && q.items.every((i) => i.kind === "SERVICES"),
         isIndividual: q.customer.isIndividual,
@@ -414,6 +418,9 @@ export async function getSalesOrderPrintModel(id: string): Promise<{ doc: Profes
         documentType: "sales_order",
         validityDays: so.quote ? validityDaysFromDates(so.quote.date, so.quote.validUntil) : null,
         paymentTerms: so.terms,
+        deliveryFeeAmount: deliveryFeeLineTotal(
+          so.items.map((i) => ({ description: i.description, total: money(i.total) })),
+        ),
         leadTimeDays: so.quote?.leadTimeDays ?? null,
         isServicesOnly: so.items.length > 0 && so.items.every((i) => i.kind === "SERVICES"),
         isIndividual: so.customer.isIndividual,

@@ -206,7 +206,7 @@ export const DEFAULT_SETTINGS: Settings = {
     termsHeading: "TERMS AND CONDITIONS",
     termsPoint1ValidityDefault: "This quotation is valid for 15 days unless the quote states otherwise.",
     termsPoint1ValidityCustom: "This quotation is valid for {days} days.",
-    termsPoint1Body: "Prices are in PHP. HACIEN is NON-VAT registered. The delivery fee is quoted separately. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
+    termsPoint1Body: "Prices are in PHP. HACIEN is NON-VAT registered. No delivery fee is charged on this document; any delivery cost is at our expense. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
     termsPoint2Upfront: "Payment: 100% payment upon order confirmation, before we place the supplier or license order.",
     termsPoint2FiftyFifty: "Payment: 50% down payment upon order confirmation (before we place the supplier order), and 50% on delivery.",
     termsPoint2Net30: "Payment: Net 30 calendar days from delivery and invoice date (for approved corporate and government accounts).",
