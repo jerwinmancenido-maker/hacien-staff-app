@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSoAging, filterSoAging, pageSoAging, type SoAgingInputRow, type SoAgingSummary } from "@/lib/sales-orders/aging";
+import { buildSoAging, filterSoAging, pageSoAging, sortSoAging, SO_AGING_SORT_KEYS, type SoAgingInputRow, type SoAgingSummary } from "@/lib/sales-orders/aging";
 
 /**
  * SO aging bucketing (VR1 CEO finding: "no aging anywhere" for sales orders).
@@ -247,5 +247,60 @@ describe("SO aging search + band filter (finding 1300)", () => {
     expect(view.orderCount).toBe(0);
     expect(view.totalLeftToBill).toBe("0.00");
     expect(s.orderCount).toBe(4);
+  });
+});
+
+describe("SO aging column sort (finding 604)", () => {
+  // One band (d1_30) with rows whose number/customer/date/total orderings all
+  // disagree, plus one row in a second band (d90_plus) that must never move.
+  function sortableSummary(): SoAgingSummary {
+    return buildSoAging(
+      [
+        row({ number: "SO-2026-0003", customerName: "Charlie", date: daysAgo(5), contractPrice: "900.00" }),
+        row({ number: "SO-2026-0001", customerName: "Alpha", date: daysAgo(25), contractPrice: "1000.00" }),
+        row({ number: "SO-2026-0002", customerName: "Bravo", date: daysAgo(15), contractPrice: "75.50" }),
+        row({ number: "SO-2026-0009", customerName: "Zulu", date: daysAgo(100), contractPrice: "1.00" }),
+      ],
+      TODAY,
+    );
+  }
+  const numbers = (s: SoAgingSummary, band: number) => s.bands[band]!.rows.map((r) => r.number);
+
+  it("the sortable set is exactly the columns shared with the main SO list", () => {
+    expect(SO_AGING_SORT_KEYS).toEqual(["number", "customer", "date", "total"]);
+  });
+
+  it("sorts by SO number ascending and descending, within the band only", () => {
+    const s = sortableSummary();
+    expect(numbers(sortSoAging(s, "number", "asc"), 0)).toEqual(["SO-2026-0001", "SO-2026-0002", "SO-2026-0003"]);
+    expect(numbers(sortSoAging(s, "number", "desc"), 0)).toEqual(["SO-2026-0003", "SO-2026-0002", "SO-2026-0001"]);
+    // The other band's row never crosses bands.
+    expect(numbers(sortSoAging(s, "number", "asc"), 1)).toEqual(["SO-2026-0009"]);
+    expect(sortSoAging(s, "number", "asc").bands.map((b) => b.bucket)).toEqual(["d1_30", "d90_plus"]);
+  });
+
+  it("sorts by customer and by order date", () => {
+    const s = sortableSummary();
+    expect(numbers(sortSoAging(s, "customer", "asc"), 0)).toEqual(["SO-2026-0001", "SO-2026-0002", "SO-2026-0003"]);
+    expect(numbers(sortSoAging(s, "customer", "desc"), 0)).toEqual(["SO-2026-0003", "SO-2026-0002", "SO-2026-0001"]);
+    expect(numbers(sortSoAging(s, "date", "asc"), 0)).toEqual(["SO-2026-0001", "SO-2026-0002", "SO-2026-0003"]);
+    expect(numbers(sortSoAging(s, "date", "desc"), 0)).toEqual(["SO-2026-0003", "SO-2026-0002", "SO-2026-0001"]);
+  });
+
+  it("sorts Total numerically, not lexicographically (900 < 1000)", () => {
+    const s = sortableSummary();
+    expect(numbers(sortSoAging(s, "total", "asc"), 0)).toEqual(["SO-2026-0002", "SO-2026-0003", "SO-2026-0001"]);
+    expect(numbers(sortSoAging(s, "total", "desc"), 0)).toEqual(["SO-2026-0001", "SO-2026-0003", "SO-2026-0002"]);
+  });
+
+  it("leaves band totals, grand totals and the source summary untouched", () => {
+    const s = sortableSummary();
+    const sorted = sortSoAging(s, "total", "asc");
+    expect(sorted.totalContractPrice).toBe(s.totalContractPrice);
+    expect(sorted.totalLeftToBill).toBe(s.totalLeftToBill);
+    expect(sorted.bands[0]!.leftToBill).toBe(s.bands[0]!.leftToBill);
+    expect(sorted.bands[0]!.rowCount).toBe(s.bands[0]!.rowCount);
+    // Source order is the built order (oldest first) — sorting did not mutate it.
+    expect(numbers(s, 0)).toEqual(["SO-2026-0001", "SO-2026-0002", "SO-2026-0003"]);
   });
 });

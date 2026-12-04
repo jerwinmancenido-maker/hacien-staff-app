@@ -2,14 +2,21 @@ import Link from "next/link";
 import { ListQueryLink } from "@/components/Sidebar";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { formatDate, formatPeso } from "@/lib/format";
-import { filterSoAging, listSalesOrderAging, pageSoAging } from "@/lib/sales-orders/aging";
+import {
+  filterSoAging,
+  listSalesOrderAging,
+  pageSoAging,
+  sortSoAging,
+  SO_AGING_SORT_KEYS,
+  type SoAgingSortKey,
+} from "@/lib/sales-orders/aging";
 import { parsePageParam } from "@/lib/paging";
 import { ListPager } from "@/components/ListPager";
 import { AGING_BUCKETS, AGING_BUCKET_LABELS, type AgingBucket } from "@/lib/billing/aging";
 import { SearchIcon } from "@/components/Icons";
 import { EmptyState, PageHeader } from "@/components/ui";
 
-type Search = { q?: string; band?: string; page?: string };
+type Search = { q?: string; band?: string; page?: string; sort?: string; dir?: string };
 
 function href(s: Search, patch: Partial<Search>) {
   const merged: Search = { ...s, ...patch };
@@ -21,13 +28,52 @@ function href(s: Search, patch: Partial<Search>) {
   return `/sales-orders/aging${qs ? `?${qs}` : ""}`;
 }
 
+/**
+ * Sortable column header (finding 604): the main lists' sort treatment —
+ * the label is the toggle, the active column carries aria-sort and the
+ * .sort arrow (↑ ascending / ↓ descending), and the first click sorts
+ * ascending, matching DataTable. Server-rendered as a link because this
+ * page sorts on the server (the ?sort=/?dir= params ride href()).
+ */
+function SortTh({
+  s,
+  sortKey,
+  sortDir,
+  colKey,
+  label,
+  className,
+}: {
+  s: Search;
+  sortKey?: SoAgingSortKey;
+  sortDir: "asc" | "desc";
+  colKey: SoAgingSortKey;
+  label: string;
+  className?: string;
+}) {
+  const active = sortKey === colKey;
+  const nextDir = active && sortDir === "asc" ? "desc" : "asc";
+  return (
+    <th className={className} aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : undefined}>
+      <Link href={href(s, { sort: colKey, dir: nextDir })}>
+        {label}{" "}
+        <span className="sort" aria-hidden>
+          {active ? (sortDir === "asc" ? "↑" : "↓") : ""}
+        </span>
+      </Link>
+    </th>
+  );
+}
+
 export default async function SoAgingPage({ searchParams }: { searchParams: Promise<Search> }) {
   await requirePagePermission("view");
   const s = await searchParams;
   const summary = await listSalesOrderAging();
   const bandFilter = AGING_BUCKETS.includes(s.band as AgingBucket) ? (s.band as AgingBucket) : undefined;
   const view = filterSoAging(summary, s.q, bandFilter);
-  const agingPage = pageSoAging(view, parsePageParam(s.page));
+  const sortKey = SO_AGING_SORT_KEYS.includes(s.sort as SoAgingSortKey) ? (s.sort as SoAgingSortKey) : undefined;
+  const sortDir = s.dir === "desc" ? "desc" : "asc";
+  const sortedView = sortKey ? sortSoAging(view, sortKey, sortDir) : view;
+  const agingPage = pageSoAging(sortedView, parsePageParam(s.page));
   const oldestBand = view.bands.find((b) => b.bucket === "d90_plus");
 
   return (
@@ -47,6 +93,8 @@ export default async function SoAgingPage({ searchParams }: { searchParams: Prom
           </label>
           <input id="q" name="q" defaultValue={s.q} placeholder="Search SO no. or customer" />
           {bandFilter && <input type="hidden" name="band" value={bandFilter} />}
+          {sortKey && <input type="hidden" name="sort" value={sortKey} />}
+          {sortKey && <input type="hidden" name="dir" value={sortDir} />}
         </form>
         <Link className={`filter-chip${!bandFilter ? " active" : ""}`} href={href(s, { band: undefined })}>
           All bands
@@ -96,19 +144,20 @@ export default async function SoAgingPage({ searchParams }: { searchParams: Prom
               <table className="list aging-table" aria-label={`Sales orders open ${AGING_BUCKET_LABELS[band.bucket]} days`}>
                 <thead>
                   <tr>
-                    <th>SO no.</th>
-                    <th className="col-phone-cap">Customer</th>
-                    <th>Order date</th>
+                    <SortTh s={s} sortKey={sortKey} sortDir={sortDir} colKey="number" label="SO no." />
+                    <SortTh s={s} sortKey={sortKey} sortDir={sortDir} colKey="customer" label="Customer" className="col-phone-cap" />
+                    <SortTh s={s} sortKey={sortKey} sortDir={sortDir} colKey="date" label="Order date" />
                     <th className="num">Days open</th>
-                    <th className="num col-phone-hide col-tab-hide">Total</th>
+                    <SortTh s={s} sortKey={sortKey} sortDir={sortDir} colKey="total" label="Total" className="num col-phone-hide col-tab-hide" />
                     <th className="num col-phone-hide col-tab-hide">Billed</th>
                     <th className="num">Left to bill</th>
                   </tr>
                 </thead>
                 <tbody>
                   {band.rows.map((r) => (
-                    <tr key={r.id}>
+                    <tr key={r.id} className="clickable row-has-link">
                       <td data-col="number">
+                        <a href={`/sales-orders/${r.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
                         <Link className="link" href={`/sales-orders/${r.id}`}>{r.number}</Link>
                       </td>
                       <td className="cell-cap col-phone-cap" title={r.customerName}>{r.customerName}</td>

@@ -223,6 +223,40 @@ export function filterSoAging(summary: SoAgingSummary, q?: string, band?: AgingB
   };
 }
 
+export type SoAgingSortKey = "number" | "customer" | "date" | "total";
+
+/** The aging page's sortable columns — the ones it shares with the main
+ * sales-orders list, where every one of them is sortable (DataTable). Days
+ * open, billed and left to bill are not columns of that list, so they stay
+ * unsortable here. */
+export const SO_AGING_SORT_KEYS: readonly SoAgingSortKey[] = ["number", "customer", "date", "total"];
+
+/**
+ * Column sort for the aging page (finding 604): reorders rows WITHIN each
+ * band only — the bands are age buckets, so a sort never moves an order
+ * across bands, and the band and grand totals are untouched (they are
+ * carried over, not recomputed). Comparators mirror DataTable's: money
+ * numerically, text with localeCompare (numeric, case-insensitive), and
+ * the sort is stable, so ties keep the built order (oldest first). The
+ * source summary is not mutated.
+ */
+export function sortSoAging(summary: SoAgingSummary, key: SoAgingSortKey, dir: "asc" | "desc"): SoAgingSummary {
+  const sign = dir === "asc" ? 1 : -1;
+  const cmp = (a: SoAgingRow, b: SoAgingRow): number => {
+    switch (key) {
+      case "number":
+        return a.number.localeCompare(b.number, "en", { numeric: true, sensitivity: "base" }) * sign;
+      case "customer":
+        return a.customerName.localeCompare(b.customerName, "en", { numeric: true, sensitivity: "base" }) * sign;
+      case "date":
+        return a.date.localeCompare(b.date) * sign;
+      case "total":
+        return (Number(a.contractPrice) - Number(b.contractPrice)) * sign;
+    }
+  };
+  return { ...summary, bands: summary.bands.map((b) => ({ ...b, rows: [...b.rows].sort(cmp) })) };
+}
+
 /**
  * DB loader: OPEN, own-company sales orders with their non-void billings.
  *
