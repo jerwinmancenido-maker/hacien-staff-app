@@ -319,13 +319,10 @@ export function IncomeTaxFilingsCard({
 
   return (
     <div className="card home-tax" style={{ overflow: "hidden" }}>
-      {/* Phone-only compact strip required by layout guards */}
-      <Link className="home-tax-strip home-phone-only" href={tax.href}>
-        <span className="home-tax-strip-text">{tax.stripLabel}</span>
-        <span className="home-tax-strip-arrow" aria-hidden>
-          →
-        </span>
-      </Link>
+      {/* Finding 151 / task 7.15: no phone-only strip here. The strip was a
+          pure duplicate of the first filing row below (same form, same due
+          date) and linked to the same tax-calendar href as the header link
+          — the fact now renders once, in the filings list. */}
 
       {/* Card header */}
       <div
