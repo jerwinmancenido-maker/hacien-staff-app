@@ -285,7 +285,7 @@ function DescTextarea({
           }
         : {})}
       value={value}
-      placeholder={placeholder ?? "Search by product name or SKU…"}
+      placeholder={placeholder ?? "Search by item name or SKU…"}
       onChange={(ev) => {
         onValue(ev.target.value);
         growDesc(ev.target);
@@ -1037,14 +1037,14 @@ export function QuoteEditor({
       return (
         <div className="quote-ln-meta-line">
           <button type="button" className="btn-link quote-linked" onClick={() => openDrawer(line)}>
-            🔗 Linked · {line.itemName ?? "Linked product"}
+            🔗 Linked · {line.itemName ?? "Linked item"}
             {metaText ? ` · ${metaText}` : ""}
           </button>
           <button
             type="button"
             className="btn-link danger"
-            aria-label="Unlink product"
-            title="Unlink product"
+            aria-label="Unlink item"
+            title="Unlink item"
             onClick={() => {
               setItem(line.key, { itemId: null, itemName: null });
               setPickedMeta((m) => {
@@ -3062,7 +3062,7 @@ export function QuoteEditor({
                       ) : null}
                     </dl>
                   ) : (
-                    <p className="small muted">Couldn&apos;t load the catalog item — the line stays linked as “{line.itemName ?? "Linked product"}”.</p>
+                    <p className="small muted">Couldn&apos;t load the catalog item — the line stays linked as “{line.itemName ?? "Linked item"}”.</p>
                   )}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <a className="btn btn-secondary" href={`/items/${line.itemId}`} target="_blank" rel="noreferrer">

@@ -96,3 +96,32 @@ describe("finding 582: the profit explainer states both bases", () => {
     expect(page).not.toContain("Margin by deal is");
   });
 });
+
+describe("fix round: aging titles and picker wording (cold review findings 1-2)", () => {
+  it("the aging page titles are expanded, with no bare AR/AP aging left in prose", () => {
+    const billing = read("src/app/(app)/billing/aging/page.tsx");
+    expect(billing).toContain('title="Accounts receivable aging"');
+    expect(billing).not.toContain('title="AR aging"');
+    const payables = read("src/app/(app)/payables/aging/page.tsx");
+    expect(payables).toContain('title="Accounts payable aging"');
+    expect(payables).not.toContain('title="AP aging"');
+    const so = read("src/app/(app)/sales-orders/aging/page.tsx");
+    expect(so).toContain("fully billed orders sit in accounts receivable aging.");
+    expect(so).toContain("Fully billed orders sit in accounts receivable aging");
+    expect(so).not.toContain("AR aging");
+    const supplier = read("src/app/(app)/suppliers/[id]/page.tsx");
+    expect(supplier).toContain("View accounts payable aging →");
+    expect(supplier).not.toContain("View AP aging");
+  });
+
+  it("the quote picker speaks of items, not products", () => {
+    const editor = read("src/components/docs/QuoteEditor.tsx");
+    expect(editor).toContain('"Search by item name or SKU…"');
+    expect(editor).not.toContain("Search by product name");
+    expect(editor).toContain('line.itemName ?? "Linked item"');
+    expect(editor).not.toContain("Linked product");
+    expect(editor).toContain('aria-label="Unlink item"');
+    expect(editor).toContain('title="Unlink item"');
+    expect(editor).not.toContain("Unlink product");
+  });
+});

@@ -24,8 +24,8 @@ describe("quote line has no product button row, only a quiet caption", () => {
   });
 
   it("the linked caption opens the drawer and can unlink", () => {
-    expect(meta).toContain("🔗 Linked · {line.itemName ?? \"Linked product\"}");
-    expect(meta).toContain('aria-label="Unlink product"');
+    expect(meta).toContain("🔗 Linked · {line.itemName ?? \"Linked item\"}");
+    expect(meta).toContain('aria-label="Unlink item"');
     expect(meta).toContain("openDrawer(line)");
   });
 
