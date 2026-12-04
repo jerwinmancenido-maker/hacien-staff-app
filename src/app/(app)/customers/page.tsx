@@ -12,6 +12,7 @@ import { RecordList, type RecordItem } from "@/components/RecordList";
 import { PillTabs } from "@/components/PillTabs";
 import { PageHeader, type ChipTone } from "@/components/ui";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const TONE: Record<WithholdingType, ChipTone> = {
@@ -145,6 +146,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
           {expiringOnly && <input type="hidden" name="docs" value="expiring" />}
           {s.view && <input type="hidden" name="view" value={s.view} />}
         </form>
+        <SearchSubmitHint />
 
         <PillTabs
           ariaLabel="Withholding filter"

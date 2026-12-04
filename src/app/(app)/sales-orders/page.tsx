@@ -9,6 +9,7 @@ import { DataTable } from "@/components/DataTable";
 import { ProgressBars } from "@/components/ProgressBars";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { SO_STATUS_LABELS, SoStageLabel, SoStatusChip } from "@/components/docs/DocParts";
 import { listBusinesses } from "@/lib/services/businesses";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
@@ -63,6 +64,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
           <input id="q" name="q" defaultValue={s.q} placeholder="Search SO no., buyer PO, customer, or serial" />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
+        <SearchSubmitHint />
         <Link
           className={`filter-chip${!status && !needsPo && !openOnly && !toDeliver ? " active" : ""}`}
           href={href(s, { status: undefined, needsPo: undefined, open: undefined, toDeliver: undefined })}
