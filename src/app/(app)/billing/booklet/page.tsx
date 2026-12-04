@@ -57,7 +57,7 @@ export default async function BookletPage({
         </div>
       )}
 
-      <div className="tabs" style={{ marginBottom: 16, display: "flex", gap: 8 }}>
+      <div className="tabs" style={{ marginBottom: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
         {DOC_TYPE_TABS.map((tab) => {
           const active = tab.key === docType;
           return (
