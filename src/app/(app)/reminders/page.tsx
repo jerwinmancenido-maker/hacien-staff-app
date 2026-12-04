@@ -20,7 +20,7 @@ export default async function RemindersPage() {
   const row = (r: (typeof reminders)[number], isDone: boolean) => (
     <tr key={r.id}>
       <td>
-        <Link href={reminderHref(r.entityType, r.entityId)}>
+        <Link className="link" href={reminderHref(r.entityType, r.entityId)}>
           {REMINDER_TARGET_LABELS[r.entityType as keyof typeof REMINDER_TARGET_LABELS] ?? r.entityType}
           {r.entityNumber ? ` ${r.entityNumber}` : ""}
         </Link>

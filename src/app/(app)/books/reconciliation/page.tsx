@@ -83,7 +83,7 @@ export default async function ReconciliationPage({
               </option>
             ))}
           </select>
-          <button className="btn btn-secondary" type="submit">
+          <button className="btn" type="submit">
             Show
           </button>
         </form>
@@ -117,7 +117,7 @@ export default async function ReconciliationPage({
                     {s.list.rows.map((r) => (
                       <tr key={`${s.key}-${r.id}`}>
                         <td data-col="number">
-                          <Link href={r.href}>{r.number}</Link>
+                          <Link className="link" href={r.href}>{r.number}</Link>
                         </td>
                         <td className="col-phone-cap">{r.party}</td>
                         {businesses.length > 0 && <td className="col-phone-hide">{r.businessLabel ?? "—"}</td>}

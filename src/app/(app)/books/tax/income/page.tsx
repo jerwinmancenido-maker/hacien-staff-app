@@ -51,7 +51,7 @@ function DualLine({
     const peso = formatPeso(amount);
     if (href) {
       return (
-        <Link href={href} className={warn ? "error" : undefined}>
+        <Link href={href} className={warn ? "error" : "link"}>
           {peso}
         </Link>
       );
