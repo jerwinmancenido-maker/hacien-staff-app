@@ -318,9 +318,11 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     const now = new Date();
     const dash = await loadHomeDashboard(admin, { now });
     expect(dash.kpis).not.toBeNull();
-    // Same-days MTD: "vs ₱X by Oct 15", or empty when both MTD and prior same-days are ₱0.
+    // Same-days MTD: "vs ₱X in the same days last month, by Oct 15", the honest
+    // "no amount in the same days last month, by Oct 15" when prior is ₱0, or empty
+    // when both MTD and prior same-days are ₱0.
     const vs = dash.kpis!.billedThisMonth.vsCaption;
-    expect(vs === "" || /^vs ₱[\d,]+ by [A-Z][a-z]{2} \d{1,2}$/.test(vs)).toBe(true);
+    expect(vs === "" || /^(vs ₱[\d,]+|no amount) in the same days last month, by [A-Z][a-z]{2} \d{1,2}$/.test(vs)).toBe(true);
     expect(dash.kpis!.owedByCustomers.billingCountLabel).toMatch(/\d[\d,]* billings?$/);
     if (dash.kpis!.owedByCustomers.overdueChip) {
       expect(dash.kpis!.owedByCustomers.overdueChip.tone).toBe("overdue");
