@@ -2619,6 +2619,10 @@ tr.inactive .cell-primary .sub {
   margin-top: calc(20px * var(--ui-scale, 1));
 }
 .auth-card .links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: calc(4px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
   margin-top: calc(14px * var(--ui-scale, 1));
   text-align: center;
   font-size: calc(13px * var(--ui-text-scale, 1));
@@ -3026,6 +3030,8 @@ pre.json {
 .notif-panel-head {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
   padding: calc(2px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
 }
 .notif-item-unread {
