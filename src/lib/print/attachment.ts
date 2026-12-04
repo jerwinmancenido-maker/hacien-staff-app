@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/format";
 import { formatBookletNumber } from "@/lib/billing/booklet";
 import { mergeCompanyLetterhead, printCompanyBlock, printFooterIdentity } from "@/lib/print/company";
 import { qrSvg } from "@/lib/print/qr";
+import { resolvePaymentTerm } from "@/lib/print/terms-block";
 
 /**
  * S-64: packing list & delivery details attachment sheet.
@@ -40,6 +41,19 @@ export type AttachmentSheet = {
   deliveryId: string;
   salesOrderId: string;
   salesOrderNumber: string;
+  /** Source quotation number (findings 173/190): the packing list is the
+   * paper the receiver reconciles against the quote; null on
+   * store-converted orders with no source quote. */
+  quoteNumber: string | null;
+  /** Buyer / customer PO reference: the sales order's own value first,
+   * falling back to the source quote's. (The quote print in views.ts
+   * resolves the same pair in the reverse direction — the quote's own
+   * value first, then the SO's.) Null when neither carries one. */
+  buyerPoNumber: string | null;
+  /** COD collection line for the driver (finding 190): this sheet's own
+   * pinned line (PACKING_LIST_COD_COLLECTION_LINE) when the order's
+   * structured term resolves to COD; null for every non-COD term. */
+  codCollectionLine: string | null;
   drNumber: string;
   siNumbers: string;
   deliveryDate: string;
@@ -90,6 +104,45 @@ export function itemMetaText(
   return text || null;
 }
 
+/**
+ * The packing list's dedicated COD collection line (finding 190) —
+ * a PINNED constant owned by this sheet alone.
+ *
+ * It is NOT derived from the shared, admin-editable Settings Point-2
+ * COD wording. PR #458 fix rounds 1\u20133 derived it from that wording
+ * (blacklist filter \u2192 sentence whitelist \u2192 whitelist + clause
+ * strip); three cold delta re-reviews each found the next variation of
+ * the same harm, because the Point-2 paragraph is free text written
+ * for documents where the bank account prints \u2014 every sanitiser of
+ * it leaves the next paraphrase able to point this sheet's receiver at
+ * payment details this sheet does not print. The re-derived fix: the
+ * line below is the whole mechanism. It prints exactly as written when
+ * the order's structured term resolves to COD, and the Settings
+ * wording no longer feeds this sheet's COD line at all.
+ */
+export const PACKING_LIST_COD_COLLECTION_LINE =
+  "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final). " +
+  "Pay by cash or check payable to the name on this document only to our authorized delivery representative " +
+  "(against an official HACIEN Sales Invoice or Collection Receipt).";
+
+/** The COD collection line the driver works from (finding 190): only a
+ * COD-structured term produces one, and it is always this sheet's own
+ * pinned line above \u2014 never text derived from the Settings wording. */
+export function codCollectionLine(paymentTerms?: string | null): string | null {
+  if (resolvePaymentTerm(paymentTerms).kind !== "COD") return null;
+  return PACKING_LIST_COD_COLLECTION_LINE;
+}
+
+/** First non-blank of two optional print values, trimmed ("" and
+ * whitespace-only count as absent, so a blank stored value never
+ * suppresses the fallback); null when both are blank. */
+export function firstNonEmpty(
+  primary: string | null | undefined,
+  fallback: string | null | undefined,
+): string | null {
+  return primary?.trim() || fallback?.trim() || null;
+}
+
 /** SI numbers for the title line: linked manual SI numbers, or a blank when none yet. */
 export function formatSiNumbers(invoiceNos: string[]): string {
   const nos = invoiceNos.map((n) => n.trim()).filter(Boolean);
@@ -134,9 +187,11 @@ export async function getAttachmentSheetModel(deliveryId: string): Promise<Attac
           number: true,
           settingsVersionId: true,
           deliveryAddress: true,
+          terms: true,
+          buyerPoNo: true,
           customer: { select: { name: true, address: true } },
           contact: { select: { name: true, phone: true } },
-          quote: { select: { deliveryNotes: true, warrantyNotes: true } },
+          quote: { select: { number: true, buyerPoNo: true, deliveryNotes: true, warrantyNotes: true } },
         },
       },
     },
@@ -173,6 +228,9 @@ export async function getAttachmentSheetModel(deliveryId: string): Promise<Attac
     deliveryId: delivery.id,
     salesOrderId: so.id,
     salesOrderNumber: so.number,
+    quoteNumber: so.quote?.number ?? null,
+    buyerPoNumber: firstNonEmpty(so.buyerPoNo, so.quote?.buyerPoNo),
+    codCollectionLine: codCollectionLine(so.terms),
     drNumber: delivery.drNumber,
     siNumbers: formatSiNumbers(billings.map((b) => formatBookletNumber(b.invoiceNo))),
     deliveryDate: formatDate(new Date(ymd(delivery.deliveryDate)!)),

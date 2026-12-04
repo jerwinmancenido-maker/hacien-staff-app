@@ -19,13 +19,14 @@ import { toScaled } from "@/lib/quotes/calc";
 import { percentOf, salesOrderStage } from "@/lib/progress";
 import { sumMoney } from "@/lib/purchasing/cost-margin";
 import { Activity } from "@/components/Activity";
-import { BillingStatusChip, OverdueBadge } from "@/components/billing/BillingParts";
+import { BillingStatusChip, CollectionStatusChip, OverdueBadge } from "@/components/billing/BillingParts";
 import { PillTabs } from "@/components/PillTabs";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { OVERRIDE_NOTE } from "@/lib/quotes/withholding-defaults";
 import { ItemsTable, QuoteStatusChip, SoStatusChip, TotalsBox } from "@/components/docs/DocParts";
 import { SalesOrderActions } from "@/components/docs/QuoteActions";
 import { SoCostMarginTab } from "@/components/purchasing/SoCostMarginTab";
+import { PoStatusChip } from "@/components/purchasing/PoParts";
 import { GovernmentDealBox } from "@/components/sales-orders/GovernmentDealBox";
 import { VoidButton } from "@/components/purchasing/DocButtons";
 import { DeliverySection } from "@/components/sales-orders/DeliverySection";
@@ -336,7 +337,9 @@ export default async function SalesOrderPage({
                 </td>
                 <td>{day(c.date)}</td>
                 <td className="num">{formatPeso(c.amountReceived)}</td>
-                <td>{c.status}</td>
+                <td>
+                  <CollectionStatusChip status={c.status} />
+                </td>
                 <td />
               </tr>
             ))}
@@ -378,7 +381,9 @@ export default async function SalesOrderPage({
                 </td>
                 <td>—</td>
                 <td className="num">{p.total ? formatPeso(p.total) : "—"}</td>
-                <td>{p.status}</td>
+                <td>
+                  <PoStatusChip status={p.status} />
+                </td>
                 <td />
               </tr>
             ))}
