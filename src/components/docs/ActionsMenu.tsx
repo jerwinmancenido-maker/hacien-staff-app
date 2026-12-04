@@ -17,6 +17,15 @@ export type MenuItem = {
 export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // Finding 1648 (fix round): when an item is selected, focus the
+  // persistent trigger button BEFORE the item's action runs. The menu
+  // item itself is ephemeral — it is removed in the same commit that
+  // opens a dialog, and removing the focused element resets focus to
+  // <body> before the dialog's layout-effect capture can read it. With
+  // focus moved to the trigger (which survives the commit), the opening
+  // dialog captures the trigger and returns focus to it on close. This
+  // mirrors AccountMenu's close(returnFocus) pattern.
 
   useEffect(() => {
     if (!open) return;
@@ -35,7 +44,7 @@ export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; l
   if (!items.length) return null;
   return (
     <div className="menu-wrap" ref={ref}>
-      <button type="button" className="btn btn-secondary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={triggerRef} type="button" className="btn btn-secondary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {label} ▾
       </button>
       {open && (
@@ -49,7 +58,10 @@ export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; l
                 className={`menu-item${i.danger ? " danger" : ""}`}
                 target={i.newTab ? "_blank" : undefined}
                 rel={i.newTab ? "noopener" : undefined}
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  setOpen(false);
+                  triggerRef.current?.focus();
+                }}
               >
                 {i.label}
               </Link>
@@ -61,6 +73,7 @@ export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; l
                 className={`menu-item${i.danger ? " danger" : ""}`}
                 onClick={() => {
                   setOpen(false);
+                  triggerRef.current?.focus();
                   i.onSelect?.();
                 }}
               >
