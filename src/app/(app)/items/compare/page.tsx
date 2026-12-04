@@ -39,7 +39,7 @@ export default async function ItemComparePage({ searchParams }: { searchParams: 
       {!item ? (
         <p className="faint">Type an item description, or follow a Compare suppliers link from the Items page.</p>
       ) : rows.length === 0 ? (
-        <p className="faint">No supplier PO price found for “{item}”.</p>
+        <p className="faint">No purchase order price found for “{item}”.</p>
       ) : (
         <div className="table-wrap">
           <table className="list" aria-label="Supplier price comparison">

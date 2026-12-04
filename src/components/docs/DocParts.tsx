@@ -146,7 +146,7 @@ export function ItemsTable({
                 ) : null}
                 {showLineWithholding(i) && (
                   <div className="small faint">
-                    WH {i.withholdingRate != null ? `${(Number(i.withholdingRate) * 100).toFixed(2).replace(/\.?0+$/, "")}%` : "—"}
+                    Withholding {i.withholdingRate != null ? `${(Number(i.withholdingRate) * 100).toFixed(2).replace(/\.?0+$/, "")}%` : "—"}
                     {i.withholdingAtc ? ` · ${i.withholdingAtc}` : ""}
                   </div>
                 )}

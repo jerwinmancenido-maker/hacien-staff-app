@@ -98,7 +98,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
           className={`filter-chip${needsPo ? " active" : ""}`}
           href={href(s, { status: undefined, needsPo: "1", open: undefined, toDeliver: undefined })}
         >
-          Needs supplier PO
+          Needs purchase order
         </Link>
         <Link className="filter-chip" href="/sales-orders/aging">
           Aging

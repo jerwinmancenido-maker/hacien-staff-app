@@ -101,7 +101,7 @@ export const itemSchema = z.object({
   itemId: z.string().trim().max(64).nullable().optional(),
   /**
    * Catalog Step 3 + the 2026-11-09 rule (Jerwin): this object is the
-   * "Add to Products" intent marker — the editor sends it when staff used
+   * "Add to Items" intent marker — the editor sends it when staff used
    * the drawer for the line. Its PRESENCE creates a catalog item on save
    * (name = the line description) and links the line to it, even when every
    * field is blank; ABSENT = a free-text line, no item is created.

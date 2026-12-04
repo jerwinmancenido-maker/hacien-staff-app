@@ -337,7 +337,7 @@ const ACTION_LABELS: Record<HomeActionKind, string> = {
   quotesNoReply: "Quotes with no reply",
   salesOrdersNeedsPo: "SOs needing a PO",
   posAwaitingReceipt: "POs to receive",
-  billsOverPo: "Bills over PO",
+  billsOverPo: "Bills over PO amount",
   billingsOverdue: "Billings past due",
   customersNoWithholding: "Withholding not set",
   pending2307: "2307 pending",
@@ -350,6 +350,7 @@ export const HOME_WITHHOLDING_NOT_SET_LABEL = ACTION_LABELS.customersNoWithholdi
  *  Labels stay exactly as they are — staff-copy tests pin them — so the
  *  hints are additive, rendered as a small sub-line under the label. */
 const ACTION_HINTS: Partial<Record<HomeActionKind, string>> = {
+  billsOverPo: "Supplier bills recorded against a PO add up to more than the PO total",
   customersNoWithholding: "Customers with no withholding rates on file — set them before billing",
   pending2307: "Withholding certificates customers owe us — chase the originals",
 };

@@ -302,7 +302,7 @@ describe("buildCostMarginSummary", () => {
       pos: [po({ billedAmount: "150000.00", hasBills: true })],
     });
     expect(summary.warnings.map((w) => w.code)).toEqual(["LINES_WITHOUT_PO", "BILLED_OVER_PO"]);
-    expect(summary.warnings[0]!.title).toBe("Some lines have no supplier PO yet");
+    expect(summary.warnings[0]!.title).toBe("Some lines have no purchase order yet");
     expect(summary.warnings[0]!.hint).toMatch(/Create POs/i);
     expect(summary.warnings[1]!.title).toBe("Supplier billed more than the PO");
     expect(summary.warnings[1]!.hint).toMatch(/Match tab/i);

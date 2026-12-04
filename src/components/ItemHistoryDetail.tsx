@@ -37,7 +37,7 @@ async function MarginGlance({ description, last }: { description: string; last: 
     <section aria-label="Margin glance">
       <h2>Margin glance</h2>
       {lastCost == null ? (
-        <p className="faint">No purchase yet — no supplier PO for this item, so there is no cost to compare.</p>
+        <p className="faint">No purchase yet — no purchase order for this item, so there is no cost to compare.</p>
       ) : (
         <div className="table-wrap">
           <table className="list">
@@ -163,7 +163,7 @@ export default async function ItemHistoryDetail({
         <section aria-label="Supplier comparison">
           <h2>Supplier comparison</h2>
           {suppliers.length === 0 ? (
-            <p className="faint">No supplier PO price found for this item.</p>
+            <p className="faint">No purchase order price found for this item.</p>
           ) : (
             <div className="table-wrap">
               <table className="list" aria-label="Supplier price comparison">

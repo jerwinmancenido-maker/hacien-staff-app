@@ -79,7 +79,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
             className={`filter-chip${billedOver ? " active" : ""}`}
             href={href(s, { status: undefined, billedOver: "1" })}
           >
-            Bills over PO
+            Bills over PO amount
           </Link>
         )}
       </div>
@@ -106,7 +106,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
           ) : (
             <EmptyState
               title="All clear here"
-              line="No supplier POs yet. Open a sales order and choose Create POs."
+              line="No purchase orders yet. Open a sales order and choose Create POs."
               action={
                 <Link className="btn btn-secondary" href="/sales-orders">
                   Open sales orders

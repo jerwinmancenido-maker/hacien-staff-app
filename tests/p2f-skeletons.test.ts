@@ -29,7 +29,7 @@ const COVERED: Record<string, Covered> = {
   // Phase 2 P2-F additions.
   approvals: { page: "approvals", label: "Approvals" },
   "billing/2307": { page: "billing-2307", label: "Billing 2307" },
-  "billing/aging": { page: "billing-aging", label: "A/R aging" },
+  "billing/aging": { page: "billing-aging", label: "Accounts receivable aging" },
   "billing/billings": { page: "billings", label: "Billings" },
   "billing/collections": { page: "collections", label: "Collections" },
   "books/[register]": { page: "books-register", label: "Books register" },
@@ -50,7 +50,7 @@ const COVERED: Record<string, Covered> = {
   "items/history": { page: "items-history", label: "Item history" },
   messages: { page: "messages", label: "Messages" },
   "payables/2307": { page: "payables-2307", label: "Payables 2307" },
-  "payables/aging": { page: "payables-aging", label: "A/P aging" },
+  "payables/aging": { page: "payables-aging", label: "Accounts payable aging" },
   "payables/payment-requests": { page: "payment-requests", label: "Payment requests" },
   "payables/payments": { page: "payables-payments", label: "Supplier payments" },
   "payables/we-owe": { page: "we-owe", label: "We owe" },
