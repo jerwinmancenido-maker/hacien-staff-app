@@ -108,7 +108,7 @@ export default async function ReceivingPage({
             <label htmlFor="q" className="sr-only">
               Search by PO number, supplier, or serial number
             </label>
-            <input id="q" name="q" defaultValue={s.q} placeholder="Search PO no., supplier, or serial" />
+            <input id="q" name="q" defaultValue={s.q} placeholder="Search PO no., supplier, serial" />
             <input type="hidden" name="warranty" value="soon" />
           </form>
           <Link className="filter-chip" href="/receiving">
@@ -185,7 +185,7 @@ export default async function ReceivingPage({
           <label htmlFor="q" className="sr-only">
             Search by PO number, supplier, or serial number
           </label>
-          <input id="q" name="q" defaultValue={s.q} placeholder="Search PO no., supplier, or serial" />
+          <input id="q" name="q" defaultValue={s.q} placeholder="Search PO no., supplier, serial" />
           {history && <input type="hidden" name="history" value="1" />}
         </form>
         <Link className={`filter-chip${!history ? " active" : ""}`} href="/receiving">

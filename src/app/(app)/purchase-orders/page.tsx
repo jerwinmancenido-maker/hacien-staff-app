@@ -55,7 +55,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
           <label htmlFor="q" className="sr-only">
             Search by PO number, supplier or SO number
           </label>
-          <input id="q" name="q" defaultValue={s.q} placeholder="Search PO no., supplier or SO no." />
+          <input id="q" name="q" defaultValue={s.q} placeholder="Search PO, supplier, SO no." />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
         <SearchSubmitHint />

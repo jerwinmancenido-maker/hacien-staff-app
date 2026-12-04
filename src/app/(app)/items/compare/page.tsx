@@ -27,7 +27,7 @@ export default async function ItemComparePage({ searchParams }: { searchParams: 
         </label>
         <span className="search-box">
           <SearchIcon />
-          <input id="item" name="item" type="search" defaultValue={item ?? ""} placeholder="Type the item description exactly" />
+          <input id="item" name="item" type="search" defaultValue={item ?? ""} placeholder="Exact item description" />
         </span>
         <button className="btn secondary" type="submit">
           Compare
