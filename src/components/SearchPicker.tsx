@@ -75,6 +75,21 @@ export function SearchPicker({ id, ariaLabel, value, options, placeholder, empty
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  // Finding 1648 (fix round) — the defined focus-return target for a
+  // drawer opened from the "+ Add …" row is THIS picker's input: the
+  // add-row handler focuses the input (below) before calling onAdd, so
+  // the drawer's layout-effect capture reads the input, and the drawer's
+  // close restore lands back on the input. The input's onFocus normally
+  // opens the panel, which must NOT happen for either of those two
+  // programmatic focuses (the panel would re-open behind/after the
+  // drawer), so each is preceded by a one-shot suppression: the flag is
+  // armed before the capture focus, and re-armed after onAdd for the
+  // drawer's restore focus. Decision: restore lands on the input with
+  // the panel CLOSED — re-opening on restore was rejected, because the
+  // user has just finished (or cancelled) the Add drawer and an
+  // unsolicited dropdown is a surprise; the user can click or type to
+  // open it again (typing opens it via onChange regardless).
+  const suppressFocusOpenRef = useRef(false);
 
 
   const selected = options.find((o) => o.id === value) ?? null;
@@ -152,7 +167,13 @@ export function SearchPicker({ id, ariaLabel, value, options, placeholder, empty
         disabled={disabled}
         placeholder={placeholder}
         value={open ? query : (selected?.label ?? "")}
-        onFocus={openPanel}
+        onFocus={() => {
+          if (suppressFocusOpenRef.current) {
+            suppressFocusOpenRef.current = false;
+            return;
+          }
+          openPanel();
+        }}
         onChange={(ev) => {
           const next = ev.target.value;
           setQuery(next);
@@ -194,7 +215,15 @@ export function SearchPicker({ id, ariaLabel, value, options, placeholder, empty
               className="quote-picker-add"
               onClick={() => {
                 closePanel();
+                // Focus the persistent input before onAdd opens the
+                // drawer in the same commit (the add row itself is
+                // removed in that commit — see the ref comment above).
+                suppressFocusOpenRef.current = true;
+                inputRef.current?.focus({ preventScroll: true });
                 onAdd();
+                // Re-arm: the drawer's close restore focuses the input
+                // again, and that focus must not re-open the panel.
+                suppressFocusOpenRef.current = true;
               }}
             >
               + {addLabel}
