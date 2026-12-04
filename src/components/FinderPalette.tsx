@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SearchIcon } from "@/components/Icons";
 import { ModalPortal } from "@/components/ModalPortal";
+import { useFocusReturn } from "@/components/useFocusReturn";
 import { FINDER_OPEN_EVENT, isModalDialogOpen } from "@/lib/keyboard";
 import { createLatestSearch } from "@/lib/search/latest-search";
 import { GLOBAL_SEARCH_PLACEHOLDER, normalizeTopSearchQuery, topSearchListHref } from "@/lib/search/top-search";
@@ -96,6 +97,11 @@ export function FinderPalette() {
       window.removeEventListener(FINDER_OPEN_EVENT, onOpenEvent);
     };
   }, [openPalette]);
+
+  // Finding 1648: return focus to the trigger on close (any path). The
+  // hook is declared before the focus-the-input effect below on purpose:
+  // its layout-effect capture runs before that passive focus effect.
+  useFocusReturn(open);
 
   // Focus lands in the input when the palette opens.
   useEffect(() => {

@@ -13,6 +13,7 @@ import {
 } from "@/app/(app)/suppliers/actions";
 import { SUPPLIER_TAX_TYPES, TAX_TYPE_LABELS } from "@/lib/validation/companies";
 import { signalSessionExpired } from "@/components/useFormAction";
+import { useFocusReturn } from "@/components/useFocusReturn";
 
 type Props = {
   open: boolean;
@@ -25,6 +26,8 @@ type Props = {
 const empty = { name: "", tin: "", taxType: "NON_VAT", defaultTerms: "", contactName: "", contactEmail: "", contactPhone: "" };
 
 export function AddSupplierDialog({ open, onClose, termsOptions, onSaved }: Props) {
+  // Finding 1648: same shared focus return as the Modal path.
+  useFocusReturn(open);
   const titleId = useId();
   const firstRef = useRef<HTMLInputElement>(null);
   const [formKey, setFormKey] = useState(0);
