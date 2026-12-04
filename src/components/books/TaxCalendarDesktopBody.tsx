@@ -98,7 +98,6 @@ function DesktopRow({
       <tr className={muted ? "tax-cal-row-muted" : undefined}>
         <td className="tax-cal-form">
           <b>{r.form}</b>
-          {r.description ? <div className="faint small tax-cal-plain">{r.description}</div> : null}
         </td>
         <td className="tax-cal-desc">
           <div>{r.description}</div>

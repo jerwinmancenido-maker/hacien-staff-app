@@ -30,6 +30,11 @@ export function formatExpectedPaymentLabel(date: Date): string {
   return `Expected by ${formatDate(date)} (estimate)`;
 }
 
+/** Stat-card foot for overdue totals (finding 763 N-8): one pluralised grace wording. */
+export function pastDueGraceLabel(graceDays: number): string {
+  return `Past due + ${graceDays} day${graceDays === 1 ? "" : "s"} grace`;
+}
+
 /**
  * Default due date from SO payment terms.
  * - COD / blank / unknown → invoice date

@@ -73,9 +73,9 @@ export default async function RemindersPage() {
         </div>
       ) : (
         <>
-          {table(overdue, "Overdue", "Nothing overdue.", "overdue")}
+          {table(overdue, "Overdue", "No overdue reminders.", "overdue")}
           {table(upcoming, "Upcoming", "No upcoming reminders — set one from a quote, sales order or PO.")}
-          {table(done, "Done", "Nothing done yet.")}
+          {table(done, "Done", "No done reminders yet.")}
         </>
       )}
     </>
