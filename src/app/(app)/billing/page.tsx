@@ -3,6 +3,7 @@ import { requirePagePermission } from "@/lib/auth/current-user";
 import { can } from "@/lib/permissions";
 import { formatPeso } from "@/lib/format";
 import { arAgingSummary, listNeedsAdminCheck, taxYearBillingMeter } from "@/lib/billing/views";
+import { pastDueGraceLabel } from "@/lib/billing/dates";
 import { AGING_BUCKET_LABELS, AGING_BUCKETS } from "@/lib/billing/aging";
 import { formatNonVatPctLabel } from "@/lib/services/non-vat";
 import { BillingNav } from "@/components/billing/BillingNav";
@@ -77,7 +78,7 @@ export default async function BillingHomePage() {
         <Link className={`card stat stat-link${Number(summary.overdue) > 0 ? " stat-red" : ""}`} href="/billing/billings?status=OVERDUE">
           <div className="label">Overdue</div>
           <div className="value num">{formatPeso(summary.overdue)}</div>
-          <div className="foot">Past due + {summary.graceDays} day grace</div>
+          <div className="foot">{pastDueGraceLabel(summary.graceDays)}</div>
         </Link>
         <Link className="card stat stat-link" href="/billing/2307">
           <div className="label">2307 pending</div>

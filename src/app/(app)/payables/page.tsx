@@ -34,7 +34,7 @@ export default async function PayablesHomePage({
     <>
       <PageHeader
         title="Payables"
-        subtitle="Record payments already made at the bank. The app never connects to a bank or sends email."
+        subtitle="Record payments already made at the bank. Payables never connects to a bank or emails suppliers."
         actions={
           canRecord && (
             <Link className="btn" href="/payables/payments/new">
