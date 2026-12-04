@@ -5712,7 +5712,8 @@ button.contact-card-add {
 .booklet-free { background: #f7f7f4; color: var(--text-3); }
 .booklet-used { background: #e8f5e9; border-color: #a5d6a7; }
 .booklet-voided { background: #fce8e6; border-color: #f5c2c0; text-decoration: line-through; opacity: 0.85; }
-.booklet-spoiled { background: #fee2e2; border-color: #f87171; text-decoration: line-through; opacity: 0.9; }
+.booklet-voided a { text-decoration: line-through; }
+.booklet-spoiled { background: repeating-linear-gradient(45deg, #fef3c7 0, #fef3c7 6px, #fde68a 6px, #fde68a 12px); border-color: #d9b36c; }
 .booklet-legend { display: flex; align-items: center; gap: calc(10px * var(--ui-scale, 1)); flex-wrap: wrap; }
 .booklet-swatch {
   display: inline-block;
