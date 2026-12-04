@@ -32,7 +32,7 @@ const SHORTENED: Record<string, [string, string][]> = {
     ["Search name, brand, model, SKU", "Name, brand, model, SKU"],
   ],
   "src/app/(app)/contacts/page.tsx": [
-    ["Search name, email, phone or company", "Search name, email, or phone"],
+    ["Search name, email, phone or company", "Name, email, phone, company"],
   ],
   "src/app/(app)/sales-orders/page.tsx": [
     ["Search SO no., buyer PO, customer, or serial", "Search SO/PO/customer/serial"],
@@ -79,6 +79,15 @@ describe("task 7.12 — clipping list search placeholders are shortened", () => 
       }
     });
   }
+
+  // Fix round (cold review of 5a410b3): the first shortening dropped
+  // "company", a field listAllContacts really searches (customer.name /
+  // supplier.name) and named nowhere else in the Contacts UI. The pin
+  // therefore also forbids that intermediate text.
+  it("contacts never renders the company-dropping intermediate placeholder", () => {
+    const src = read("src/app/(app)/contacts/page.tsx");
+    expect(src).not.toContain('placeholder="Search name, email, or phone"');
+  });
 
   it("receiving shortens BOTH PO/supplier/serial forms (awaiting + history/warranty)", () => {
     const src = read("src/app/(app)/receiving/page.tsx");
