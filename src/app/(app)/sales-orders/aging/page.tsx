@@ -149,7 +149,7 @@ export default async function SoAgingPage({ searchParams }: { searchParams: Prom
               </thead>
               <tbody>
                 <tr>
-                  <td className="strong">Grand total — left to bill across {view.orderCount} open order{view.orderCount === 1 ? "" : "s"}</td>
+                  <td className="strong">Grand total — {view.orderCount} open order{view.orderCount === 1 ? "" : "s"}</td>
                   <td className="num strong col-phone-hide">{formatPeso(view.totalContractPrice)}</td>
                   <td className="num strong col-phone-hide col-tab-hide">{formatPeso(view.totalBilled)}</td>
                   <td className="num strong">{formatPeso(view.totalLeftToBill)}</td>
