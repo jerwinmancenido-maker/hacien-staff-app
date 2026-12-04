@@ -40,8 +40,10 @@ export default async function Customer2307WorksheetPage({
         <p className="faint small">
           CSV export uses SAWT-style column order — <b>{SAWT_CSV_FORMAT_LABEL}</b>. Totals: income{" "}
           <Link className="link" href={`/billing/2307`}>{formatPeso(sheet.totalIncome)}</Link> · tax withheld{" "}
-          <Link className="link" href={`/billing/2307`}>{formatPeso(sheet.totalTax)}</Link> · pending {sheet.pendingCount} ·
-          received {sheet.receivedCount}.
+          <Link className="link" href={`/billing/2307`}>{formatPeso(sheet.totalTax)}</Link> · pending {sheet.pendingCount}{" "}
+          {sheet.pendingCount === 1 ? "certificate" : "certificates"} · received {sheet.receivedCount}{" "}
+          {sheet.receivedCount === 1 ? "certificate" : "certificates"} · {sheet.atcLineCount}{" "}
+          {sheet.atcLineCount === 1 ? "ATC line" : "ATC lines"} in the table below.
         </p>
 
         {sheet.rows.length === 0 ? (
