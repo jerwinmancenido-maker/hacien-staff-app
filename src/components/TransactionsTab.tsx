@@ -137,7 +137,7 @@ export async function TransactionsTab({
       <div className="card">
         <EmptyState
           title="Cost access needed"
-          line="Supplier POs, receiving reports and bills are cost information. Ask an admin to turn on “Can see costs” for you. Received quantities are on the Receiving page."
+          line="Purchase orders, receiving reports and bills are cost information. Ask an admin to turn on “Can see costs” for you. Received quantities are on the Receiving page."
         />
       </div>
     );
@@ -279,7 +279,7 @@ export async function TransactionsTab({
       {contactName && (
         <div className="small muted txn-contact-note">
           Showing transactions with <strong>{contactName}</strong>.
-          {owner.kind === "supplier" && " Supplier POs, receiving reports, bills and payments are filtered by the PO's contact."}
+          {owner.kind === "supplier" && " Purchase orders, receiving reports, bills and payments are filtered by the PO's contact."}
         </div>
       )}
 
@@ -293,7 +293,7 @@ export async function TransactionsTab({
             ? "Nothing matches these filters."
             : owner.kind === "customer"
               ? "Quotes, sales orders, billings and collections for this customer will show here."
-              : "Supplier POs, receiving reports, bills and payments for this supplier will show here."
+              : "Purchase orders, receiving reports, bills and payments for this supplier will show here."
         }
       />
 

@@ -221,7 +221,7 @@ export async function checkItems(items: readonly Pick<ItemInput, "itemId">[]) {
 
 /**
  * Catalog Step 3 + the 2026-11-09 rule (Jerwin): a line carrying the
- * "Add to Products" marker (newCatalog present, no link yet) gets a catalog
+ * "Add to Items" marker (newCatalog present, no link yet) gets a catalog
  * item created in the same transaction, and the line links to it — even
  * when every drawer field is blank, because using the drawer IS the intent.
  * Lines without the marker stay free-text. Returns the item id per input

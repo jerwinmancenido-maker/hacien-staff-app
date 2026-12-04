@@ -6397,6 +6397,17 @@ button.contact-card-add {
   border-collapse: collapse;
   font-size: 9.5pt;
 }
+/* Packing list serial write-in (task 8.2, findings 168/198): ruled
+   lines under/beside the recorded serials for hand-written serials,
+   in the same rule vocabulary as .pp-sign-line / .pp-condition-line. */
+.pp-serial-writein {
+  margin-top: calc(4px * var(--ui-scale, 1));
+  min-width: 32mm;
+}
+.pp-serial-writein-line {
+  height: calc(17px * var(--ui-scale, 1));
+  border-bottom: 1px solid #0a0a0a;
+}
 .pp-items th,
 .pp-items td {
   padding: calc(5px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
@@ -8078,6 +8089,13 @@ a.home-count {
   font-weight: 500;
   font-size: calc(13px * var(--ui-text-scale, 1));
   min-width: 0;
+}
+.home-na-d {
+  display: block;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: calc(12px * var(--ui-text-scale, 1));
+  color: var(--muted, #737373);
 }
 .home-na-c {
   font-weight: 900;

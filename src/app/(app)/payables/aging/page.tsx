@@ -16,7 +16,7 @@ export default async function PayablesAgingPage() {
 
   return (
     <>
-      <PageHeader title="AP aging" subtitle={`Balances by days past due from supplier bill due dates, using Manila dates. As of ${asOf}.`} />
+      <PageHeader title="Accounts payable aging" subtitle={`Balances by days past due from supplier bill due dates, using Manila dates. As of ${asOf}.`} />
       <PayablesNav active="aging" />
       <div className="stat-grid" style={{ marginBottom: 20 }}>
         <div className="card stat">

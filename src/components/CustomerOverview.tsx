@@ -171,11 +171,14 @@ export async function CustomerOverview({
       <div className="overview-split-grid">
         <div className="card">
           <div className="card-head">
-            <h2>AR aging (gross)</h2>
+            <h2>Accounts receivable aging (gross)</h2>
             <div className="right">
               <span className="faint small">{formatPeso(ar?.aging.total ?? 0)} total</span>
             </div>
           </div>
+          <p className="faint small" style={{ margin: "0 0 8px" }}>
+            Gross: full balances still owed, before any customer credit is applied.
+          </p>
           <div className="aging-bar-track" aria-hidden>
             <div className={`aging-bar-fill${!ar || Number(ar.aging.total) === 0 ? " empty" : ""}`} style={ar && Number(ar.aging.total) > 0 ? { width: "100%" } : undefined} />
           </div>

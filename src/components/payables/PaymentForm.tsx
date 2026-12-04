@@ -121,7 +121,7 @@ export function PaymentForm({
             Open supplier
           </Link>{" "}
           <Link className="btn" href="/purchase-orders">
-            Go to supplier POs
+            Go to purchase orders
           </Link>
         </p>
       </div>

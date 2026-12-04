@@ -24,6 +24,9 @@ export function LoginForm() {
         <input type="checkbox" name="rememberMe" />
         <span>Keep me signed in</span>
       </label>
+      <div className="small muted" style={{ marginTop: 6 }}>
+        Only tick this on your own device — anyone using this device can then open the app as you.
+      </div>
       <button className="btn" type="submit" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </button>
