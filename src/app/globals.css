@@ -8081,6 +8081,7 @@ a.home-count {
 .home-na-d {
   display: block;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--muted, #737373);
 }
