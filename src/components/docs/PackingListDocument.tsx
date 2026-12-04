@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { CompanyLetterhead } from "@/components/docs/CompanyLetterhead";
 import { printFooterCss, printStripCss } from "@/lib/print/strip-style";
-import type { AttachmentSheet } from "@/lib/print/attachment";
+import { serialWriteInCount, totalPiecesText, type AttachmentSheet } from "@/lib/print/attachment";
 import { QR_CAPTION } from "@/lib/print/qr";
 
 /**
@@ -136,10 +136,30 @@ export function PackingListDocument({ sheet }: { sheet: AttachmentSheet }) {
                   : null}
               </td>
               <td className="num pp-qty">{item.qty}</td>
-              <td>{item.serials.length ? item.serials.join(", ") : "—"}</td>
+              <td className="pp-serial-cell">
+                {item.serials.length ? item.serials.join(", ") : null}
+                {/* Task 8.2 (findings 168/198): ruled write-in lines for
+                    the serials that were not recorded, so they can be
+                    written in by hand at delivery. Fully recorded
+                    lines carry none and print exactly as before. */}
+                {serialWriteInCount(item) > 0 ? (
+                  <div className="pp-serial-writein" aria-label="Space to write in serial numbers by hand">
+                    {Array.from({ length: serialWriteInCount(item) }, (_, k) => (
+                      <div key={k} className="pp-serial-writein-line" aria-hidden="true" />
+                    ))}
+                  </div>
+                ) : null}
+              </td>
             </tr>
           ))}
         </tbody>
+        <tfoot>
+          <tr>
+            <th colSpan={2}>Total pieces</th>
+            <th className="num pp-qty">{totalPiecesText(sheet.items)}</th>
+            <td aria-hidden="true" />
+          </tr>
+        </tfoot>
       </table>
 
       {sheet.warrantyNotes ? (
