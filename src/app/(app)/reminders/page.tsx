@@ -58,7 +58,7 @@ export default async function RemindersPage() {
 
   return (
     <>
-      <PageHeader title="Reminders" subtitle="Your own reminders on quotes, sales orders and supplier POs. Set one from any of those records." />
+      <PageHeader title="Reminders" subtitle="Your own reminders on quotes, sales orders and purchase orders. Set one from any of those records." />
       {reminders.length === 0 ? (
         <div className="card">
           <EmptyState

@@ -115,7 +115,7 @@ export default async function PayablesHomePage({
 
       <div className="card">
         <div className="card-head">
-          <h2>AP by supplier</h2>
+          <h2>Accounts payable by supplier</h2>
           <div className="right">
             <Link className="btn-link small" href="/payables/aging">
               Full aging →
@@ -139,7 +139,7 @@ export default async function PayablesHomePage({
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="list" aria-label="AP by supplier">
+            <table className="list" aria-label="Accounts payable by supplier">
               <thead>
                 <tr>
                   <th>Supplier</th>

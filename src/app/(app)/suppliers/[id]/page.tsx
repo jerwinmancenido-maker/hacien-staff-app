@@ -342,7 +342,7 @@ export default async function SupplierPage({
             <EmptyState line="Nothing outstanding for this supplier." />
           ) : (
             <p className="faint small">
-              <Link href={`/payables/aging`}>View AP aging →</Link>
+              <Link href={`/payables/aging`}>View accounts payable aging →</Link>
             </p>
           )}
         </div>

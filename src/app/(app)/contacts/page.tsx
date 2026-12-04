@@ -27,7 +27,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
           <label className="sr-only" htmlFor="q">
             Search contacts
           </label>
-          <input id="q" name="q" type="search" defaultValue={q ?? ""} placeholder="Search name, email, phone or company" />
+          <input id="q" name="q" type="search" defaultValue={q ?? ""} placeholder="Name, email, phone, company" />
           {showInactive && <input type="hidden" name="inactive" value="1" />}
         </form>
         <div className="right">

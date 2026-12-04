@@ -14,7 +14,7 @@ export type ReminderTarget = (typeof REMINDER_TARGETS)[number];
 export const REMINDER_TARGET_LABELS: Record<ReminderTarget, string> = {
   QUOTE: "Quote",
   SALES_ORDER: "Sales order",
-  PURCHASE_ORDER: "Supplier PO",
+  PURCHASE_ORDER: "Purchase Order",
 };
 
 export function reminderHref(entityType: string, entityId: string): string {

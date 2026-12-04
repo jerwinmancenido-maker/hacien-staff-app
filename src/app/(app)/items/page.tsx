@@ -47,8 +47,8 @@ export default async function ItemsPage({
         title="Items"
         subtitle={
           activeTab === "catalog"
-            ? "Products staff quote from — record each one once, with brand, model and price."
-            : "Last price and last cost per item, from quotes, sales orders and supplier POs."
+            ? "Items staff quote from — record each one once, with brand, model and price."
+            : "Last price and last cost per item, from quotes, sales orders and purchase orders."
         }
         actions={
           activeTab === "catalog" && canEdit ? (
@@ -82,7 +82,7 @@ export default async function ItemsPage({
               <label className="sr-only" htmlFor="cq">
                 Search catalog
               </label>
-              <input id="cq" name="cq" type="search" defaultValue={cq ?? ""} placeholder="Search name, brand, model, SKU" />
+              <input id="cq" name="cq" type="search" defaultValue={cq ?? ""} placeholder="Name, brand, model, SKU" />
               {includeInactive && <input type="hidden" name="showInactive" value="1" />}
             </form>
             <div className="right">

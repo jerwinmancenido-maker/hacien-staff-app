@@ -51,11 +51,11 @@ describe("catalog Step 3: picker, drawer and catalog link", () => {
   it("the editor wires the picker, the drawer and the save payload", () => {
     const editor = src("src/components/docs/QuoteEditor.tsx");
     // Phase 1 (2026-11-08): typing opens the picker — there is no
-    // "Pick a product" button; the drawer is "Add to Products" in create
-    // mode and "Product details" for a linked line.
+    // "Pick a product" button; the drawer is "Add to Items" in create
+    // mode and "Item details" for a linked line.
     expect(editor).not.toContain("Pick a product");
-    expect(editor).toContain("Product details");
-    expect(editor).toContain("Add to Products");
+    expect(editor).toContain("Item details");
+    expect(editor).toContain("Add to Items");
     expect(editor).toContain("applyCatalogPick");
     expect(editor).toContain("/api/items/search?q=");
     expect(editor).toContain("Open in catalog");
@@ -67,7 +67,7 @@ describe("catalog Step 3: picker, drawer and catalog link", () => {
     expect(editor).not.toContain("hasCatalogFields");
     // Opening the drawer is what sets the marker.
     expect(editor).toContain("line.newCatalog == null");
-    expect(editor).toContain("No product found for");
+    expect(editor).toContain("No item found for");
     expect(editor).toContain("this saves as a free-text line.");
   });
 

@@ -57,7 +57,7 @@ export async function saveQuoteAction(id: string | null, _prev: FormState, form:
     }
     const parsed = quoteInputSchemaForSave(raw, stored).safeParse(raw);
     if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error), message: "Fix the fields marked below." };
-    // Finding 1364: a line ticked "Add to Products" whose description
+    // Finding 1364: a line ticked "Add to Items" whose description
     // near-matches an existing product warns BEFORE anything is saved (the
     // shared mechanism, lib/duplicates). The editor resubmits with
     // confirmDuplicateName=1 to proceed; confirmed matches ride into the

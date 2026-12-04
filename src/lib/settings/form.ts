@@ -16,7 +16,7 @@ const checked = (v: string | null) => v === "on" || v === "true";
 export const NUMBERED_DOCS = [
   { key: "quote", label: "Quotes" },
   { key: "salesOrder", label: "Sales orders" },
-  { key: "supplierPo", label: "Supplier POs" },
+  { key: "supplierPo", label: "Purchase Orders" },
   { key: "receivingReport", label: "Receiving reports" },
   { key: "billing", label: "Billings (internal)" },
   { key: "collection", label: "Collections (internal)" },
