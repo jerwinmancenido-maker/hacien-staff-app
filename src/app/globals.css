@@ -2895,6 +2895,27 @@ pre.json {
   background: var(--red-bg);
 }
 
+/* Release 22 B1 (finding 1668 + 1654 residual band): an open dropdown
+   menu owns its clicks at EVERY width. Each clickable row is its own
+   stacking context ([data-no-row-click] carries z-index 2 inside the
+   row), so a following row painted its own z-index 2 subtree over the
+   open menu where they overlapped — clicks on menu items landed on
+   the row beneath (a click on "Add contact" navigated to the WRONG
+   customer). Raising the row/card that CONTAINS the open menu lifts
+   the menu's full box above every following row. Width-independent:
+   no media query, same rule on desktop, tablet band and phone. The
+   horizontal viewport clamp itself is one shared mechanism in
+   useViewportClamp (RowMenu / MoreMenu / ActionsMenu). */
+.record-card-row:has(.row-menu-dropdown),
+.record-compact-row:has(.row-menu-dropdown),
+.record-tile-card:has(.row-menu-dropdown),
+.contact-card:has(.row-menu-dropdown),
+tr:has(.row-menu-dropdown),
+.menu-wrap:has(.menu) {
+  position: relative;
+  z-index: 60;
+}
+
 /* ---------- Topbar Global Search & Icon Buttons ---------- */
 .topbar-search-wrap {
   display: flex;
