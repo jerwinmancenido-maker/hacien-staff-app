@@ -1096,7 +1096,10 @@ a.tracker-card:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
-  min-width: calc(260px * var(--ui-scale, 1));
+  /* 763 N-21 (B6): 300px so the longest list placeholders (Contacts,
+     Receiving, Sales orders) render whole with margin at desktop widths —
+     at 260px the Contacts placeholder sat within ~2px of the inner edge. */
+  min-width: calc(300px * var(--ui-scale, 1));
   color: var(--text-3);
 }
 .search-pill input {
@@ -3955,6 +3958,13 @@ pre.json {
   }
   .topbar-search-wrap.is-open .kbd-shortcut {
     display: none;
+  }
+  /* 763 N-21 (B6): on phone widths the list search pill takes the full
+     toolbar row (filter chips and buttons wrap below it) so its
+     placeholder renders whole with margin instead of sitting within
+     ~2px of the inner edge, as Contacts did at 390px. */
+  .toolbar .search-pill {
+    flex: 1 1 100%;
   }
   .topbar-search input {
     font-size: calc(14px * var(--ui-text-scale, 1));
