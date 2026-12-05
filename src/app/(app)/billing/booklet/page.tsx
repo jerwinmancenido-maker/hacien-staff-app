@@ -16,12 +16,13 @@ const DOC_TYPE_TABS: { key: BookletType; label: string }[] = [
 export default async function BookletPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ type?: string }>;
+  searchParams?: Promise<{ type?: string; page?: string }>;
 }) {
   const user = await requirePagePermission("view");
   const sp = searchParams ? await searchParams : {};
   const docType = (sp.type === "DR" || sp.type === "CR" ? sp.type : "SI") as BookletType;
-  const view = await getBookletView(docType);
+  const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
+  const view = await getBookletView(docType, page);
   const canSettings = can(user, "manage_settings");
   const canRecord = can(user, "record_billing");
 
@@ -133,6 +134,28 @@ export default async function BookletPage({
           ))}
         </div>
       </div>
+
+      {view.pageCount > 1 && (
+        <div className="booklet-pager" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 16, flexWrap: "wrap" }}>
+          {view.page > 1 ? (
+            <Link className="btn btn-secondary" href={`/billing/booklet?type=${docType}&page=${view.page - 1}`}>
+              Previous
+            </Link>
+          ) : (
+            <span className="btn btn-secondary" aria-disabled="true" style={{ opacity: 0.5 }}>Previous</span>
+          )}
+          <span className="faint small">
+            Page {view.page} of {view.pageCount} · serials {formatBookletNumber(view.pageStart)}-{formatBookletNumber(view.pageEnd)} of {view.totalSlots.toLocaleString()}
+          </span>
+          {view.page < view.pageCount ? (
+            <Link className="btn btn-secondary" href={`/billing/booklet?type=${docType}&page=${view.page + 1}`}>
+              Next
+            </Link>
+          ) : (
+            <span className="btn btn-secondary" aria-disabled="true" style={{ opacity: 0.5 }}>Next</span>
+          )}
+        </div>
+      )}
     </>
   );
 }

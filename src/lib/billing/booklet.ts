@@ -105,12 +105,21 @@ export function bookletLowStockWarning(typeName: string, freeCount: number): str
   return null;
 }
 
-/** Build the grid for Settings /billing/booklet. Numbers outside the range are omitted. */
+/**
+ * Max serials materialised as slot objects in one booklet grid page
+ * (finding 1670). The default booklet range is 1-500, so one page is the
+ * whole grid at default settings; larger ranges are navigated in pages of
+ * this size and never materialised in full.
+ */
+export const BOOKLET_PAGE_SIZE = 500;
+
+/** Build one page of the grid for Settings /billing/booklet. Numbers outside the range are omitted. */
 export function bookletGrid(
   range: BookletRange,
   used: readonly UsedDocSlot[],
   spoiled: readonly SpoiledDocSlot[] = [],
   typeName = "Sales Invoice",
+  page = 1,
 ): {
   slots: BookletSlot[];
   nextFree: number | null;
@@ -119,19 +128,48 @@ export function bookletGrid(
   spoiledCount: number;
   freeCount: number;
   warning: string | null;
+  totalSlots: number;
+  page: number;
+  pageCount: number;
+  pageStart: number;
+  pageEnd: number;
 } {
   const byNo = new Map(used.map((u) => [u.invoiceNo, u]));
   const bySpoiled = new Map(spoiled.map((s) => [s.number, s]));
-  const slots: BookletSlot[] = [];
+  const totalSlots = Math.max(0, range.seriesTo - range.seriesFrom + 1);
+
+  // Counts and next-free are computed from the used/spoiled sets alone
+  // (set-based, bounded by the number of recorded documents) -- never by
+  // walking one object per serial in the range. Spoiled wins over used,
+  // matching the per-serial precedence the old full-grid loop applied.
   let usedCount = 0;
   let voidedCount = 0;
   let spoiledCount = 0;
+  for (const n of bySpoiled.keys()) {
+    if (inBookletRange(n, range)) spoiledCount += 1;
+  }
+  for (const [n, row] of byNo) {
+    if (!inBookletRange(n, range) || bySpoiled.has(n)) continue;
+    if (row.status === "VOID") voidedCount += 1;
+    else usedCount += 1;
+  }
   let nextFree: number | null = null;
-
   for (let n = range.seriesFrom; n <= range.seriesTo; n++) {
+    if (!byNo.has(n) && !bySpoiled.has(n)) {
+      nextFree = n;
+      break;
+    }
+  }
+
+  const pageCount = Math.max(1, Math.ceil(totalSlots / BOOKLET_PAGE_SIZE));
+  const clampedPage = Math.min(Math.max(1, Math.floor(page) || 1), pageCount);
+  const pageStart = range.seriesFrom + (clampedPage - 1) * BOOKLET_PAGE_SIZE;
+  const pageEnd = Math.min(range.seriesTo, pageStart + BOOKLET_PAGE_SIZE - 1);
+
+  const slots: BookletSlot[] = [];
+  for (let n = pageStart; n <= pageEnd; n++) {
     const sp = bySpoiled.get(n);
     if (sp) {
-      spoiledCount += 1;
       slots.push({
         invoiceNo: n,
         status: "spoiled",
@@ -140,25 +178,33 @@ export function bookletGrid(
       });
       continue;
     }
-
     const row = byNo.get(n);
     if (!row) {
       slots.push({ invoiceNo: n, status: "free" });
-      if (nextFree === null) nextFree = n;
       continue;
     }
-
     if (row.status === "VOID") {
-      voidedCount += 1;
       slots.push({ invoiceNo: n, status: "voided", billingId: row.id, billingNumber: row.number });
     } else {
-      usedCount += 1;
       slots.push({ invoiceNo: n, status: "used", billingId: row.id, billingNumber: row.number });
     }
   }
 
-  const freeCount = range.seriesTo - range.seriesFrom + 1 - usedCount - voidedCount - spoiledCount;
+  const freeCount = totalSlots - usedCount - voidedCount - spoiledCount;
   const warning = bookletLowStockWarning(typeName, freeCount);
 
-  return { slots, nextFree, usedCount, voidedCount, spoiledCount, freeCount, warning };
+  return {
+    slots,
+    nextFree,
+    usedCount,
+    voidedCount,
+    spoiledCount,
+    freeCount,
+    warning,
+    totalSlots,
+    page: clampedPage,
+    pageCount,
+    pageStart,
+    pageEnd,
+  };
 }

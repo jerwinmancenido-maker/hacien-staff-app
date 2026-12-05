@@ -368,12 +368,26 @@ export const settingsSections = {
       if (v.seriesTo < v.seriesFrom) {
         ctx.addIssue({ code: "custom", message: "Series end must be at or after the start.", path: ["seriesTo"] });
       }
+      // Finding 1670 defense-in-depth: a single booklet range may span at
+      // most 100,000 serials at save time. The booklet page itself is
+      // paged and safe for any stored range; this cap only stops an admin
+      // typo from creating a range no physical booklet set can match.
+      if (v.seriesTo - v.seriesFrom + 1 > 100_000) {
+        ctx.addIssue({ code: "custom", message: "Series range may span at most 100,000 numbers.", path: ["seriesTo"] });
+      }
       for (const key of ["salesInvoice", "deliveryReceipt", "collectionReceipt"] as const) {
         const r = v[key];
         if (r.seriesTo < r.seriesFrom) {
           ctx.addIssue({
             code: "custom",
             message: "Series end must be at or after the start.",
+            path: [key, "seriesTo"],
+          });
+        }
+        if (r.seriesTo - r.seriesFrom + 1 > 100_000) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Series range may span at most 100,000 numbers.",
             path: [key, "seriesTo"],
           });
         }
