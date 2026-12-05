@@ -48,6 +48,10 @@ const day = (ymd: string | null) => (ymd ? formatDate(new Date(`${ymd}T00:00:00.
 const TABS = ["overview", "documents", "deliveries", "returns", "cost-margin", "activity", "attachments"] as const;
 type Tab = (typeof TABS)[number];
 
+// Documents sub-tabs: the five document types, one shown at a time.
+const DOC_TABS = ["source", "billings", "collections", "deliveries", "purchase-orders"] as const;
+type DocTab = (typeof DOC_TABS)[number];
+
 /**
  * Adoption item 12: one type group inside the Documents tab — a heading
  * carrying the group's true count, then the group's rows in the shared
@@ -88,11 +92,11 @@ export default async function SalesOrderPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ created?: string; tab?: string; record?: string }>;
+  searchParams: Promise<{ created?: string; tab?: string; record?: string; doc?: string }>;
 }) {
   const user = await requirePagePermission("view");
   const { id } = await params;
-  const { created, tab: rawTab, record } = await searchParams;
+  const { created, tab: rawTab, record, doc: rawDoc } = await searchParams;
   // Built on the server without cost fields for users who can't see costs.
   const so = await getSalesOrderView(id, user);
   if (!so) notFound();
@@ -181,6 +185,9 @@ export default async function SalesOrderPage({
   // Documents is for everyone; Cost & margin stays cost-users only.
   const tab: Tab =
     rawTab === "cost-margin" ? (so.canSeeCosts ? "cost-margin" : "overview") : TABS.includes(rawTab as Tab) ? (rawTab as Tab) : "overview";
+  // Documents sub-tabs: one document type at a time, Source first — an
+  // absent or unknown doc param lands on Source.
+  const docTab: DocTab = DOC_TABS.includes(rawDoc as DocTab) ? (rawDoc as DocTab) : "source";
   // DR booklet state for the delivery form's next-free hint — the same view
   // the booklet page prints, so the hint can never disagree with it.
   const drBooklet = tab === "deliveries" ? await getBookletView("DR") : null;
@@ -268,126 +275,147 @@ export default async function SalesOrderPage({
         <div className="card">
           <h2>Documents</h2>
           <p className="small muted">Every document linked to this order, grouped by type with its count. Receiving and supplier bills stay in the Cost &amp; margin tab.</p>
-          <DocGroup label="Source" count={sourceCount}>
-            {so.quote && (
-              <tr className="clickable row-has-link">
-                <td>
-                  <Link href={`/quotes/${so.quote.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
-                  Source quote
-                </td>
-                <td className="strong">
-                  <Link href={`/quotes/${so.quote.id}`} target="_blank" rel="noopener">{so.quote.number}</Link>
-                </td>
-                <td>{day(so.quote.date)}</td>
-                <td className="num">{formatPeso(so.quote.contractPrice)}</td>
-                <td>
-                  <QuoteStatusChip status={so.quote.status} />
-                </td>
-                <td />
-              </tr>
-            )}
-            {so.storeOrder && (
-              <tr className="clickable row-has-link">
-                <td>
-                  <Link href={`/store-orders/${so.storeOrder.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
-                  Web order
-                </td>
-                <td className="strong">
-                  <Link href={`/store-orders/${so.storeOrder.id}`}>{so.storeOrder.number}</Link>
-                </td>
-                <td>{day(so.date)}</td>
-                <td className="num">{formatPeso(so.totals.contractPrice)}</td>
-                <td>Paid</td>
-                <td />
-              </tr>
-            )}
-          </DocGroup>
-          <DocGroup label="Billings" count={billings.length}>
-            {billings.map((b) => (
-              <tr key={b.id} className="clickable row-has-link">
-                <td>
-                  <Link href={`/billing/billings/${b.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
-                  Billing
-                </td>
-                <td className="strong">
-                  <Link href={`/billing/billings/${b.id}`} target="_blank" rel="noopener">{b.number}</Link>
-                </td>
-                <td>{day(b.invoiceDate)}</td>
-                <td className="num">{formatPeso(b.amount)}</td>
-                <td>
-                  <BillingStatusChip status={b.status} />
-                </td>
-                <td>
-                  <Link href={`/print/billings/${b.id}`} target="_blank" rel="noopener">
-                    Print
-                  </Link>
-                </td>
-              </tr>
-            ))}
-          </DocGroup>
-          <DocGroup label="Collections" count={collections.length}>
-            {collections.map((c) => (
-              <tr key={c.id} className="clickable row-has-link">
-                <td>
-                  <Link href={`/billing/collections/${c.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
-                  Collection
-                </td>
-                <td className="strong">
-                  <Link href={`/billing/collections/${c.id}`} target="_blank" rel="noopener">{c.number}</Link>
-                </td>
-                <td>{day(c.date)}</td>
-                <td className="num">{formatPeso(c.amountReceived)}</td>
-                <td>
-                  <CollectionStatusChip status={c.status} />
-                </td>
-                <td />
-              </tr>
-            ))}
-          </DocGroup>
-          <DocGroup label="Delivery receipts" count={deliveries.length}>
-            {deliveries.map((d) => (
-              <tr key={d.id} className="clickable row-has-link">
-                <td>
-                  <Link href={`${base}?tab=deliveries`} className="row-stretched-link" tabIndex={-1} aria-hidden />
-                  Delivery receipt
-                </td>
-                <td className="strong">
-                  <Link href={`${base}?tab=deliveries`} target="_blank" rel="noopener">{formatSerialDisplay(d.drNumber)}</Link>
-                </td>
-                <td>{day(d.deliveryDate ? new Date(d.deliveryDate).toISOString().slice(0, 10) : null)}</td>
-                <td className="num">—</td>
-                <td>{d.voidedAt ? "Void" : "Delivered"}</td>
-                <td>
-                  {!d.voidedAt && (
-                    <Link href={`/print/deliveries/${d.id}/attachment`} target="_blank" rel="noopener">
+          <PillTabs
+            active={docTab}
+            ariaLabel="Document types"
+            tabs={[
+              { key: "source", label: "Source", count: sourceCount, href: `${base}?tab=documents&doc=source` },
+              { key: "billings", label: "Billings", count: billings.length, href: `${base}?tab=documents&doc=billings` },
+              { key: "collections", label: "Collections", count: collections.length, href: `${base}?tab=documents&doc=collections` },
+              { key: "deliveries", label: "Delivery receipts", count: deliveries.length, href: `${base}?tab=documents&doc=deliveries` },
+              { key: "purchase-orders", label: "Purchase orders", count: documentPurchaseOrders.length, href: `${base}?tab=documents&doc=purchase-orders` },
+            ]}
+          />
+          {docTab === "source" && (
+            <DocGroup label="Source" count={sourceCount}>
+              {so.quote && (
+                <tr className="clickable row-has-link">
+                  <td>
+                    <Link href={`/quotes/${so.quote.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
+                    Source quote
+                  </td>
+                  <td className="strong">
+                    <Link href={`/quotes/${so.quote.id}`} target="_blank" rel="noopener">{so.quote.number}</Link>
+                  </td>
+                  <td>{day(so.quote.date)}</td>
+                  <td className="num">{formatPeso(so.quote.contractPrice)}</td>
+                  <td>
+                    <QuoteStatusChip status={so.quote.status} />
+                  </td>
+                  <td />
+                </tr>
+              )}
+              {so.storeOrder && (
+                <tr className="clickable row-has-link">
+                  <td>
+                    <Link href={`/store-orders/${so.storeOrder.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
+                    Web order
+                  </td>
+                  <td className="strong">
+                    <Link href={`/store-orders/${so.storeOrder.id}`}>{so.storeOrder.number}</Link>
+                  </td>
+                  <td>{day(so.date)}</td>
+                  <td className="num">{formatPeso(so.totals.contractPrice)}</td>
+                  <td>Paid</td>
+                  <td />
+                </tr>
+              )}
+            </DocGroup>
+          )}
+          {docTab === "billings" && (
+            <DocGroup label="Billings" count={billings.length}>
+              {billings.map((b) => (
+                <tr key={b.id} className="clickable row-has-link">
+                  <td>
+                    <Link href={`/billing/billings/${b.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
+                    Billing
+                  </td>
+                  <td className="strong">
+                    <Link href={`/billing/billings/${b.id}`} target="_blank" rel="noopener">{b.number}</Link>
+                  </td>
+                  <td>{day(b.invoiceDate)}</td>
+                  <td className="num">{formatPeso(b.amount)}</td>
+                  <td>
+                    <BillingStatusChip status={b.status} />
+                  </td>
+                  <td>
+                    <Link href={`/print/billings/${b.id}`} target="_blank" rel="noopener">
                       Print
                     </Link>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </DocGroup>
-          <DocGroup label="Purchase orders" count={documentPurchaseOrders.length}>
-            {documentPurchaseOrders.map((p) => (
-              <tr key={p.number} className={p.id ? "clickable row-has-link" : undefined}>
-                <td>
-                  {p.id ? (
-                    <Link href={`/purchase-orders/${p.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
-                  ) : null}
-                  Purchase order · {p.supplierName}
-                </td>
-                <td className="strong">
-                  {p.id ? <Link href={`/purchase-orders/${p.id}`} target="_blank" rel="noopener">{p.number}</Link> : p.number}
-                </td>
-                <td>—</td>
-                <td className="num">{p.total ? formatPeso(p.total) : "—"}</td>
-                <td>
-                  <PoStatusChip status={p.status} />
-                </td>
-                <td />
-              </tr>
-            ))}
-          </DocGroup>
+                  </td>
+                </tr>
+              ))}
+            </DocGroup>
+          )}
+          {docTab === "collections" && (
+            <DocGroup label="Collections" count={collections.length}>
+              {collections.map((c) => (
+                <tr key={c.id} className="clickable row-has-link">
+                  <td>
+                    <Link href={`/billing/collections/${c.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
+                    Collection
+                  </td>
+                  <td className="strong">
+                    <Link href={`/billing/collections/${c.id}`} target="_blank" rel="noopener">{c.number}</Link>
+                  </td>
+                  <td>{day(c.date)}</td>
+                  <td className="num">{formatPeso(c.amountReceived)}</td>
+                  <td>
+                    <CollectionStatusChip status={c.status} />
+                  </td>
+                  <td />
+                </tr>
+              ))}
+            </DocGroup>
+          )}
+          {docTab === "deliveries" && (
+            <DocGroup label="Delivery receipts" count={deliveries.length}>
+              {deliveries.map((d) => (
+                <tr key={d.id} className="clickable row-has-link">
+                  <td>
+                    <Link href={`${base}?tab=deliveries`} className="row-stretched-link" tabIndex={-1} aria-hidden />
+                    Delivery receipt
+                  </td>
+                  <td className="strong">
+                    <Link href={`${base}?tab=deliveries`} target="_blank" rel="noopener">{formatSerialDisplay(d.drNumber)}</Link>
+                  </td>
+                  <td>{day(d.deliveryDate ? new Date(d.deliveryDate).toISOString().slice(0, 10) : null)}</td>
+                  <td className="num">—</td>
+                  <td>{d.voidedAt ? "Void" : "Delivered"}</td>
+                  <td>
+                    {!d.voidedAt && (
+                      <Link href={`/print/deliveries/${d.id}/attachment`} target="_blank" rel="noopener">
+                        Print
+                      </Link>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </DocGroup>
+          )}
+          {docTab === "purchase-orders" && (
+            <DocGroup label="Purchase orders" count={documentPurchaseOrders.length}>
+              {documentPurchaseOrders.map((p) => (
+                <tr key={p.number} className={p.id ? "clickable row-has-link" : undefined}>
+                  <td>
+                    {p.id ? (
+                      <Link href={`/purchase-orders/${p.id}`} className="row-stretched-link" tabIndex={-1} aria-hidden />
+                    ) : null}
+                    Purchase order · {p.supplierName}
+                  </td>
+                  <td className="strong">
+                    {p.id ? <Link href={`/purchase-orders/${p.id}`} target="_blank" rel="noopener">{p.number}</Link> : p.number}
+                  </td>
+                  <td>—</td>
+                  <td className="num">{p.total ? formatPeso(p.total) : "—"}</td>
+                  <td>
+                    <PoStatusChip status={p.status} />
+                  </td>
+                  <td />
+                </tr>
+              ))}
+            </DocGroup>
+          )}
         </div>
       )}
       {tab === "deliveries" && (
@@ -635,7 +663,7 @@ export default async function SalesOrderPage({
                 <p className="faint">No billings yet. Write the booklet invoice number you issued.</p>
               )}
               <p>
-                <Link href={`${base}?tab=documents`}>View billings →</Link>
+                <Link href={`${base}?tab=documents&doc=billings`}>View billings →</Link>
               </p>
             </div>
           )}
