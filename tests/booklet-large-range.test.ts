@@ -70,22 +70,22 @@ describe("booklet grid memory bound (finding 1670)", () => {
     expect(g.pageCount).toBe(1);
   });
 
-  it("settings save rejects a booklet range spanning more than 100,000 serials", () => {
-    const bad = {
+  it("settings save accepts a wide booklet range (1-9,999,999): stored wide ranges are legitimate", () => {
+    // No save-time span cap: real stored settings snapshots already hold
+    // seriesTo = 9,999,999 (finding 1670's own record), so re-saving those
+    // settings must succeed. The paged booklet grid is the fix for the OOM,
+    // not a save-side cap.
+    const wide = {
       ...DEFAULT_SETTINGS,
       invoiceBooklet: {
         ...DEFAULT_SETTINGS.invoiceBooklet,
+        seriesFrom: 1,
+        seriesTo: 9_999_999,
         salesInvoice: { ...DEFAULT_SETTINGS.invoiceBooklet.salesInvoice, seriesFrom: 1, seriesTo: 9_999_999 },
+        deliveryReceipt: { ...DEFAULT_SETTINGS.invoiceBooklet.deliveryReceipt, seriesFrom: 1, seriesTo: 9_999_999 },
+        collectionReceipt: { ...DEFAULT_SETTINGS.invoiceBooklet.collectionReceipt, seriesFrom: 1, seriesTo: 9_999_999 },
       },
     };
-    expect(settingsSchema.safeParse(bad).success).toBe(false);
-    const ok = {
-      ...DEFAULT_SETTINGS,
-      invoiceBooklet: {
-        ...DEFAULT_SETTINGS.invoiceBooklet,
-        salesInvoice: { ...DEFAULT_SETTINGS.invoiceBooklet.salesInvoice, seriesFrom: 1, seriesTo: 100_000 },
-      },
-    };
-    expect(settingsSchema.safeParse(ok).success).toBe(true);
+    expect(settingsSchema.safeParse(wide).success).toBe(true);
   });
 });
