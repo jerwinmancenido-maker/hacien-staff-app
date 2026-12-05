@@ -6,6 +6,74 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 20 — Done Review fix wave: the run-122 findings, fixed (2026-12-05)
+
+Status: LIVE — deployed 2026-12-05.
+Deployed head: main bae3c48661973df0cea76955b3ec5e4373f30896 (staging → main via PR #492, merge commit 833c75478dc6f876db641ba84ada36ae527dd0ad; merge tree verified equal to the gated tree).
+Deploy completed: 2026-12-05 16:10 PHT.
+Hostinger build: 01a2453f-f7d7-707b-af7b-2805893ef1ec (state completed).
+Archive: hsa-bae3c48-20261205.zip (45,179,047 bytes, sha256 7470e7e378cb54c2a048489d73635efda8db46a0c59b96d9709cbe5f1b5140f6).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed.
+Backup: b83da40fb1afbd98b5047778284e3ce96d05b5ab12c2bbf395481a84b4787440 — the same-day pre-Release-20 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, login-critical tables present).
+Rollback: redeploy archive hsa-1668498-20261203.zip (Release 19). Caution recorded with this release: before any future rollback to Release 19, check OrderTextSent for rows in the new `claimed` / `released` states this release introduces.
+PRs: #439–#491 (the 53 Step 5 wave PRs to staging — 51 task PRs plus follow-ups #445 and #451; tasks 1.1 and 7.20 closed by diagnosis with no PR) and #492 (release to main).
+Migration: HAS MIGRATION — two additive migrations, both single ALTERs adding new nullable/defaulted columns; no existing column or table changed or dropped. `20261203120000_order_text_claim_state` adds the claim-state column to the order-text dedup record; `20261203180000_order_text_claimed_at` adds the nullable claim timestamp used to fence claim ownership.
+Review: this release answers Review Board run 122 (the full review of the finished ERP, signed complete-with-failures, 8.5/10). The post-wave delta re-round 125 signed delta-complete, 9.5/10: 78 findings closed — 77 fixed and 1 closed as not-reproduced (finding 1647, the Settings toggles item, was a test-harness artefact — the driver never confirmed the save dialog; it was never marked fixed). Gate chain: every wave PR passed the full local gate at its exact head plus an independent cold review and a scenario hunt; the final union gate ran 409 files / 3,540 tests, all green; PR #492's CI run 47398776317 SUCCESS at bae3c486, cold review CLEAN, scenario hunt NO BREAKS (including migration safety and rollback compatibility).
+Known limits: the re-round filed three NEW findings at this head — none is a regression of this wave and none blocks the release: 1668 (Major — a card-row Actions dropdown can open partly off-screen at 390px and the next row can steal its clicks), 1669 (Minor — tile titles with long unbroken strings spill across tiles), 1670 (Major — the booklet page can exhaust memory when an admin booklet range is very large; live booklets run 1–500, so this needs a deliberately huge range). Finding 225's native date-input leg stays open as a decision for Jerwin — no browser lever produces one consistent date format, and this wave did not build a custom date picker. Named residuals riding along: the Actions menu in the 641–768px band, a supplier-TIN masking follow-up, and the DRAFT stamp appearing on page 1 only of multi-page prints.
+
+### Added
+- Global search now finds collections by CR number and deliveries by DR number, with the same permission fencing as the existing groups (#460).
+- The billing print now carries the document's real references — the source quotation number and the DR number where they exist — and a human payment-terms label, instead of one synthetic "Billing for sales order …" line (#456).
+- The packing list now carries the quote number and the buyer PO reference, a COD collection line for the driver on COD orders, a ruled write-in space for hand-written serial numbers, and a total-pieces line (#458, #490).
+- The customer record's Transactions tab shows its count, and the Overview surfaces the customer's document numbers (#461).
+- Tap (press) feedback on every tappable control class, and keyboard focus now returns to the control that opened a dialog or panel when it closes (#472, #475).
+- SO Aging rows are clickable through to the order, and its sortable columns show their sort state (#489).
+- A plain shared-device caution beside "Keep me signed in" on the login form (#486).
+- Collection-form guards a cashier can see: a warning when a withholding entry looks implausibly large for the amount being settled (warn-only — posting is never blocked), and a notice showing the peso difference when the preset 2307 rates differ from the ruled 1% + 5% split (#442, #446).
+- Settings refuses to save a holiday list that repeats a date, with a message naming the duplicate (#444).
+
+### Changed
+- Order texts are now claimed before they are sent: the dedup record is written first and the unique claim decides, so two triggers firing at the same moment can no longer both send. A failed send releases its claim so a legitimate retry still works (#441).
+- Staff push notifications for the same section are coalesced inside a short window, so one event no longer pushes twice to every phone (#447).
+- The printed version line now names the same versions as the terms blocks printed above it — the line reads Terms of Sale v3, matching the block (#452).
+- The QR code caption on prints now says "Scan to view our policies" — what the scan actually does. The code still encodes the policies page; it no longer promises a verification the scan cannot perform (#454).
+- Sales Order prints now open their terms speaking of the sales order, not of a quotation; the quotation variant is unchanged (#459).
+- Terms point 1 now states the delivery-fee treatment truthfully from the document's own facts instead of the bare "quoted separately" line, and point 5 states the warranty position plainly (the manufacturer's warranty period applies; HACIEN handles the claim) (#463, #468).
+- The DRAFT watermark now renders behind the document content: it stays unmistakable on paper but no longer sits over the amounts and terms, and it no longer leaks into the PDF text layer (#457).
+- Books screens (registers, monthly profit, operations, backups, reminders) take the app's standard blue link and tab treatment (#474).
+- Names and jargon are unified: "Purchase Orders" everywhere, the ATC column and withholding labels are explained in place, and the Books profit explainer states both period bases without seeming to contradict itself (#488).
+- Animation timings now come from the shared motion tokens instead of four hard-coded durations — no visible change; one token edit now retunes everything (#471).
+- The Billing landing carries the list search, and list empty states now distinguish "No matches for …" from a genuinely empty list (#464).
+- Search placeholders and hints tell the truth: the global search placeholders name the real coverage, and the Quotes / SO / PO / Customers lists show a "press Enter" hint where filtering happens on Enter (#469).
+- The 2307 worksheet header labels its units — certificates counted separately from ATC lines (#477).
+- Home comparison captions name their basis ("vs the same days last month") and show an honest no-comparison state when the earlier period is zero; the "Needs action" rows carry the amounts that make them actionable (#481, #484).
+- Statuses on the Sales Order Documents tab render through the shared label chips, and the SO Aging grand-total label names all three figures it totals (#466, #465).
+- Avatar initials derive from letters only, so a name ending in a bracketed word no longer produces an initial like "A(" (#482).
+- Customer TINs are masked on the customers list; the full value remains on the record itself (#487).
+- The letterhead Website field is validated (an email address can no longer be saved silently as the company website), and a bad value stored earlier can no longer break the app shell when settings are read (#443, #445).
+- Print pagination keeps a document's closing block with its body: a document that fits one page prints one page (#462).
+
+### Fixed
+- Duplicate customer texts: two near-simultaneous order-confirmation triggers could each send the "Order confirmed" text (reproduced 3 of 5 rounds in the review). The claim-first dedup makes it exactly one send (#441).
+- Money sliced mid-number on phones: billing amounts, balances and stat values at 390px were cut by a no-wrap rule (₱10,0…). Record rows now stack at phone width and money always renders whole (#449).
+- The record Actions menu opened 32px off the left edge of a phone screen, slicing every label; it is now clamped inside the viewport (#450).
+- The quote editor's closed Business and Customer pickers truncated the company name mid-word at 390px — the two HACIEN businesses differ exactly in the cut-off suffix. The selected value is now identifiable (#453).
+- Money forms fail closed where they silently posted before: a collection 2307 line with an amount but no rate is refused (mirroring the payables rule), a supplier payment applying withholding with no ATC code is refused, and a PAID billing can no longer be edited (#440, #439, #467).
+- Settings saves no longer fail silently in the letterhead path, and the holidays duplicate above replaces a silent read-time dedupe (#443, #445, #444).
+- Books registers sort document numbers numerically — INV-9 now lands before INV-10 on same-date rows (#448).
+- Joined-up text fixed: "Phone alertsNot set up yet" in the bell panel header and "Send a new linkBack to sign in" on the reset-password page now render with their gaps (#473).
+- Sales Order and Purchase Order lists in the 641–768px band no longer crush customer names into 3–5 wrapped lines or push the Progress column off-screen (#476).
+- The booklet chip row no longer slices "Collection Re…" mid-word at 390px, and the booklet grid's legend now sits ahead of the grid with Voided and Spoiled distinguishable at a glance (#480, #491).
+- Search placeholders no longer clip mid-word on the Items, Contacts and Sales Orders lists (#483).
+- The quote editor's icon-only line controls (move up / move down / remove) gained visible labels (#479).
+- The Apply Credit confirmation dialog formats its amounts through the peso formatter instead of raw decimals (₱5,450.00, not ₱5450.00) (#478).
+
+### Removed
+- The bank / e-wallet payment block no longer prints on the packing list. Delivery documents go to drivers and receiving staff; payment instructions belong on quotations and billings, which keep theirs (#455).
+- The duplicate phone-only 1701Q strip above the income-tax filings card on Home — it repeated the card's first row and linked where the card already links (#485).
+- The duplicated "Cash we receive after withholding" totals box in the quote editor, and the "Waiting for approval" status on a quote that has never been saved (#479).
+- Nothing else was removed: no feature, data, or setting was dropped by this release.
+
 ## Release 19 — Checkbox look + Create POs bulk confirmation (2026-12-03)
 
 Status: LIVE — deployed 2026-12-03, build completed 12:01 PHT.
