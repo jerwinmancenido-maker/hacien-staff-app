@@ -11,9 +11,10 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 // near the left edge (card rows at phone width, the stacked record
 // header in the 641–768 band) pushed the menu off-screen left
 // (measured x −80 → 42 on Customers at 390px; left = −85 for the
-// record Actions menu at 700px). Re-measures on window resize while
-// the menu stays open. Desktop placement is unchanged wherever the
-// menu already fits: the shift is 0.
+// record Actions menu at 700px). Re-measures on window resize and on
+// scroll (capture phase, so scrolls of ancestor containers such as
+// .table-wrap are seen) while the menu stays open. Desktop placement
+// is unchanged wherever the menu already fits: the shift is 0.
 const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -35,7 +36,11 @@ export function useViewportClamp<T extends HTMLElement>(open: boolean) {
     };
     apply();
     window.addEventListener("resize", apply);
-    return () => window.removeEventListener("resize", apply);
+    window.addEventListener("scroll", apply, true);
+    return () => {
+      window.removeEventListener("resize", apply);
+      window.removeEventListener("scroll", apply, true);
+    };
   }, [open ]);
 
   return ref;

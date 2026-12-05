@@ -50,6 +50,15 @@ describe("menu viewport clamp — one shared mechanism", () => {
     expect(hook).not.toContain("matchMedia");
   });
 
+  it("re-applies the clamp on scroll in the capture phase (F2)", () => {
+    // A horizontal scroll of an ancestor container (e.g. .table-wrap)
+    // moves the open menu without resizing the window; the stored
+    // translateX would be stale without a scroll listener. Capture
+    // phase is required: ancestor-container scrolls do not bubble.
+    expect(hook).toContain('window.addEventListener("scroll", apply, true)');
+    expect(hook).toContain('window.removeEventListener("scroll", apply, true)');
+  });
+
   it("all three menu components use the clamp on their dropdown", () => {
     expect(rowMenu).toContain("useViewportClamp");
     expect(rowMenu).toContain("ref={dropdownRef}");
@@ -74,5 +83,18 @@ describe("menu click ownership — open menu sits above following rows", () => {
     expect(css).toMatch(
       /\.menu-wrap:has\(\.menu\) \{\s+position: relative;\s+z-index: 60;/,
     );
+  });
+
+  it("raises the same row/card families for an open MoreMenu dropdown (F1)", () => {
+    for (const sel of [
+      ".record-card-row:has(.more-menu-dropdown)",
+      ".record-compact-row:has(.more-menu-dropdown)",
+      ".record-tile-card:has(.more-menu-dropdown)",
+      ".contact-card:has(.more-menu-dropdown)",
+      "tr:has(.more-menu-dropdown)",
+      ".more-menu:has(.more-menu-dropdown)",
+    ]) {
+      expect(css).toContain(sel);
+    }
   });
 });

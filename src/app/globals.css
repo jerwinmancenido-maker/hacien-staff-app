@@ -2911,6 +2911,12 @@ pre.json {
 .record-tile-card:has(.row-menu-dropdown),
 .contact-card:has(.row-menu-dropdown),
 tr:has(.row-menu-dropdown),
+.record-card-row:has(.more-menu-dropdown),
+.record-compact-row:has(.more-menu-dropdown),
+.record-tile-card:has(.more-menu-dropdown),
+.contact-card:has(.more-menu-dropdown),
+tr:has(.more-menu-dropdown),
+.more-menu:has(.more-menu-dropdown),
 .menu-wrap:has(.menu) {
   position: relative;
   z-index: 60;
