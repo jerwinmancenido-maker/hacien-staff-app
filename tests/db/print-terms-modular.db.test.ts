@@ -63,8 +63,8 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     expect(block).toHaveLength(7);
     expect(block[1]).toContain("2. Payment: Net 30 calendar days from delivery and invoice date");
     expect(block[2]).toContain("3. Estimated lead time: 10 business days from our order confirmation");
-    expect(block[4]).toContain("5. Unless specific warranty notes");
-    expect(block[4]).toContain("warranty is the manufacturer's or distributor's");
+    expect(block[4]).toContain("5. The warranty period is the manufacturer's or distributor's warranty period");
+    expect(block[4]).toContain("we handle the claim for you");
     expect(block[5]).toContain("6. If you withhold tax, tell us before paying and give us a signed BIR Form 2307 upon payment.");
     expect(block[6]).toContain("7. HACIEN keeps ownership of the goods until they are fully paid.");
     expect(block[6]).toContain("Full Terms of Sale apply: haciensolutions.com/terms-of-sale");
@@ -90,8 +90,8 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     expect(block.map((p) => p.split(".")[0])).toEqual(["1", "2", "3", "5", "7"]);
     expect(block[1]).toContain("2. Payment: 100% payment upon order confirmation");
     expect(block[2]).toContain("3. Lead times are estimates, not fixed deadlines, and are subject to supplier stock.");
-    expect(block[3]).toContain("5. Unless specific warranty notes");
-    expect(block[3]).toContain("services are performed in line with the agreed scope");
+    expect(block[3]).toContain("5. Services are performed in line with the agreed scope");
+    expect(block[3]).toContain("Services are performed in line with the agreed scope");
     expect(block[4]).toContain("7. HACIEN keeps ownership");
   });
 
@@ -116,7 +116,23 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     const quoteModel = await getQuotePrintModel(q.id);
     const soModel = await getSalesOrderPrintModel(so.id);
     expect(soModel).not.toBeNull();
-    expect(soModel!.doc.termsBlock).toEqual(quoteModel!.doc.termsBlock);
+    // Task 5.6 (finding 1356): the SO block is the quote block with the
+    // document-sensitive point 1 re-voiced as a sales order; every other
+    // point is identical. Task 5.10 (finding 213): the goods point 5 is
+    // deliberately document-neutral -- the new warranty statement names
+    // no document, so it renders identically on the quote and the SO
+    // (the services point 5, by contrast, still carries "on this
+    // quotation" in its text and IS voice-converted on an SO).
+    const qBlock = quoteModel!.doc.termsBlock!;
+    const soBlock = soModel!.doc.termsBlock!;
+    expect(soBlock).toHaveLength(qBlock.length);
+    expect(soBlock[0]).toContain("This sales order is valid");
+    expect(soBlock[0]).not.toContain("quotation");
+    expect(soBlock[4]).toBe(
+      "5. The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.",
+    );
+    expect(soBlock[4]).toBe(qBlock[4]);
+    for (const i of [1, 2, 3, 5, 6]) expect(soBlock[i]).toBe(qBlock[i]);
     expect(soModel!.doc.termsBlock![1]).toContain("2. Payment: 50% down payment upon order confirmation");
     expect(soModel!.doc.termsBlock![2]).toContain("3. Estimated lead time: 7 business days");
   });
@@ -154,7 +170,19 @@ describe.skipIf(!hasDb)("modular terms block on quote and SO prints (MySQL)", ()
     const soModel = await getSalesOrderPrintModel(so.id);
     expect(soModel).not.toBeNull();
     expect(soModel!.doc.terms).toBe("COD");
-    expect(soModel!.doc.termsBlock).toEqual(block);
+    // Task 5.6: same voice rule — point 1 speaks as a sales order,
+    // the COD Point 2 and every other point are identical to the quote's.
+    // Task 5.10 (finding 213): the goods point 5 is deliberately
+    // document-neutral (see the SO test above), so it is identical too.
+    const soBlock = soModel!.doc.termsBlock!;
+    expect(soBlock).toHaveLength(block.length);
+    expect(soBlock[0]).toContain("This sales order is valid");
+    expect(soBlock[1]).toBe(block[1]);
+    expect(soBlock[4]).toBe(
+      "5. The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.",
+    );
+    expect(soBlock[4]).toBe(block[4]);
+    for (const i of [2, 3, 5, 6]) expect(soBlock[i]).toBe(block[i]);
   });
 
   it("custom-terms quote prints its own text with the Option 3A anti-fraud sentence", async () => {

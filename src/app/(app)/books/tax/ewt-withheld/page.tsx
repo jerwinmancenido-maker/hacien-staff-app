@@ -47,7 +47,7 @@ export default async function SupplierEwtWorksheetPage({
         </div>
         <p className="faint small">
           CSV export uses QAP-style column order — labelled <b>{QAP_CSV_FORMAT_LABEL}</b>. Period total tax{" "}
-          <Link href="/payables/payments">{formatPeso(sheet.totalTax)}</Link> · base{" "}
+          <Link className="link" href="/payables/payments">{formatPeso(sheet.totalTax)}</Link> · base{" "}
           {formatPeso(sheet.totalBase)}.
         </p>
 
@@ -87,7 +87,7 @@ export default async function SupplierEwtWorksheetPage({
             {sheet.quarterlyTotals.map((qq) => (
               <tr key={qq.quarter}>
                 <td>
-                  <Link href={`/books/tax/ewt-withheld?year=${period.year}&quarter=${qq.quarter}`}>{qq.label}</Link>
+                  <Link className="link" href={`/books/tax/ewt-withheld?year=${period.year}&quarter=${qq.quarter}`}>{qq.label}</Link>
                 </td>
                 <td className="num">{formatPeso(qq.base)}</td>
                 <td className="num">{formatPeso(qq.tax)}</td>
@@ -117,17 +117,17 @@ export default async function SupplierEwtWorksheetPage({
               {sheet.rows.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    <Link href={`/suppliers/${r.supplierId}`}>{r.name}</Link>
+                    <Link className="link" href={`/suppliers/${r.supplierId}`}>{r.name}</Link>
                   </td>
                   <td>{r.tin || "—"}</td>
                   <td>{r.atc || "—"}</td>
                   <td className="num">{formatPeso(r.base)}</td>
                   <td>{(Number(r.rate) * 100).toFixed(2)}%</td>
                   <td className="num">
-                    <Link href={r.href}>{formatPeso(r.tax)}</Link>
+                    <Link className="link" href={r.href}>{formatPeso(r.tax)}</Link>
                   </td>
                   <td className="small">
-                    <Link href={r.href}>
+                    <Link className="link" href={r.href}>
                       {r.paymentNumber} · {r.paymentDate}
                     </Link>
                   </td>

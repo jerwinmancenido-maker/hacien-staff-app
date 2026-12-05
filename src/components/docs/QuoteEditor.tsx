@@ -285,7 +285,7 @@ function DescTextarea({
           }
         : {})}
       value={value}
-      placeholder={placeholder ?? "Search by product name or SKU…"}
+      placeholder={placeholder ?? "Search by item name or SKU…"}
       onChange={(ev) => {
         onValue(ev.target.value);
         growDesc(ev.target);
@@ -369,7 +369,7 @@ export function QuoteEditor({
   const skipWhNoneWarn = useRef(false);
   const alsoMarkSentRef = useRef<HTMLInputElement>(null);
   const alsoMarkSentConfirmedRef = useRef<HTMLInputElement>(null);
-  /** Finding 1364: near-duplicate "Add to Products" warning confirm. */
+  /** Finding 1364: near-duplicate "Add to Items" warning confirm. */
   const confirmDuplicateRef = useRef<HTMLInputElement>(null);
   const [dismissedDupeWarning, setDismissedDupeWarning] = useState<string | null>(null);
   /** F5: the Approver confirmed the approval prompt for this send. */
@@ -867,7 +867,7 @@ export function QuoteEditor({
     setDrawerFor(line.key);
     if (!line.itemId) {
       setDrawerItem(null);
-      // 2026-11-09 (Jerwin): opening "Add to Products" IS the intent — mark
+      // 2026-11-09 (Jerwin): opening "Add to Items" IS the intent — mark
       // the line so saving the quote creates the catalog item even if every
       // drawer field stays blank. Free-text lines never open the drawer and
       // stay out of the catalog.
@@ -969,7 +969,7 @@ export function QuoteEditor({
         ) : pickerFailed ? (
           <div className="small muted">Search failed, try again.</div>
         ) : pickerResults.length === 0 ? (
-          <div className="small muted">No product found for “{q}” — this saves as a free-text line.</div>
+          <div className="small muted">No item found for “{q}” — this saves as a free-text line.</div>
         ) : (
           <ul className="plain-list">
             {pickerResults.map((r, ix) => {
@@ -1017,7 +1017,7 @@ export function QuoteEditor({
               void openDrawer(line);
             }}
           >
-            + Add to Products
+            + Add to Items
           </button>
         ) : null}
         <button type="button" className="btn-link small" onClick={closePicker}>
@@ -1037,13 +1037,14 @@ export function QuoteEditor({
       return (
         <div className="quote-ln-meta-line">
           <button type="button" className="btn-link quote-linked" onClick={() => openDrawer(line)}>
-            🔗 Linked · {line.itemName ?? "Linked product"}
+            🔗 Linked · {line.itemName ?? "Linked item"}
             {metaText ? ` · ${metaText}` : ""}
           </button>
           <button
             type="button"
             className="btn-link danger"
-            aria-label="Unlink product"
+            aria-label="Unlink item"
+            title="Unlink item"
             onClick={() => {
               setItem(line.key, { itemId: null, itemName: null });
               setPickedMeta((m) => {
@@ -1062,7 +1063,7 @@ export function QuoteEditor({
       return (
         <div className="quote-ln-meta-line">
           <button type="button" className="btn-link quote-linked" onClick={() => openDrawer(line)}>
-            + New product — will be added to Products when saved{line.newCatalog.sku ? ` · SKU ${line.newCatalog.sku}` : ""}
+            + New item — will be added to Items when saved{line.newCatalog.sku ? ` · SKU ${line.newCatalog.sku}` : ""}
           </button>
         </div>
       );
@@ -1579,7 +1580,7 @@ export function QuoteEditor({
               <button type="button" className="btn" disabled={busy || !h.customerId || Object.keys(whPctErrors).length > 0 || hasValidityError} onClick={submitMarkSent}>
                 {sentPending ? "Sending…" : "Mark as sent"}
               </button>
-            ) : approvalStatus === "PENDING" || approvalStatus === "REJECTED" ? (
+            ) : !isNew && quoteId && (approvalStatus === "PENDING" || approvalStatus === "REJECTED") ? (
               <span className="small muted" style={{ alignSelf: "center" }}>
                 {approvalStatus === "REJECTED" ? "Rejected — save edits to wait for approval" : "Waiting for approval"}
               </span>
@@ -1612,6 +1613,7 @@ export function QuoteEditor({
                 addLabel="Add customer"
                 onAdd={() => setAddCustomerOpen(true)}
               />
+              {customer && <div className="quote-selected-name" aria-hidden="true">{customer.name}</div>}
               {customer && (
                 <div className="hint">
                   {[customerTypeLabel(customer.withholdingType), quotePickHint].filter(Boolean).join(" · ")}
@@ -1626,6 +1628,7 @@ export function QuoteEditor({
                   id="businessId"
                   value={businessId}
                   disabled={!canTagBusiness}
+                  title={businessId ? (businesses.find((b) => b.id === businessId)?.name ?? "Current business (switched off)") : `${ownCompanyName} (own company)`}
                   onChange={(ev) => setBusinessId(ev.target.value)}
                 >
                   <option value="">{ownCompanyName} (own company)</option>
@@ -1638,6 +1641,9 @@ export function QuoteEditor({
                     <option value={businessId}>Current business (switched off)</option>
                   )}
                 </select>
+                <div className="quote-selected-name" aria-hidden="true">
+                  {businessId ? (businesses.find((b) => b.id === businessId)?.name ?? "Current business (switched off)") : `${ownCompanyName} (own company)`}
+                </div>
                 <div className="hint">
                   {canTagBusiness
                     ? "It decides which business's sales and tax figures this joins. It never prints on the quote."
@@ -1660,6 +1666,9 @@ export function QuoteEditor({
                 addLabel="Add contact"
                 onAdd={() => setAddContactOpen(true)}
               />
+              {h.contactId && contacts.find((c) => c.id === h.contactId) && (
+                <div className="quote-selected-name" aria-hidden="true">{contacts.find((c) => c.id === h.contactId)?.name}</div>
+              )}
               {e.contactId && <div className="error">{e.contactId}</div>}
             </div>
             <div className={`quote-f field${e.date ? " has-error" : ""}`}>
@@ -1793,7 +1802,7 @@ export function QuoteEditor({
               <div className="quote-items-desktop">
                 <div className="quote-lh" aria-hidden="true">
                   <span className="quote-lh-no">#</span>
-                  <span>Product — search by name or SKU</span>
+                  <span>Item — search by name or SKU</span>
                   <span className="num">Qty</span>
                   <span>Unit</span>
                   <span className="num">Unit price</span>
@@ -1909,16 +1918,17 @@ export function QuoteEditor({
                         </div>
                         <div className="quote-ln-total num strong">{formatPeso(a.total)}</div>
                         <div className="line-actions">
-                          <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} up`} disabled={idx === 0} onClick={() => move(idx, -1)}>
+                          <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} up`} title={`Move line ${idx + 1} up`} disabled={idx === 0} onClick={() => move(idx, -1)}>
                             ↑
                           </button>
-                          <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} down`} disabled={idx === items.length - 1} onClick={() => move(idx, 1)}>
+                          <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} down`} title={`Move line ${idx + 1} down`} disabled={idx === items.length - 1} onClick={() => move(idx, 1)}>
                             ↓
                           </button>
                           <button
                             type="button"
                             className="btn-link"
                             aria-label={`Line ${idx + 1} details`}
+                            title={expanded ? `Hide line ${idx + 1} details` : `Show line ${idx + 1} details`}
                             aria-expanded={expanded}
                             onClick={() => setExpandedLines((m) => ({ ...m, [i.key]: !expanded }))}
                           >
@@ -1943,6 +1953,7 @@ export function QuoteEditor({
                             type="button"
                             className="btn-link danger"
                             aria-label={`Remove line ${idx + 1}`}
+                            title={`Remove line ${idx + 1}`}
                             onClick={() => removeItem(i)}
                           >
                             ✕
@@ -2115,6 +2126,9 @@ export function QuoteEditor({
                                       addLabel="Add supplier"
                                       onAdd={() => openAddSupplier(i.key, c.key)}
                                     />
+                                    {c.supplierId && (supplierList ?? []).find((s) => s.id === c.supplierId) && (
+                                      <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === c.supplierId)?.name}</div>
+                                    )}
                                   </div>
                                   <div className="field">
                                     <label className="label" htmlFor={`comp-cost-${c.key}`}>
@@ -2147,6 +2161,7 @@ export function QuoteEditor({
                                     type="button"
                                     className="btn-link danger"
                                     aria-label={`Remove component ${cIdx + 1} from line ${idx + 1}`}
+                                    title={`Remove component ${cIdx + 1} from line ${idx + 1}`}
                                     onClick={() => removeComponent(i.key, c.key)}
                                   >
                                     ✕
@@ -2180,6 +2195,9 @@ export function QuoteEditor({
                                   addLabel="Add supplier"
                                   onAdd={() => openAddSupplier(i.key, null)}
                                 />
+                                {i.supplierId && (supplierList ?? []).find((s) => s.id === i.supplierId) && (
+                                  <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === i.supplierId)?.name}</div>
+                                )}
                               </div>
                               <div className="field">
                                 <label className="label" htmlFor={`cost-${i.key}`}>
@@ -2234,16 +2252,17 @@ export function QuoteEditor({
                   return (
                     <article key={`m-${i.key}`} className="quote-line-card">
                       <div className="quote-line-card-actions line-actions">
-                        <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} up`} disabled={idx === 0} onClick={() => move(idx, -1)}>
+                        <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} up`} title={`Move line ${idx + 1} up`} disabled={idx === 0} onClick={() => move(idx, -1)}>
                           ↑
                         </button>
-                        <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} down`} disabled={idx === items.length - 1} onClick={() => move(idx, 1)}>
+                        <button type="button" className="btn-link" aria-label={`Move line ${idx + 1} down`} title={`Move line ${idx + 1} down`} disabled={idx === items.length - 1} onClick={() => move(idx, 1)}>
                           ↓
                         </button>
                         <button
                           type="button"
                           className="btn-link"
                           aria-label={`Line ${idx + 1} details`}
+                          title={expanded ? `Hide line ${idx + 1} details` : `Show line ${idx + 1} details`}
                           aria-expanded={expanded}
                           onClick={() => setExpandedLines((m) => ({ ...m, [i.key]: !expanded }))}
                         >
@@ -2268,6 +2287,7 @@ export function QuoteEditor({
                           type="button"
                           className="btn-link danger"
                           aria-label={`Remove line ${idx + 1}`}
+                          title={`Remove line ${idx + 1}`}
                           onClick={() => removeItem(i)}
                         >
                           ✕
@@ -2541,6 +2561,9 @@ export function QuoteEditor({
                                       addLabel="Add supplier"
                                       onAdd={() => openAddSupplier(i.key, c.key)}
                                     />
+                                    {c.supplierId && (supplierList ?? []).find((s) => s.id === c.supplierId) && (
+                                      <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === c.supplierId)?.name}</div>
+                                    )}
                                   </div>
                                   <div className="field">
                                     <label className="label" htmlFor={`m-comp-cost-${c.key}`}>
@@ -2573,6 +2596,7 @@ export function QuoteEditor({
                                     type="button"
                                     className="btn-link danger"
                                     aria-label={`Remove component ${cIdx + 1} from line ${idx + 1}`}
+                                    title={`Remove component ${cIdx + 1} from line ${idx + 1}`}
                                     onClick={() => removeComponent(i.key, c.key)}
                                   >
                                     ✕
@@ -2606,6 +2630,9 @@ export function QuoteEditor({
                                   addLabel="Add supplier"
                                   onAdd={() => openAddSupplier(i.key, null)}
                                 />
+                                {i.supplierId && (supplierList ?? []).find((s) => s.id === i.supplierId) && (
+                                  <div className="quote-selected-name" aria-hidden="true">{(supplierList ?? []).find((s) => s.id === i.supplierId)?.name}</div>
+                                )}
                               </div>
                               <div className="field">
                                 <label className="label" htmlFor={`m-cost-${i.key}`}>
@@ -2667,10 +2694,6 @@ export function QuoteEditor({
                           </>
                         )}
                       </span>
-                    </div>
-                    <div className="totals-row">
-                      <span>{INTERNAL_CASH_AFTER_WH_LABEL}</span>
-                      <span className="num">{formatPeso(totals.netReceived)}</span>
                     </div>
                   </div>
                 )}
@@ -2988,7 +3011,7 @@ export function QuoteEditor({
           const nc = line.newCatalog ?? { brand: "", model: "", category: "", sku: "", details: "" };
           const setNc = (patch: Partial<typeof nc>) => setItem(line.key, { newCatalog: { ...nc, ...patch } });
           return (
-            <Modal title={line.itemId ? "Product details" : "Add to Products"} labelId="product-details-title" variant="drawer-right" onClose={() => setDrawerFor(null)}>
+            <Modal title={line.itemId ? "Item details" : "Add to Items"} labelId="product-details-title" variant="drawer-right" onClose={() => setDrawerFor(null)}>
               {line.itemId ? (
                 <>
                   {drawerBusy ? (
@@ -3039,7 +3062,7 @@ export function QuoteEditor({
                       ) : null}
                     </dl>
                   ) : (
-                    <p className="small muted">Couldn&apos;t load the catalog item — the line stays linked as “{line.itemName ?? "Linked product"}”.</p>
+                    <p className="small muted">Couldn&apos;t load the catalog item — the line stays linked as “{line.itemName ?? "Linked item"}”.</p>
                   )}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <a className="btn btn-secondary" href={`/items/${line.itemId}`} target="_blank" rel="noreferrer">

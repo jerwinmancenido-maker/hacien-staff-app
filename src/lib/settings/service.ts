@@ -7,7 +7,14 @@
 import { isUniqueViolation } from "@/lib/db";
 import { redactPrintAccountNumbers } from "@/lib/print/account-number";
 import { DEFAULT_SETTINGS } from "./defaults";
-import { ALERT_EVENT_KEYS, settingsSchema, settingsSections, type Settings, type SettingsKey } from "./schema";
+import {
+  ALERT_EVENT_KEYS,
+  isPlausibleWebsite,
+  settingsSchema,
+  settingsSections,
+  type Settings,
+  type SettingsKey,
+} from "./schema";
 
 export type SettingsVersionRecord = {
   id: string;
@@ -94,7 +101,29 @@ function toSnapshot(v: SettingsVersionRecord): SettingsSnapshot {
         return merged;
       })(),
       messaging: { ...DEFAULT_SETTINGS.messaging, ...(v.data as Partial<Settings>).messaging },
-      company: { ...DEFAULT_SETTINGS.company, ...(v.data as Partial<Settings>).company },
+      company: (() => {
+        const merged = { ...DEFAULT_SETTINGS.company, ...(v.data as Partial<Settings>).company };
+        // Finding 1653 follow-up: tolerance is READ-path only and website-only.
+        // A legacy stored website that fails the (save-path) format check —
+        // e.g. the email address autofill once wrote here — must not brick
+        // every settings read (the app shell loads the snapshot on every
+        // signed-in page, and a corrective save reads the snapshot first).
+        // Coerce just that one stored value to "" so reads succeed and the
+        // field can be corrected by a normal save; the strict refine on the
+        // company section still refuses any NEW implausible website. The
+        // stored value is kept verbatim only when it would pass the field
+        // schema itself: a string whose trimmed form is "" or is plausible
+        // AND within the 191-char cap — a non-string, implausible, or
+        // overlong stored value is coerced the same way.
+        const stored = merged.website;
+        if (typeof stored === "string") {
+          const trimmed = stored.trim();
+          if (trimmed === "" || (isPlausibleWebsite(trimmed) && trimmed.length <= 191)) {
+            return merged;
+          }
+        }
+        return { ...merged, website: "" };
+      })(),
       identity: { ...DEFAULT_SETTINGS.identity, ...(v.data as Partial<Settings>).identity },
       wording: { ...DEFAULT_SETTINGS.wording, ...(v.data as Partial<Settings>).wording },
       taxYear: {
@@ -200,6 +229,29 @@ export async function saveSettingsSection<K extends SettingsKey>(
       fieldErrors[path] ??= issue.message;
     }
     return { ok: false, fieldErrors };
+  }
+
+  // Finding 1650: refuse duplicate holiday dates, but ONLY here on the save
+  // path. The shared schema must stay tolerant on read: a stored snapshot may
+  // already contain duplicates saved before this rule existed, and toSnapshot
+  // parses stored data through that schema — a schema-level check would make
+  // such snapshots unreadable and block the corrective save below.
+  if (input.key === "taxYear") {
+    const holidays = (parsed.data as { holidays?: { ymd: string }[] }).holidays ?? [];
+    const seen = new Set<string>();
+    const dupes = new Set<string>();
+    for (const h of holidays) {
+      if (seen.has(h.ymd)) dupes.add(h.ymd);
+      seen.add(h.ymd);
+    }
+    if (dupes.size > 0) {
+      return {
+        ok: false,
+        fieldErrors: {
+          holidays: `Duplicate holiday date: ${[...dupes].join(", ")}. Each date may be listed only once \u2014 remove the extra line.`,
+        },
+      };
+    }
   }
 
   const current = await getSettingsSnapshot(store);

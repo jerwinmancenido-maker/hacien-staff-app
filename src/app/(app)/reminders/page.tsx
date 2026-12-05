@@ -20,7 +20,7 @@ export default async function RemindersPage() {
   const row = (r: (typeof reminders)[number], isDone: boolean) => (
     <tr key={r.id}>
       <td>
-        <Link href={reminderHref(r.entityType, r.entityId)}>
+        <Link className="link" href={reminderHref(r.entityType, r.entityId)}>
           {REMINDER_TARGET_LABELS[r.entityType as keyof typeof REMINDER_TARGET_LABELS] ?? r.entityType}
           {r.entityNumber ? ` ${r.entityNumber}` : ""}
         </Link>
@@ -58,7 +58,7 @@ export default async function RemindersPage() {
 
   return (
     <>
-      <PageHeader title="Reminders" subtitle="Your own reminders on quotes, sales orders and supplier POs. Set one from any of those records." />
+      <PageHeader title="Reminders" subtitle="Your own reminders on quotes, sales orders and purchase orders. Set one from any of those records." />
       {reminders.length === 0 ? (
         <div className="card">
           <EmptyState
@@ -73,9 +73,9 @@ export default async function RemindersPage() {
         </div>
       ) : (
         <>
-          {table(overdue, "Overdue", "Nothing overdue.", "overdue")}
+          {table(overdue, "Overdue", "No overdue reminders.", "overdue")}
           {table(upcoming, "Upcoming", "No upcoming reminders — set one from a quote, sales order or PO.")}
-          {table(done, "Done", "Nothing done yet.")}
+          {table(done, "Done", "No done reminders yet.")}
         </>
       )}
     </>

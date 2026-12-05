@@ -370,6 +370,37 @@ describe("Q06 S-41: Payment validation messages", () => {
     expect(notesTooLong.success).toBe(false);
   });
 
+  it("S5 3.4 (finding 118, ATC leg): withholding applied without an ATC code is refused", () => {
+    const base = {
+      supplierId: "sup-1",
+      date: "2026-11-02",
+      method: "CASH",
+      amountPaid: "990.00",
+    };
+    const alloc = (atcCode: string | null) => [
+      { supplierBillId: "b1", cashApplied: "990.00", withholdingApplied: "10.00", withholdingRate: "1", atcCode },
+    ];
+    // Blank ATC (null, empty, whitespace) with withholding applied -> refused at allocations.0.atcCode
+    for (const blank of [null, "", "   "]) {
+      const r = supplierPaymentInputSchema.safeParse({ ...base, allocations: alloc(blank) });
+      expect(r.success).toBe(false);
+      if (!r.success) {
+        const issue = r.error.issues.find((i) => i.path.join(".") === "allocations.0.atcCode");
+        expect(issue?.message).toBe("Enter the ATC code for this bill.");
+      }
+    }
+    // Withholding applied WITH an ATC code -> posts (parses)
+    const withAtc = supplierPaymentInputSchema.safeParse({ ...base, allocations: alloc("WC010") });
+    expect(withAtc.success).toBe(true);
+    // No withholding -> blank ATC is fine (unaffected)
+    const noWh = supplierPaymentInputSchema.safeParse({
+      ...base,
+      amountPaid: "1000.00",
+      allocations: [{ supplierBillId: "b1", cashApplied: "1000.00", withholdingApplied: "0", withholdingRate: "0", atcCode: null }],
+    });
+    expect(noWh.success).toBe(true);
+  });
+
   it("rejects bank transfer without a reference, a check without a bank, missing proof, and non-admins before any write", async () => {
     const admin = { id: "admin-1", ...user(["ADMIN"]) };
     const approver = { id: "appr-1", ...user(["APPROVER"]) };
@@ -623,7 +654,7 @@ describe("supplier payment withholding rate", () => {
         cashApplied: "9900.00",
         withholdingApplied,
         withholdingRate: rate,
-        atcCode: null,
+        atcCode: "WC010",
       },
     ],
   });

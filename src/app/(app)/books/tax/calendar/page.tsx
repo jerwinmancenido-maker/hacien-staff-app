@@ -120,7 +120,7 @@ function MobileCards({
             {r.appliesNote ? <div className="faint small">{r.appliesNote}</div> : null}
             {r.worksheetLink ? (
               <div className="tax-cal-card-worksheet">
-                <Link href={r.worksheetLink}>Open worksheet</Link>
+                <Link className="link" href={r.worksheetLink}>Open worksheet</Link>
               </div>
             ) : null}
             <div className="tax-cal-card-action">

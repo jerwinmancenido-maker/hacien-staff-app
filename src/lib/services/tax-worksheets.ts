@@ -273,8 +273,12 @@ export type Customer2307Worksheet = {
   rows: Customer2307WorksheetRow[];
   totalIncome: string;
   totalTax: string;
+  /** Certificates (one per Withholding2307 record) — NOT table rows. */
   pendingCount: number;
+  /** Certificates (one per Withholding2307 record) — NOT table rows. */
   receivedCount: number;
+  /** Table rows: one per ATC line (a certificate with 2 ATCs renders 2 rows). */
+  atcLineCount: number;
 };
 
 /** Customer 2307s whose collection date falls in the quarter (POSTED, amount > 0). */
@@ -357,9 +361,11 @@ export async function getCustomer2307Worksheet(
     rows: mapped,
     totalIncome: sumPesos(mapped.map((r) => r.incomeAmount)),
     totalTax: sumPesos(mapped.map((r) => r.taxWithheld)),
-    // Certificate counts (not per-ATC line rows).
+    // Certificate counts (not per-ATC line rows) — the page labels these
+    // "certificates" and atcLineCount "ATC lines" (finding 120).
     pendingCount: rows.filter((w) => w.status !== "RECEIVED").length,
     receivedCount: rows.filter((w) => w.status === "RECEIVED").length,
+    atcLineCount: mapped.length,
   };
 }
 

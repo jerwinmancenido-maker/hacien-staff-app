@@ -15,8 +15,8 @@ const pickerKeys = readFileSync(path.join(process.cwd(), "src/lib/picker-keys.ts
 
 describe("compact quote line: search box and dropdown", () => {
   it("the description box carries the search placeholder", () => {
-    expect(editor).toContain('placeholder={placeholder ?? "Search by product name or SKU…"}');
-    expect(editor).toContain("<span>Product — search by name or SKU</span>");
+    expect(editor).toContain('placeholder={placeholder ?? "Search by item name or SKU…"}');
+    expect(editor).toContain("<span>Item — search by name or SKU</span>");
   });
 
   it("results render on two lines with a labelled SKU", () => {

@@ -62,7 +62,7 @@ export function TaxQuarterFilters({
           </select>
         </label>
       ) : null}
-      <button className="btn btn-secondary" type="submit">
+      <button className="btn" type="submit">
         Apply
       </button>
       {exportHref ? (

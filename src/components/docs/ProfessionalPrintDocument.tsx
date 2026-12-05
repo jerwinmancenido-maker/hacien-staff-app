@@ -5,12 +5,14 @@
 import { Fragment } from "react";
 import { formatPeso } from "@/lib/format";
 import { HIDE_STATUS_ON_PRINT } from "@/lib/print/tax-wording";
+import { watermarkImageSrc } from "@/lib/print/watermark-image";
 import { CompanyLetterhead } from "@/components/docs/CompanyLetterhead";
 import { PrintHeaderRepeat } from "@/components/docs/PrintHeaderRepeat";
 import { printFooterCss, printStripCss } from "@/lib/print/strip-style";
 import { THANK_YOU } from "@/lib/print/tax-wording";
 import { printablePersonName, printablePosition } from "@/lib/print/signatory";
 import { POLICY_VERSION_LINE } from "@/lib/print/policies";
+import { QR_CAPTION } from "@/lib/print/qr";
 import { getQuoteSoTermsPoints, TERMS_AND_CONDITIONS_HEADING } from "@/lib/print/terms-block";
 import type { ProfessionalPrintModel, PrintSignatory } from "@/lib/print/types";
 
@@ -153,7 +155,7 @@ export function ProfessionalPrintDocument({ doc, hideCounterpartyTin = false }: 
     doc.termsBlock !== undefined
       ? doc.termsBlock
       : isQuoteOrSo
-        ? getQuoteSoTermsPoints(null)
+        ? getQuoteSoTermsPoints(null, undefined, doc.kind === "sales_order" ? "sales_order" : "quote")
         : null;
   const versionLine =
     doc.versionLine !== undefined
@@ -200,9 +202,16 @@ export function ProfessionalPrintDocument({ doc, hideCounterpartyTin = false }: 
             : "")}
       </style>
       {doc.watermark && (
-        <div className="pp-watermark" aria-hidden="true">
-          {doc.watermark}
-        </div>
+        // Findings 51/214 (task 5.4): the stamp is image content, never a
+        // text node — it stays out of the PDF text layer and the
+        // .pp-watermark rule paints it behind the document content.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          className="pp-watermark"
+          aria-hidden="true"
+          alt=""
+          src={watermarkImageSrc(doc.watermark)}
+        />
       )}
 
       {/* The letterhead rides in the PrintHeaderRepeat thead, so it prints
@@ -531,7 +540,7 @@ export function ProfessionalPrintDocument({ doc, hideCounterpartyTin = false }: 
         {doc.qrSvg ? (
           <div className="pp-qr-wrap">
             <div className="pp-qr" role="img" aria-label="QR code" dangerouslySetInnerHTML={{ __html: doc.qrSvg }} />
-            <div className="pp-qr-cap">Scan to verify</div>
+            <div className="pp-qr-cap">{QR_CAPTION}</div>
           </div>
         ) : (
           <div className="pp-qr-spacer" aria-hidden="true" />

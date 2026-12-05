@@ -264,8 +264,8 @@ export function buildCostMarginSummary(input: {
   if (input.uncoveredLineCount > 0) {
     warnings.push({
       code: "LINES_WITHOUT_PO",
-      title: "Some lines have no supplier PO yet",
-      hint: "One or more sales-order lines still need a supplier PO for their full quantity. Open Create POs to cover them.",
+      title: "Some lines have no purchase order yet",
+      hint: "One or more sales-order lines still need a purchase order for their full quantity. Open Create POs to cover them.",
     });
   }
   const overPo = rows.find((r) => r.billedOverPo);

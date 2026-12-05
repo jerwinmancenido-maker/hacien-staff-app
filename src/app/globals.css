@@ -111,6 +111,15 @@
   --motion-base: 180ms;
   --motion-slow: 250ms;
   --motion-ease: ease-out;
+  /* Step 5 task 7.1 (finding 1658): the longer one-purpose durations
+     join the tokens at their exact literal values (won-draw 0.5s,
+     btn-spin 0.7s, field-flash 1.2s, skel-pulse 1.6s, and the 0.3s
+     skeleton fade-in delay) — values preserved, nothing retimed. */
+  --motion-draw: 500ms;
+  --motion-spin: 700ms;
+  --motion-flash: 1200ms;
+  --motion-pulse: 1600ms;
+  --motion-delay: 300ms;
 
   /* Self-hosted @font-face (print-pro) supplies Inter + Archivo Black; these
      names match what Home expects from next/font CSS variables. */
@@ -706,18 +715,139 @@ a.tracker-card:hover {
   background: var(--blue-dark);
 }
 /* Motion spec rule 4: press feedback scales to 0.97 (skipped under
-   reduced motion, which renders the final state). */
+   reduced motion, which renders the final state). Finding 1659 / Step 5
+   task 7.2: extended from .btn/.pill-tab/.filter-chip to the full census
+   of tappable classes in this file. Classes whose base rule already
+   carries a transition (.sort-chip, .topbar-icon-btn, .row-menu-btn,
+   .more-menu-item, .contact-card-add, .view-toggle-btn, .stat-link and
+   the .record-* rows) get transform appended to that base transition
+   instead of a second transition here, so neither list overwrites the
+   other; only their :active half lives in this block. Deliberately
+   excluded: .password-toggle (transform already carries its
+   translateY(-50%) centring), .check (checkbox label — the custom
+   checkbox paint owns its press-state visuals), .field (form fields —
+   a scale would clip field text and shift layout), .quote-drawer-backdrop
+   (full-screen overlay — a scale would uncover the screen edges),
+   .chip/.pill-tab-chip/.home-chip (non-interactive status badges),
+   table.list tr.clickable (transforms do not apply to table-row boxes
+   and would break column alignment — its card/compact/tile row forms
+   above do get the press), .wh-pick-row/.confirm-zero (label-wrapped
+   native inputs, same family as .check), a.link/.contact-link/.crumbs a
+   (inline text links with no box of their own),
+   .btn-secondary/.btn-danger (modifiers that always ride on .btn, which
+   already has the press), and container classes (.auth-card, .home-tax,
+   .crumbs, .phone-cards, .record-list-cards, .quotes-list) whose
+   tappable children carry their own classes above.
+   Fix round 2 (scenario hunt on #472): ONE exception to the scale —
+   .row-menu-btn inside a clickable .record-* row. :active matches
+   ancestors, so pressing the trigger also scaled the row; the row
+   shrinks about its own centre and carries the right-edge trigger
+   ~3% of its distance from the row centre away from the stationary
+   pointer, past the trigger's edge onto the row's stretched link, so
+   the release navigated into the record instead of opening the menu.
+   Inside those rows the trigger therefore presses with a background
+   change instead of the scale, and the row's own scale is suppressed
+   while a [data-no-row-click] control inside it is pressed (the two
+   rules after this block). Everywhere else .row-menu-btn keeps the
+   scale. */
 @media (prefers-reduced-motion: no-preference) {
   .btn,
   .pill-tab,
-  .filter-chip {
+  .filter-chip,
+  .btn-link,
+  .quote-tab,
+  .tab,
+  .menu-item,
+  .account-menu-item,
+  .account-menu-trigger,
+  .home-na-row,
+  .home-ra-row,
+  .home-lk,
+  .home-tax-strip,
+  .notif-item,
+  .top-search-hit,
+  .top-search-see-all,
+  .quote-picker-add,
+  .quote-picker-opt,
+  .copy-btn,
+  .toast-action,
+  .toast-close,
+  .nav-toggle,
+  .sidebar-toggle,
+  .pill-tabs-arrow,
+  .print-collapse-toggle,
+  .contact-inactive-toggle,
+  .settings-nav-link,
+  .nav-item,
+  .tracker-card,
+  table.list th button {
     transition: transform var(--motion-fast) var(--motion-ease);
   }
   .btn:active,
   .pill-tab:active,
-  .filter-chip:active {
+  .filter-chip:active,
+  .btn-link:active,
+  .quote-tab:active,
+  .tab:active,
+  .menu-item:active,
+  .account-menu-item:active,
+  .account-menu-trigger:active,
+  .row-menu-item:active,
+  .home-na-row:active,
+  .home-ra-row:active,
+  .home-lk:active,
+  .home-tax-strip:active,
+  .notif-item:active,
+  .top-search-hit:active,
+  .top-search-see-all:active,
+  .quote-picker-add:active,
+  .quote-picker-opt:active,
+  .copy-btn:active,
+  .toast-action:active,
+  .toast-close:active,
+  .nav-toggle:active,
+  .sidebar-toggle:active,
+  .pill-tabs-arrow:active,
+  .print-collapse-toggle:active,
+  .contact-inactive-toggle:active,
+  .settings-nav-link:active,
+  .nav-item:active,
+  .sort-chip:active,
+  .topbar-icon-btn:active,
+  .row-menu-btn:active,
+  .more-menu-item:active,
+  .contact-card-add:active,
+  .view-toggle-btn:active,
+  .stat-link:active,
+  .record-card-row.clickable:active,
+  .record-compact-row.clickable:active,
+  .record-tile-card.clickable:active,
+  .tracker-card:active,
+  table.list th button:active {
     transform: scale(0.97);
   }
+  /* Fix round 2: while a [data-no-row-click] control inside a clickable
+     row is being pressed, the row itself does not scale — its scale is
+     what carried the control out from under the pointer (see the note
+     above this block). The row's press is untouched for presses on the
+     row's own body. */
+  .record-card-row.clickable:has([data-no-row-click]:active):active,
+  .record-compact-row.clickable:has([data-no-row-click]:active):active,
+  .record-tile-card.clickable:has([data-no-row-click]:active):active {
+    transform: none;
+  }
+}
+/* Fix round 2: the Actions trigger inside a clickable record row presses
+   with a background change, not the scale (mechanism in the note above
+   the press block). The colour eases through the button's existing base
+   transition (background/color already listed there). Outside these
+   rows .row-menu-btn keeps the scale press from the block above. */
+.record-card-row.clickable .row-menu-btn:active,
+.record-compact-row.clickable .row-menu-btn:active,
+.record-tile-card.clickable .row-menu-btn:active {
+  transform: none;
+  background: var(--grey-200);
+  color: var(--text);
 }
 .btn:focus-visible {
   outline: none;
@@ -975,6 +1105,14 @@ a.tracker-card:hover {
   background: transparent;
   flex: 1;
   color: var(--text);
+}
+/* Step 5 task 6.2 (finding 204): the submit-on-Enter lists say so, beside
+   the pill in the toolbar, in the quiet caption voice — never on a
+   live-filter list. */
+.search-submit-hint {
+  font-size: calc(11px * var(--ui-text-scale, 1));
+  color: var(--text-3);
+  white-space: nowrap;
 }
 .filter-chip {
   display: inline-flex;
@@ -2481,6 +2619,10 @@ tr.inactive .cell-primary .sub {
   margin-top: calc(20px * var(--ui-scale, 1));
 }
 .auth-card .links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: calc(4px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
   margin-top: calc(14px * var(--ui-scale, 1));
   text-align: center;
   font-size: calc(13px * var(--ui-text-scale, 1));
@@ -2702,7 +2844,7 @@ pre.json {
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .row-menu-btn:hover {
   background: var(--fill);
@@ -2737,7 +2879,7 @@ pre.json {
   border-radius: calc(8px * var(--ui-scale, 1));
   cursor: pointer;
   text-align: left;
-  transition: background var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
   white-space: nowrap;
 }
 .row-menu-item:hover,
@@ -2802,7 +2944,7 @@ pre.json {
   background: var(--card);
   color: var(--text-2);
   cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+  transition: color var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .topbar-icon-btn:hover {
   color: var(--text);
@@ -2888,6 +3030,8 @@ pre.json {
 .notif-panel-head {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: calc(8px * var(--ui-scale, 1));
   padding: calc(2px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
 }
 .notif-item-unread {
@@ -2969,7 +3113,7 @@ pre.json {
   padding: calc(4px * var(--ui-scale, 1)) calc(10px * var(--ui-scale, 1));
   border-radius: calc(999px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+  transition: color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .sort-chip:hover {
   color: var(--text);
@@ -3002,7 +3146,7 @@ pre.json {
   font-weight: 500;
   border-radius: calc(7px * var(--ui-scale, 1));
   cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .view-toggle-btn:hover {
   color: var(--text);
@@ -3029,7 +3173,7 @@ pre.json {
   border-radius: calc(14px * var(--ui-scale, 1));
   padding: calc(12px * var(--ui-scale, 1)) calc(18px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
+  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .record-card-row.clickable {
   cursor: pointer;
@@ -3105,7 +3249,7 @@ pre.json {
   gap: calc(12px * var(--ui-scale, 1));
   padding: calc(10px * var(--ui-scale, 1)) calc(16px * var(--ui-scale, 1));
   border-top: 1px solid var(--divider);
-  transition: background var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
   min-height: calc(48px * var(--ui-scale, 1));
 }
 .record-compact-row:first-child {
@@ -3176,7 +3320,7 @@ pre.json {
   border-radius: var(--radius-card);
   padding: calc(18px * var(--ui-scale, 1));
   box-shadow: 0 1px calc(2px * var(--ui-scale, 1)) rgba(0, 0, 0, 0.02);
-  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease);
+  transition: background var(--motion-base) var(--motion-ease), border-color var(--motion-base) var(--motion-ease), box-shadow var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
   min-height: calc(175px * var(--ui-scale, 1));
 }
 .record-tile-card.clickable {
@@ -3373,7 +3517,7 @@ pre.json {
   font-weight: 600;
   font-size: calc(13px * var(--ui-text-scale, 1));
   cursor: pointer;
-  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
+  transition: background var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .contact-card-add:hover {
   background: var(--hover);
@@ -4164,6 +4308,7 @@ pre.json {
 .menu-item.danger {
   color: var(--red);
 }
+
 
 /* Items + totals */
 .items-table {
@@ -5085,7 +5230,7 @@ td.has-error input {
 }
 @media screen and (prefers-reduced-motion: no-preference) {
   .won-tick.won-tick-show .won-tick-path {
-    animation: won-draw 0.5s var(--motion-ease) forwards;
+    animation: won-draw var(--motion-draw) var(--motion-ease) forwards;
   }
 }
 @keyframes won-draw {
@@ -5100,8 +5245,12 @@ td.has-error input {
 }
 
 /* B10: the active pill-tab highlight crossfades instead of snapping. */
+/* #472 fix round (finding 1659 cold-review finding 1): transform appended
+   to THIS rule — it is the winning .pill-tab transition (later than both
+   the press block and the main base rule), so the rule-4 :active scale
+   now animates on the token instead of applying instantly. */
 .pill-tab {
-  transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease);
+  transition: background-color var(--motion-base) var(--motion-ease), color var(--motion-base) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 
 /* Phase 1b G3 (B15/B17/B18), screen only.
@@ -5181,7 +5330,7 @@ td.has-error input {
   border-radius: 50%;
   border: 2px solid currentColor;
   border-top-color: transparent;
-  animation: btn-spin 0.7s linear infinite;
+  animation: btn-spin var(--motion-spin) linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .btn[aria-busy="true"]::after {
@@ -5201,7 +5350,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   }
 }
 .field.field-flash {
-  animation: field-flash 1.2s var(--motion-ease);
+  animation: field-flash var(--motion-flash) var(--motion-ease);
   border-radius: var(--radius);
 }
 
@@ -5260,7 +5409,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
 }
 .skel {
   opacity: 0;
-  animation: skel-show var(--motion-fast) var(--motion-ease) 0.3s forwards;
+  animation: skel-show var(--motion-fast) var(--motion-ease) var(--motion-delay) forwards;
 }
 .skel-head {
   display: flex;
@@ -5357,7 +5506,7 @@ html[data-motion="reduce"] .btn[aria-busy="true"]::after {
   /* One pulsing container, not every bar: per-bar pulses repainted two
      dozen elements for the whole load (~200ms on a throttled phone). */
   .skel-pulse {
-    animation: skel-pulse 1.6s ease-in-out 0.3s infinite;
+    animation: skel-pulse var(--motion-pulse) ease-in-out var(--motion-delay) infinite;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -5529,7 +5678,7 @@ button.contact-card-add {
 .stat-link {
   color: inherit;
   text-decoration: none;
-  transition: border-color var(--motion-fast) var(--motion-ease);
+  transition: border-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease);
 }
 .stat-link:hover {
   border-color: #dcdcd7;
@@ -5563,7 +5712,8 @@ button.contact-card-add {
 .booklet-free { background: #f7f7f4; color: var(--text-3); }
 .booklet-used { background: #e8f5e9; border-color: #a5d6a7; }
 .booklet-voided { background: #fce8e6; border-color: #f5c2c0; text-decoration: line-through; opacity: 0.85; }
-.booklet-spoiled { background: #fee2e2; border-color: #f87171; text-decoration: line-through; opacity: 0.9; }
+.booklet-voided a { text-decoration: line-through; }
+.booklet-spoiled { background: repeating-linear-gradient(45deg, #fef3c7 0, #fef3c7 6px, #fde68a 6px, #fde68a 12px); border-color: #d9b36c; }
 .booklet-legend { display: flex; align-items: center; gap: calc(10px * var(--ui-scale, 1)); flex-wrap: wrap; }
 .booklet-swatch {
   display: inline-block;
@@ -5849,6 +5999,9 @@ button.contact-card-add {
   font-family: var(--font);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+  /* Task 5.4: stacking context so the .pp-watermark stamp (z-index: -1)
+     paints above this page's background but behind all page content. */
+  isolation: isolate;
 }
 .print-shell-letter .pp-page {
   width: 8.5in;
@@ -5857,19 +6010,19 @@ button.contact-card-add {
   box-sizing: border-box;
 }
 .pp-watermark {
+  /* Task 5.4 (findings 51/214): the DRAFT/VOID stamp is an <img> (SVG data
+     URI, src/lib/print/watermark-image.ts) — image content never enters
+     the PDF text layer — painted BEHIND the page content (z-index: -1
+     inside .pp-page's isolation stacking context) so it no longer lies
+     over the amount-in-words / terms text. The rotation and pale-red
+     treatment live in the SVG itself. */
   position: absolute;
   inset: 35% 10%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 72pt;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: rgba(185, 28, 28, 0.1);
-  transform: rotate(-28deg);
+  width: 80%;
+  height: 30%;
+  object-fit: contain;
   pointer-events: none;
-  z-index: 0;
-  text-transform: uppercase;
+  z-index: -1;
 }
 /* Letterhead Template v3: the header is logo left + company details right;
    the title block sits below the rule (see .pp-title-block). */
@@ -6243,6 +6396,17 @@ button.contact-card-add {
   width: 100%;
   border-collapse: collapse;
   font-size: 9.5pt;
+}
+/* Packing list serial write-in (task 8.2, findings 168/198): ruled
+   lines under/beside the recorded serials for hand-written serials,
+   in the same rule vocabulary as .pp-sign-line / .pp-condition-line. */
+.pp-serial-writein {
+  margin-top: calc(4px * var(--ui-scale, 1));
+  min-width: 32mm;
+}
+.pp-serial-writein-line {
+  height: calc(17px * var(--ui-scale, 1));
+  border-bottom: 1px solid #0a0a0a;
 }
 .pp-items th,
 .pp-items td {
@@ -6633,6 +6797,54 @@ button.contact-card-add {
     padding: 0 !important;
     box-shadow: none;
     box-sizing: border-box;
+  }
+}
+
+/* ---------- Release 20 (Done Review Step 5, task 5.5) - print pagination: the closing group ----------
+   Finding 158 (Major): a quotation whose body + closing group missed one
+   printed page by a few points pushed a page 2 carrying ONLY the repeated
+   letterhead, the thank-you footer (.pp-foot), the version line and the
+   not-an-invoice line (proven on QT-2026-0015 and QT-2026-0014 at the base
+   head: flow overflow ~12px and ~47px respectively, the footer alone
+   spilling). The closing group itself FLOWING across pages is settled
+   design (owner 2026-11-10, QT-2026-0005: one unbreakable .pp-closing
+   half-emptied page 1) and stays - these rules only tighten the closing
+   group spacing IN PRINT so a document whose content fits one page
+   prints one page, while the footer keeps its keep-together rule (first
+   @media print block above) and genuinely long documents keep their
+   closing group on the final content page. Screen preview is untouched:
+   every value below lives inside @media print and sits after the base
+   .pp-* rules so it wins the print cascade. */
+@media print {
+  .pp-closing {
+    margin-top: 0;
+  }
+  .pp-totals {
+    margin-top: 2px;
+  }
+  .pp-words {
+    margin-top: 6px;
+  }
+  .pp-notes,
+  .pp-terms-block,
+  .pp-pay,
+  .pp-ewt-note {
+    margin-top: 6px;
+  }
+  .pp-terms-block {
+    line-height: 1.22;
+  }
+  .pp-total-emph th,
+  .pp-total-emph td {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .pp-signatories {
+    margin-top: 8px;
+  }
+  .pp-foot {
+    margin-top: 4px;
+    padding-top: 6px;
   }
 }
 
@@ -7878,6 +8090,13 @@ a.home-count {
   font-size: calc(13px * var(--ui-text-scale, 1));
   min-width: 0;
 }
+.home-na-d {
+  display: block;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: calc(12px * var(--ui-text-scale, 1));
+  color: var(--muted, #737373);
+}
 .home-na-c {
   font-weight: 900;
   font-size: calc(15px * var(--ui-text-scale, 1));
@@ -8649,6 +8868,25 @@ a.home-count {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+}
+/* Finding 1656 (Step 5 task 4.3): a closed native <select> and the
+   SearchPicker's single-line input cannot wrap, so at phone width a long
+   selected name is sliced mid-word — the two HACIEN business names read
+   identically ("HACIEN INFORMATION TECHNOLOGY S…"). The full selected
+   value repeats in a wrapping line under the control, phone widths only;
+   wider screens keep the single-line look unchanged. */
+.quote-selected-name {
+  display: none;
+}
+@media (max-width: 640px) {
+  .quote-selected-name {
+    display: block;
+    color: var(--text-2);
+    font-size: calc(12px * var(--ui-text-scale, 1));
+    line-height: 1.35;
+    margin-top: calc(5px * var(--ui-scale, 1));
+    overflow-wrap: break-word;
+  }
 }
 .quote-f-w2 {
   grid-column: span 2;
@@ -9968,6 +10206,28 @@ a.home-count {
     padding-left: 0 !important;
     padding-right: 0 !important;
   }
+
+  /* Step 5 task 4.2 (finding 1654, Major): the record Actions menu ran
+     off the LEFT edge at phone width — measured left = -32px on
+     SO-2026-0002 at 390px, every label sliced. At phone width the record
+     header stacks and .menu-wrap lands at the left edge of the viewport
+     (x = 10px), while the desktop rule anchors .menu with right: 0, so
+     the menu (min-width 200px, 130px at this 0.65 phone scale) extends
+     left past the viewport edge. Inside this phone block only: anchor
+     the menu to the wrap's left edge instead and cap its width to the
+     viewport, so the menu's box always sits inside [0, 100vw]. Desktop
+     placement (right: 0) is unchanged. The rule lives in THIS block,
+     not a new one: tests/phone-ui-scale.test.ts reads the first
+     max-width: 640px screen block in the file as the scale block.
+     Census: .menu/.menu-wrap have exactly one consumer, ActionsMenu
+     (the quote, sales-order and purchase-order record pages), and all
+     three stack their wrap to the left edge at phone width (measured,
+     PR body). */
+  .menu {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - calc(20px * var(--ui-scale, 1)));
+  }
 }
 
 /* Phone card lists (Phase 3 #56): a .table-wrap.phone-cards list trades the
@@ -10066,6 +10326,107 @@ a.home-count {
   }
   .phone-cards table.list tr.clickable:hover,
   .phone-cards table.list tr.clickable:focus-visible {
+    background: var(--hover);
+    border-radius: var(--radius);
+  }
+}
+
+/* Mid-band card lists (finding 1660, Step 5 task 7.6): at 641-768px the SO
+   and PO lists forced the full desktop table into the band - customer and
+   supplier names crushed to 3-5 wrapped lines and the Progress column sat
+   past the wrap's right edge (measured at the base head: name text box
+   78px wide / 3 lines, progress right edge 822px against a 625-752px wrap).
+   The designed treatment is the lists' own phone-card layout (above)
+   extended through the band, opted into per list with .midband-cards on
+   the wrap - only the SO and PO lists carry it, so every other
+   .phone-cards list keeps its table until 640px exactly as before. The
+   rules mirror the phone block rule for rule; one band difference: the
+   .prog track stays visible (the <=640px prog block that hides the track
+   does not reach this band), so Progress shows its bars in the card. */
+@media (min-width: 641px) and (max-width: 768px) {
+  .midband-cards {
+    position: relative;
+  }
+  .midband-cards table.list {
+    min-width: 0;
+  }
+  .midband-cards table.list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .midband-cards table.list tbody tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: calc(12px * var(--ui-scale, 1));
+    row-gap: calc(2px * var(--ui-scale, 1));
+    align-items: center;
+    padding: calc(10px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
+    border-top: 1px solid var(--divider);
+  }
+  .midband-cards table.list tbody tr:first-child {
+    border-top: none;
+  }
+  .midband-cards table.list tbody td {
+    display: block;
+    grid-column: 1 / -1;
+    height: auto;
+    width: auto;
+    padding: 0;
+    border: none;
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+  .midband-cards table.list tbody td.col-phone-hide,
+  .midband-cards table.list tbody td.col-tab-hide {
+    display: block;
+  }
+  .midband-cards table.list tbody td.col-phone-cap,
+  .midband-cards table.list tbody td.col-tab-cap {
+    max-width: none;
+  }
+  .midband-cards table.list tbody td.num {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .midband-cards table.list tbody td.num ~ td.num {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .midband-cards table.list tbody td:first-child {
+    grid-column: 1;
+    grid-row: 1;
+    position: static;
+    background: transparent;
+    z-index: auto;
+  }
+  .midband-cards table.list tbody td[data-label]:not(:first-child) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: calc(12px * var(--ui-scale, 1));
+  }
+  .midband-cards table.list tbody td[data-label]:not(:first-child)::before {
+    content: attr(data-label);
+    font-size: calc(12px * var(--ui-text-scale, 1));
+    color: var(--text-2);
+  }
+  .midband-cards table.list tr.clickable:hover td,
+  .midband-cards table.list tr.clickable:focus-visible td {
+    background: transparent;
+    border-radius: 0;
+  }
+  .midband-cards table.list tr.clickable:hover,
+  .midband-cards table.list tr.clickable:focus-visible {
     background: var(--hover);
     border-radius: var(--radius);
   }
@@ -10963,6 +11324,43 @@ a.home-count {
   }
   .finder-results {
     max-height: 62vh;
+  }
+}
+
+/* ---------- Release 20 (Done Review Step 5, task 4.1) — phone numeric wrap ----------
+   Findings 1655 (Major), 601, 115. At phone width the record meta rows
+   (.kv / .kv-grid) paired a fixed 140px label column with a right-aligned
+   .num value (white-space: nowrap, globals .num rule) inside cards that
+   clip overflow, so money sliced mid-number (e.g. BL-2026-0007 Amount /
+   Net expected / Balance read \u20b110,0\u2026 at 390px). .stat .value had the
+   same exposure: a 22px tabular value in a two-column phone stat grid
+   with no wrap guard (601).
+   Mechanism fix, phone width only: the record meta row stacks — the
+   value moves under its label at full card width and .num values wrap
+   normally instead of clipping, so a money value always renders WHOLE
+   (no ellipsis, no sliced digits on record pages). Stat values gain the
+   same wrap-safe treatment. Desktop rendering is unchanged: every rule
+   below lives inside the max-width: 640px screen block. */
+@media screen and (max-width: 640px) {
+  .kv,
+  .kv-grid {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: calc(2px * var(--ui-scale, 1));
+  }
+  .kv dd {
+    margin-bottom: calc(8px * var(--ui-scale, 1));
+  }
+  .kv dd:last-child {
+    margin-bottom: 0;
+  }
+  .kv .num,
+  .kv dd.num {
+    white-space: normal;
+    text-align: left;
+  }
+  .stat .value {
+    white-space: normal;
+    overflow-wrap: break-word;
   }
 }
 

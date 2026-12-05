@@ -37,7 +37,7 @@ export default async function MonthlyProfitPage({ searchParams }: { searchParams
         <form className="toolbar" action="/books/profit" method="get">
           <label htmlFor="month">Month</label>
           <input id="month" name="month" type="month" defaultValue={month} />
-          <button className="btn btn-secondary" type="submit">
+          <button className="btn" type="submit">
             Show
           </button>
           <Link className="btn btn-secondary" href={`/books/profit/export?month=${month}`}>
@@ -45,9 +45,10 @@ export default async function MonthlyProfitPage({ searchParams }: { searchParams
           </Link>
         </form>
         <p className="faint small">
-          Revenue is billings invoiced in {month}, less customer returns posted in {month}. Supplier bills are bills recorded in {month}, less supplier
-          returns posted in {month}. Expenses are posted expenses dated in {month}. Net is revenue minus supplier bills (payables) minus expenses. Margin by deal is
-          contract price (less the deal&apos;s returns) minus supplier cost for sales orders dated in {month}.
+          The totals below count records dated in {month}: revenue is billings invoiced in {month}, less customer returns posted in {month}; supplier bills
+          are bills recorded in {month}, less supplier returns posted in {month}; expenses are posted expenses dated in {month}. Net is revenue minus supplier
+          bills minus expenses. Margin by deal uses a different basis: it lists sales orders dated in {month}, and each deal&apos;s contract price is net of
+          that deal&apos;s returns posted on any date, minus the deal&apos;s supplier cost — so the deal margins do not add up to Net.
         </p>
         <div className="stat-grid" style={{ marginBottom: 20 }}>
           <div className="card stat">
@@ -132,7 +133,7 @@ export default async function MonthlyProfitPage({ searchParams }: { searchParams
           differ because one follows orders and the other follows invoices and bills; neither is wrong.
         </p>
         <p className="faint small" style={{ marginTop: 16 }}>
-          Who owes us: <Link href="/billing/aging">Billing aging →</Link> · Who we owe: <Link href="/payables/aging">Payables aging →</Link>
+          Who owes us: <Link className="link" href="/billing/aging">Billing aging →</Link> · Who we owe: <Link className="link" href="/payables/aging">Payables aging →</Link>
         </p>
       </div>
     </>

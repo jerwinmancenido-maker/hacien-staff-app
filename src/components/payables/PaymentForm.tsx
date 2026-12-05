@@ -121,7 +121,7 @@ export function PaymentForm({
             Open supplier
           </Link>{" "}
           <Link className="btn" href="/purchase-orders">
-            Go to supplier POs
+            Go to purchase orders
           </Link>
         </p>
       </div>
@@ -408,6 +408,7 @@ export function PaymentForm({
                           onChange={(ev) => updateAlloc(i, { atc: ev.target.value })}
                           style={{ width: 88 }}
                         />
+                        {e[`allocations.${i}.atcCode`] && <div className="error">{e[`allocations.${i}.atcCode`]}</div>}
                       </td>
                     </>
                   )}

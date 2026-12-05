@@ -6,6 +6,35 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 19 — Checkbox look + Create POs bulk confirmation (2026-12-03)
+
+Status: LIVE — deployed 2026-12-03, build completed 12:01 PHT.
+Deployed head: main 1668498f97448520030318fc7e09fcdeb17fbe85.
+Hostinger build: 01a23a0f-1b13-73f8-8f92-74f2a07057c6 (completed 2026-12-03 12:01:28 PHT).
+Archive: hsa-1668498-20261203.zip (45,044,981 bytes, sha256 fc7ac63f61aa595f4a572add69200317bd3d3447f8caedcbc8b720e86d23a901).
+Live smoke: GET https://app.haciensolutions.com/login returned 200 on the new build; the live CSS asset carries the new bulk-confirmation rules.
+Backup: live-backup-pre-release19-20261203.sql.gz (92,851 bytes, 71 tables, sha256 82d30b0c03e6ed8221fa9446122a2d926d6b95582e967cbbffb45dcb28d5e41a) — a fresh export taken before this deploy and proven before use (gzip integrity, full table count, login-critical tables present).
+Rollback: redeploy archive hsa-72c4ae1-20261202.zip (Release 18).
+PRs: #436 (checkbox look + bulk confirmation to staging), #437 (release to main).
+Migration: none — CSS-only change.
+Review: Review Board round 120 signed delta-complete, 9.5/10, zero findings. Gate chain: full local gate at the PR head (369 files / 3,144 tests), cold review clean, scenario hunt's four minor breaks fixed and re-reviewed clean, GitHub verify green at both PR heads.
+Known limits: the phone-width speed leg (the four main lists at phone width) is NOT RESOLVED — two measurement attempts were swamped by other lanes' work on the shared server (same-head control runs swung ±27–42%), so no honest pass or fail could be read. Desktop speed passed (Release 19 faster than Release 18 on every measure) and the Customer save passed (+1.8%, inside the 5% band). Jerwin accepted the phone-speed gap as named on 2026-12-03 before the deploy; the measurement stays scheduled to run in a quiet server window for the record.
+
+### Added
+- Create POs bulk confirmation: when every open line is selected, the select-all row takes a blue wash and shows the label "— all open lines selected"; untick any line and both clear instantly. It is pure CSS keyed on the select-all box's own state — no behaviour change.
+
+### Changed
+- One unified checkbox look for the 37 standard and bare-native checkboxes (the Step 2 census's Kinds A + B): the same painted box everywhere — 18px on desktop, 32px on phones, blue fill, and a tick that draws itself in over 250ms when ticked. The bespoke Kind C boxes (Create POs rows, the withholding picker) keep their native rendering.
+
+### Fixed
+- Dark mode: unchecked checkboxes rendered as solid white squares; they are now dark boxes with a visible border.
+- The bespoke Create POs and withholding-picker boxes keep their keyboard focus ring — the new painted focus style no longer suppresses it on those surfaces.
+- The withholding picker's checkbox keeps its original spacing (a small top nudge the unified hand-back had flattened).
+- On very old WebKit (iOS 15 and earlier) an unchecked box in dark mode could show a phantom tick; the hidden tick now carries the vendor-prefixed clip as well.
+
+### Removed
+- Nothing removed.
+
 ## Release 18 — Editor phone fix (2026-12-02)
 
 Status: LIVE — deployed 2026-12-02, build completed 21:37 PHT.

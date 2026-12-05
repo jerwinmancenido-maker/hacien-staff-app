@@ -148,6 +148,19 @@ const alertRule = z.object({
   emails: z.array(alertEmailAddress).max(20, "At most 20 extra addresses."),
 });
 
+/**
+ * Finding 1653: the letterhead Website field once saved an autofill-written
+ * email address as the company website, and it flowed onto prints. A website
+ * must look like a web address: an optional http(s):// scheme, a dotted
+ * hostname, an optional port and an optional path, query or fragment
+ * (the query/fragment may follow the hostname directly, with no slash)
+ * — never an "@" or spaces.
+ */
+export const WEBSITE_FORMAT_MESSAGE =
+  "Enter the website as a web address, like haciensolutions.com \u2014 not an email address.";
+const WEBSITE_RE = /^(https?:\/\/)?([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[\/?#]\S*)?$/i;
+export const isPlausibleWebsite = (v: string) => !/[\s@]/.test(v) && WEBSITE_RE.test(v);
+
 export const settingsSections = {
   approval: z.object({
     marginBelowPct: z.coerce.number().min(0, "0 or more.").max(100, "100 or less."),
@@ -243,7 +256,13 @@ export const settingsSections = {
     address: z.string().trim().max(500),
     phone: z.string().trim().max(40).optional().or(z.literal("")),
     email: z.string().trim().max(191).optional().or(z.literal("")),
-    website: z.string().trim().max(191).optional().or(z.literal("")),
+    website: z
+      .string()
+      .trim()
+      .max(191)
+      .refine((v) => v === "" || isPlausibleWebsite(v), WEBSITE_FORMAT_MESSAGE)
+      .optional()
+      .or(z.literal("")),
     /** Storage key for the uploaded logo (empty = show name). Served at /files/company-logo. */
     logoStorageKey: z.string().trim().max(64).optional().or(z.literal("")),
   }),
@@ -442,7 +461,7 @@ export const settingsSections = {
     policiesUrl: z.string().trim().min(1, "Policies URL is required.").max(191),
     /** The same link as shown in print footers. */
     policiesDisplayHost: z.string().trim().min(1, "Policies display host is required.").max(191),
-    /** "Terms of Sale v1.1 · …" footer line on customer-facing prints. */
+    /** "Terms of Sale v3 · …" footer line on customer-facing prints. */
     policyVersionLine: z.string().trim().min(1, "Policy version line is required.").max(500),
     /** Default SMS sender ID; env UNISMS_SENDER_ID still overrides at send time. */
     smsSenderId: z.string().trim().min(1, "SMS sender ID is required.").max(40),

@@ -116,9 +116,14 @@ export const supplierPaymentInputSchema = z
       ctx.addIssue({ code: "custom", message: "Reference number is required.", path: ["reference"] });
     }
     // A withheld amount without a rate saves as 0.00% on the 2307 row — fail closed.
+    // Same for the ATC code (finding 118, ATC leg): a withheld amount without
+    // an ATC saves a blank code on the 2307 row — fail closed.
     v.allocations.forEach((a, i) => {
       if (Number(a.withholdingApplied) > 0 && Number(a.withholdingRate) <= 0) {
         ctx.addIssue({ code: "custom", message: "Enter the withholding rate for this bill.", path: ["allocations", i, "withholdingRate"] });
+      }
+      if (Number(a.withholdingApplied) > 0 && !a.atcCode) {
+        ctx.addIssue({ code: "custom", message: "Enter the ATC code for this bill.", path: ["allocations", i, "atcCode"] });
       }
     });
   });

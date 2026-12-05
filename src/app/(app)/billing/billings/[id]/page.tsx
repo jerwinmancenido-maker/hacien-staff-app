@@ -62,7 +62,7 @@ export default async function BillingDetailPage({
             <Link className="btn btn-secondary" href={`/print/billings/${id}`} target="_blank">
               Print / Save PDF
             </Link>
-            {canManage && b.status !== "VOID" && (
+            {canManage && b.status !== "VOID" && b.status !== "PAID" && (
               <Link className="btn btn-secondary" href={`/billing/billings/${id}/edit`}>
                 Edit billing
               </Link>
@@ -114,7 +114,7 @@ export default async function BillingDetailPage({
             <Link href={`/sales-orders/${b.salesOrder.id}`}>{b.salesOrder.number}</Link>
           </dd>
           <dt>Booklet invoice no.</dt>
-          <dd className="num strong">{formatBookletNumber(b.invoiceNo)}</dd>
+          <dd className="strong">{formatBookletNumber(b.invoiceNo)}</dd>
           <dt>Invoice date</dt>
           <dd>{day(b.invoiceDate)}</dd>
           {b.expectedPaymentLabel ? (

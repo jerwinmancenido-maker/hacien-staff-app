@@ -1,4 +1,10 @@
 // Modular 7-point terms block for Quote and SO prints.
+// Document voice (finding 1356, task 5.6): the block is shared, but the
+// document-sensitive wording renders per document type — on a sales order
+// the terms speak of the sales order, never of a quotation. Only Points 1
+// and 5 carry document-sensitive wording (census in the task 5.6 PR);
+// Points 2, 3, 4, 6 and 7 are document-neutral and render identically on
+// both documents, and the quote variant is byte-unchanged.
 // Source: /workspace/hacien/legal/quote-so-terms-block-v3.md (Terms of Sale v3),
 // as approved by the lawyer & CPA (sign-off pasted 2026-11-06): the block
 // stays printed (QR-only was rejected) but follows the quote — point 2
@@ -22,6 +28,18 @@
 
 import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 import type { Settings } from "@/lib/settings/schema";
+
+/**
+ * The version of the Terms of Sale this block prints — sourced from
+ * quote-so-terms-block-v3.md (Terms of Sale v3, lawyer & CPA sign-off
+ * 2026-11-06). The footer policy version line names this version
+ * (POLICY_VERSION_LINE is composed from it, and the settings seed
+ * default is pinned equal by tests), so the block and the line cannot
+ * drift apart silently again (finding 1644). Locking the printed Terms
+ * as v3.1 still awaits the retained lawyer's confirmation — do not
+ * bump this to v3.1.
+ */
+export const TERMS_OF_SALE_VERSION = "v3" as const;
 
 export const TERMS_AND_CONDITIONS_HEADING = "TERMS AND CONDITIONS" as const;
 
@@ -54,6 +72,48 @@ export type TermsWording = Pick<
 >;
 
 /**
+ * Which document the shared block is printed on. The quote is the default
+ * (every existing caller), and its rendering is byte-unchanged; a sales
+ * order gets the same clauses re-voiced by salesOrderVoice below.
+ */
+export type TermsDocumentType = "quote" | "sales_order";
+
+/**
+ * The document-sensitive phrases of the shared block, in sales-order
+ * voice. Applied ONLY to Points 1 and 5 — the census of all 7 points
+ * (task 5.6) found quote voice nowhere else: Point 2's variants speak of
+ * "this document" / "order confirmation" (and a custom term prints the
+ * document's own stored text verbatim, per the Option 3A ruling), Point 3
+ * speaks of "our order confirmation", and Points 4, 6 and 7 name no
+ * document at all. Clause meaning, numbering and variant selection are
+ * untouched — only the document the words address changes. A phrase a
+ * settings-customised wording no longer contains simply does not match,
+ * so the transform can never invent wording.
+ */
+const SALES_ORDER_VOICE: { quote: string; order: string }[] = [
+  { quote: "This quotation", order: "This sales order" },
+  { quote: "this quotation", order: "this sales order" },
+  { quote: "the quote states otherwise", order: "the order states otherwise" },
+  { quote: "revised quotation", order: "revised sales order" },
+];
+
+export function salesOrderVoice(text: string): string {
+  let out = text;
+  for (const { quote, order } of SALES_ORDER_VOICE) {
+    out = out.split(quote).join(order);
+  }
+  return out;
+}
+
+/** Re-voice a document-sensitive point for the target document. */
+function inDocumentVoice(
+  text: string,
+  documentType: TermsDocumentType,
+): string {
+  return documentType === "sales_order" ? salesOrderVoice(text) : text;
+}
+
+/**
  * Builds Point 1's validity sentence:
  * - If default (the settings seed's 15 days, or null/undefined): "This quotation is valid for 15 days unless the quote states otherwise."
  * - If custom N days: "This quotation is valid for N days."
@@ -77,14 +137,140 @@ export function quoteValiditySentence(
 }
 
 /**
+ * Point 1's delivery-fee sentence (findings 159/212, task 5.9). Census:
+ * a quote/SO record carries NO delivery-fee field and NO free/included
+ * flag — the only delivery-fee fact a document itself can hold is a
+ * delivery-fee LINE (staff-typed, or the "Delivery fee" line a converted
+ * store order carries), whose amount is already inside the document
+ * total. Everything else is governed by Jerwin's ruled model (2026-11-14,
+ * D3): delivery fees are NOT charged on the quote/PO/SO — delivery is
+ * sometimes free and sometimes booked at HACIEN's own expense, recorded
+ * as an Expense linked to the order. So the sentence is derived:
+ * - a delivery-fee line totalling > 0 -> charged, with its amount,
+ *   stated as included in this document's total (it is, by construction);
+ * - a delivery-fee line totalling exactly 0 -> free, stated as free
+ *   (the sentence speaks of the document's NET delivery charge: fee
+ *   lines that net to zero, e.g. +500.00 and −500.00, charge the
+ *   customer nothing for delivery, so "free" is the true statement);
+ * - a delivery-fee line totalling BELOW 0 -> the ruled-model default:
+ *   a negative total is a credit, not a fee, and no negative "fee
+ *   included" claim is ever printed;
+ * - no delivery-fee line at all -> the ruled-model default below: no
+ *   delivery fee is charged on this document and any delivery cost is
+ *   at our expense. (A fee "included in the prices" with no line cannot
+ *   be told apart from no fee at all in the data, so no such statement
+ *   is ever printed.)
+ * The old line — "The delivery fee is quoted separately." — was false
+ * under the ruled model: no separate quote of a delivery fee exists.
+ * It survives in every settings version stored before this change (the
+ * current latest version and every version pinned on already-issued
+ * documents), so the derivation treats it as replaceable exactly like
+ * the new default sentence — see TERMS_POINT1_DELIVERY_LEGACY.
+ */
+export const TERMS_POINT1_DELIVERY_DEFAULT =
+  "No delivery fee is charged on this document; any delivery cost is at our expense.";
+export const TERMS_POINT1_DELIVERY_FREE =
+  "Delivery is free \u2014 no delivery fee is charged on this document.";
+
+/**
+ * The pre-fix delivery sentence, still stored verbatim in every settings
+ * version created before the findings 159/212 fix (including versions
+ * pinned on already-issued quotes/SOs). It is replaceable by the
+ * derivation exactly like TERMS_POINT1_DELIVERY_DEFAULT, so stored and
+ * pinned wordings derive from the document's facts with no data
+ * migration. It lives ONLY here as a recognition key — never in the
+ * settings seed or the fallback body.
+ */
+export const TERMS_POINT1_DELIVERY_LEGACY =
+  "The delivery fee is quoted separately.";
+
+export function deliveryFeeSentence(deliveryFeeAmount?: string | null): string {
+  if (deliveryFeeAmount == null) return TERMS_POINT1_DELIVERY_DEFAULT;
+  const value = Number(String(deliveryFeeAmount).replace(/,/g, ""));
+  if (!Number.isFinite(value)) return TERMS_POINT1_DELIVERY_DEFAULT;
+  if (value < 0) return TERMS_POINT1_DELIVERY_DEFAULT;
+  if (value === 0) return TERMS_POINT1_DELIVERY_FREE;
+  return `A delivery fee of \u20b1${deliveryFeeAmount} is included in the total on this document.`;
+}
+
+/**
+ * A line names a delivery charge when its main description IS one of the
+ * recognised charge names, optionally followed by ONE suffix: a
+ * parenthetical, or a dash/colon suffix naming the carrier or urgency
+ * ("Delivery fee - Lalamove", "Delivery fee – rush",
+ * "Delivery fee: Lalamove"). Recognised names: delivery fee(s) /
+ * delivery charge(s), shipping fee(s)/charge(s), courier fee(s)/charge(s),
+ * freight (bare, fee(s) or charge(s)) and Lalamove fee(s)/charge(s) — each plainly names a
+ * delivery charge and nothing else. Deliberately NOT recognised: bare
+ * "Shipping"/"Courier" (they can name a service being sold, not a
+ * charge), "Handling fee" (a different charge), and any name followed
+ * by more words joined with "and" or plain spaces — "Delivery fees
+ * and handling" is a bundled services line, not a delivery-fee line.
+ */
+const DELIVERY_LINE_RE =
+  /^(delivery fees?|delivery charges?|shipping (fee|fees|charge|charges)|courier (fee|fees|charge|charges)|freight( (fee|fees|charge|charges))?|lalamove (fee|fees|charge|charges))(\s*\(.*\))?(\s*[-–—:]\s*.+)?$/;
+
+function toHundredths(v: string): bigint | null {
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(v).replace(/,/g, "").trim());
+  if (!m) return null;
+  const h = BigInt(m[2] ?? "0") * 100n + BigInt((m[3] ?? "").padEnd(2, "0") || "0");
+  return m[1] ? -h : h;
+}
+
+function fromHundredths(h: bigint): string {
+  const neg = h < 0n; const abs = neg ? -h : h;
+  const intPart = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const frac = (abs % 100n).toString().padStart(2, "0");
+  return `${neg ? "-" : ""}${intPart}.${frac}`;
+}
+
+/**
+ * The document's own delivery-fee fact: the summed total of its
+ * delivery-fee lines (main description — the first line of the item
+ * description, as printed — names a delivery charge per
+ * DELIVERY_LINE_RE), formatted like print money
+ * ("1,500.00"), or null when the document carries no such line.
+ */
+export function deliveryFeeLineTotal(
+  items: { description: string; total: string }[],
+): string | null {
+  let sum: bigint | null = null;
+  for (const item of items) {
+    const main = (item.description.split("\n")[0] ?? "").trim().toLowerCase().replace(/[.:]+$/, "");
+    if (!DELIVERY_LINE_RE.test(main)) continue;
+    const h = toHundredths(item.total);
+    if (h == null) continue;
+    sum = (sum ?? 0n) + h;
+  }
+  return sum == null ? null : fromHundredths(sum);
+}
+
+/**
  * Point 1 with the validity sentence substituted verbatim per legal specs.
  */
 export function quoteSoTermsPoint1(
   validityDays?: number | null,
   wording: TermsWording = FALLBACK_TERMS_WORDING,
+  documentType: TermsDocumentType = "quote",
+  deliveryFeeAmount?: string | null,
 ): string {
   const sentence = quoteValiditySentence(validityDays, wording);
-  return `${sentence} ${wording.termsPoint1Body}`;
+  // The delivery-fee sentence is the ONE derived segment of Point 1's
+  // body: the default (ruled-model) sentence in the wording is replaced
+  // by the sentence the document's own facts support. The LEGACY
+  // sentence stored by every pre-fix settings version is replaceable
+  // in exactly the same way, so the current settings version and every
+  // pinned reprint derive correctly with no data migration. A settings-
+  // customised body that contains NEITHER sentence is printed verbatim
+  // — the established pattern for customised wording (same as
+  // salesOrderVoice): the transform never invents wording in a body an
+  // admin rewrote.
+  const derived = deliveryFeeSentence(deliveryFeeAmount);
+  const stored = wording.termsPoint1Body;
+  const body = stored
+    .replace(TERMS_POINT1_DELIVERY_DEFAULT, derived)
+    .replace(TERMS_POINT1_DELIVERY_LEGACY, derived);
+  return inDocumentVoice(`${sentence} ${body}`, documentType);
 }
 
 /** The anti-fraud sentence that ends every standard Point 2 variant. */
@@ -186,6 +372,19 @@ export function printedTermsLabel(paymentTerms?: string | null): string | null {
 }
 
 /**
+ * The payment term in plain words for a document's meta strip (finding
+ * 183): a COD term reads "Cash on Delivery (COD)" instead of the bare
+ * code. Every other term keeps its stored string verbatim, exactly as
+ * printedTermsLabel returns it. This label is for reference rows only —
+ * the Remarks row keeps printedTermsLabel (finding 227's decided
+ * behaviour, lawyer ruling 2026-11-23, is not reopened).
+ */
+export function humanPaymentTermsLabel(paymentTerms?: string | null): string | null {
+  if (resolvePaymentTerm(paymentTerms).kind === "COD") return "Cash on Delivery (COD)";
+  return printedTermsLabel(paymentTerms);
+}
+
+/**
  * Payment-term phrases that must never appear in the free-text notes on a
  * printed document (lawyer ruling 2026-11-23): typed payment words could
  * override or contradict Point 2, which is the single source of truth.
@@ -274,18 +473,55 @@ export const QUOTE_SO_TERMS_POINT_4 =
   "On delivery, note any missing boxes or visible damage on the Delivery Receipt. Report visible damage within 24 hours, and missing or wrong contents within 3 days, to sales@haciensolutions.com or Viber, with photos. Your legal rights for hidden defects are not affected.";
 
 /**
- * Point 5 — warranty. Variant 5A for goods/mixed quotes, 5B for
- * services-only quotes. Both open with the override phrase so any custom
- * warranty notes written on the quotation prevail.
+ * Point 5 — warranty period (finding 213, task 5.10). The old text stated
+ * NO warranty period: it deferred to "specific warranty notes on this
+ * quotation" and to the manufacturer's warranty without saying the
+ * manufacturer's period is the period. The position is now stated
+ * plainly, without inventing a specific period the business has not
+ * ruled: for goods (5A) the manufacturer's or distributor's warranty
+ * period applies and HACIEN handles the claim (the dead-on-arrival
+ * sentence is unchanged); for services (5B) there is no manufacturer
+ * period — the services are performed to the agreed scope and the
+ * workmanship reporting window is the stated 7 days from completion
+ * (unchanged). Per-quote warranty notes still print as their own notes
+ * block on the document; point 5 no longer defers to them.
+ *
+ * Stored-body handling (the task 5.9 lesson, applied the same way as
+ * TERMS_POINT1_DELIVERY_LEGACY): the old deferral texts survive verbatim
+ * in every settings version stored before this change, including
+ * versions pinned on already-issued documents, so the legacy clause of
+ * each variant is replaceable at render time exactly like the new
+ * default text — stored and pinned wordings render the new statement
+ * with no data migration. A settings-customised body that contains
+ * NEITHER clause is printed verbatim: the transform never invents
+ * wording in a body an admin rewrote.
  */
+export const TERMS_POINT5_GOODS_LEGACY =
+  "Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.";
+export const TERMS_POINT5_SERVICES_LEGACY =
+  "Unless specific warranty notes on this quotation state otherwise, services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.";
+
+const TERMS_POINT5_GOODS_LEGACY_CLAUSE =
+  "Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's, and we handle the claim for you.";
+const TERMS_POINT5_GOODS_PERIOD_CLAUSE =
+  "The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you.";
+const TERMS_POINT5_SERVICES_LEGACY_CLAUSE =
+  "Unless specific warranty notes on this quotation state otherwise, services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.";
+const TERMS_POINT5_SERVICES_PERIOD_TEXT =
+  "Services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.";
+
 export function quoteSoTermsPoint5(
   isServicesOnly?: boolean,
   wording: TermsWording = FALLBACK_TERMS_WORDING,
+  documentType: TermsDocumentType = "quote",
 ): string {
-  if (isServicesOnly) {
-    return wording.termsPoint5Services;
-  }
-  return wording.termsPoint5Goods;
+  const stored = isServicesOnly
+    ? wording.termsPoint5Services
+    : wording.termsPoint5Goods;
+  const stated = stored
+    .replace(TERMS_POINT5_GOODS_LEGACY_CLAUSE, TERMS_POINT5_GOODS_PERIOD_CLAUSE)
+    .replace(TERMS_POINT5_SERVICES_LEGACY_CLAUSE, TERMS_POINT5_SERVICES_PERIOD_TEXT);
+  return inDocumentVoice(stated, documentType);
 }
 
 /** Point 6 — withholding tax (business/government customers only). */
@@ -304,7 +540,7 @@ const FALLBACK_TERMS_WORDING: TermsWording = {
     "This quotation is valid for 15 days unless the quote states otherwise.",
   termsPoint1ValidityCustom: "This quotation is valid for {days} days.",
   termsPoint1Body:
-    "Prices are in PHP. HACIEN is NON-VAT registered. The delivery fee is quoted separately. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
+    "Prices are in PHP. HACIEN is NON-VAT registered. No delivery fee is charged on this document; any delivery cost is at our expense. Prices of imported items may change if the exchange rate moves before we order. If they do, we will send a revised quotation first.",
   termsPoint2Upfront:
     "Payment: 100% payment upon order confirmation, before we place the supplier or license order.",
   termsPoint2FiftyFifty:
@@ -320,14 +556,17 @@ const FALLBACK_TERMS_WORDING: TermsWording = {
     "Lead times are estimates, not fixed deadlines, and are subject to supplier stock. Every item is ordered for you, so an order can't be cancelled once we place the supplier order, and we don't accept change-of-mind returns. Defective, damaged or wrong items are repaired, replaced or refunded as the law requires.",
   termsPoint4: QUOTE_SO_TERMS_POINT_4,
   termsPoint5Goods:
-    "Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.",
+    "The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you. If a hardware item is dead on arrival, report it within 7 days and return shipping is free.",
   termsPoint5Services:
-    "Unless specific warranty notes on this quotation state otherwise, services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.",
+    "Services are performed in line with the agreed scope on this quotation; report any workmanship issue within 7 days of completion so we can inspect and remedy the affected work.",
   termsPoint6: QUOTE_SO_TERMS_POINT_6,
   termsPoint7: QUOTE_SO_TERMS_POINT_7,
 };
 
 export type TermsBlockInput = {
+  /** Which document the block prints on (default "quote"). Points 1 and 5
+   * render in that document's voice; all other points are identical. */
+  documentType?: TermsDocumentType;
   validityDays?: number | null;
   /** The quote's payment-terms string (a Settings option such as "COD", or custom text). */
   paymentTerms?: string | null;
@@ -337,6 +576,10 @@ export type TermsBlockInput = {
   isServicesOnly?: boolean;
   /** True when the customer is a private individual buying for personal use. */
   isIndividual?: boolean;
+  /** The document's delivery-fee line total (see deliveryFeeLineTotal),
+   * formatted like print money, or null when the document carries no
+   * delivery-fee line. Drives Point 1's delivery-fee sentence. */
+  deliveryFeeAmount?: string | null;
 };
 
 /**
@@ -349,15 +592,16 @@ export function buildQuoteSoTermsPoints(
   input: TermsBlockInput = {},
   wording: TermsWording = FALLBACK_TERMS_WORDING,
 ): string[] {
+  const documentType = input.documentType ?? "quote";
   const points: string[] = [
-    `1. ${quoteSoTermsPoint1(input.validityDays, wording)}`,
+    `1. ${quoteSoTermsPoint1(input.validityDays, wording, documentType, input.deliveryFeeAmount)}`,
     `2. ${quoteSoTermsPoint2(input.paymentTerms, wording)}`,
     `3. ${quoteSoTermsPoint3(input.leadTimeDays, wording)}`,
   ];
   if (!input.isServicesOnly) {
     points.push(`4. ${wording.termsPoint4}`);
   }
-  points.push(`5. ${quoteSoTermsPoint5(input.isServicesOnly, wording)}`);
+  points.push(`5. ${quoteSoTermsPoint5(input.isServicesOnly, wording, documentType)}`);
   if (!input.isIndividual) {
     points.push(`6. ${wording.termsPoint6}`);
   }
@@ -373,11 +617,12 @@ export function buildQuoteSoTermsPoints(
 export function getQuoteSoTermsPoints(
   validityDays?: number | null,
   wording: TermsWording = FALLBACK_TERMS_WORDING,
+  documentType: TermsDocumentType = "quote",
 ): string[] {
-  return buildQuoteSoTermsPoints({ validityDays }, wording);
+  return buildQuoteSoTermsPoints({ validityDays, documentType }, wording);
 }
 
-/** Default 7-point terms block for quotes using the standard 15-day validity or sales orders. */
+/** Default 7-point terms block for quotes using the standard 15-day validity (quote voice). */
 export const QUOTE_SO_TERMS_BLOCK = getQuoteSoTermsPoints(
   DEFAULT_SETTINGS.quotes.defaultValidityDays,
 );

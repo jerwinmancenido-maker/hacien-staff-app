@@ -9,6 +9,7 @@ import { DataTable } from "@/components/DataTable";
 import { ProgressBars } from "@/components/ProgressBars";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { SO_STATUS_LABELS, SoStageLabel, SoStatusChip } from "@/components/docs/DocParts";
 import { listBusinesses } from "@/lib/services/businesses";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
@@ -60,9 +61,10 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
           <label htmlFor="q" className="sr-only">
             Search by SO number, buyer PO, customer, or serial number
           </label>
-          <input id="q" name="q" defaultValue={s.q} placeholder="Search SO no., buyer PO, customer, or serial" />
+          <input id="q" name="q" defaultValue={s.q} placeholder="Search SO/PO/customer/serial" />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
+        <SearchSubmitHint />
         <Link
           className={`filter-chip${!status && !needsPo && !openOnly && !toDeliver ? " active" : ""}`}
           href={href(s, { status: undefined, needsPo: undefined, open: undefined, toDeliver: undefined })}
@@ -96,7 +98,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
           className={`filter-chip${needsPo ? " active" : ""}`}
           href={href(s, { status: undefined, needsPo: "1", open: undefined, toDeliver: undefined })}
         >
-          Needs supplier PO
+          Needs purchase order
         </Link>
         <Link className="filter-chip" href="/sales-orders/aging">
           Aging
@@ -140,7 +142,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       ) : (
         <DataTable
           label="Sales orders"
-          wrapClassName="so-list-table phone-cards"
+          wrapClassName="so-list-table phone-cards midband-cards"
           columns={[
             { key: "number", label: "SO no." },
             { key: "customer", label: "Customer" },

@@ -52,7 +52,7 @@ export const TRANSACTION_KINDS: TransactionKind[] = [
 export const TRANSACTION_KIND_LABELS: Record<TransactionKind, string> = {
   QUOTE: "Quote",
   SALES_ORDER: "Sales order",
-  PURCHASE_ORDER: "Supplier PO",
+  PURCHASE_ORDER: "Purchase Order",
   RECEIVING_REPORT: "Receiving report",
   SUPPLIER_BILL: "Supplier bill",
   BILLING: "Billing",

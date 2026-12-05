@@ -16,10 +16,13 @@ import {
   normaliseDeductions,
   settlementOnlyTotal,
   settlementProof,
+  presetDivergenceText,
+  withholdingWarningText,
 } from "@/lib/billing/deductions";
 import { rederivedCashAfterCodesEdit } from "@/lib/billing/allocations";
 import { ratePctLabel } from "@/lib/quotes/calc";
 import { CashAccountSelect, type CashAccountOption } from "@/components/cash/CashAccountSelect";
+import { WithholdingWarning } from "@/components/billing/WithholdingWarning";
 import { FileInput } from "@/components/FileInput";
 
 export type PrefillCode = { rate: string; atcCode: string | null; amount?: string };
@@ -283,6 +286,31 @@ export function CollectionForm({
     rows: postedDedRows,
     settledWithoutCash: placedSettled.toFixed(2),
   });
+  // Finding 1666: warn-only withholding plausibility — the total 2307
+  // withholding's share of the settled amount (the proof's Applied). It
+  // never enters the submit's disabled condition; the collector can
+  // still post a legitimate large deduction.
+  const whWarning = isDeposit
+    ? null
+    : withholdingWarningText({ withholdingApplied: whSum.toFixed(2), settledAmount: proof.applied });
+
+  // Finding 1667: surface-only preset divergence — when the 2307 rates on
+  // the lines (the customer's stored preset, or staff's edits to it) would
+  // withhold a different amount than the ruled 1% + 5% forecast split on
+  // the amount being settled, show the exact difference before posting.
+  // Recomputed from the live allocs on every render, so manual rate edits
+  // re-evaluate it. It never enters the submit's disabled condition and
+  // never changes which rates prefill.
+  const presetNotice = isDeposit
+    ? null
+    : presetDivergenceText({
+        billings: allocs.map((row) => ({
+          settledAmount: ((Number(row.cash) || 0) + (Number(row.withholding) || 0)).toFixed(2),
+          withholdingApplied: row.withholding || "0.00",
+          rates: row.codes.map((c) => c.rate),
+        })),
+      });
+
   const dedError = deductionsError(postedDedRows, {
     amountReceived: amount || "0",
     // The bounds run on cash + withholding applied, exactly as the
@@ -785,6 +813,8 @@ export function CollectionForm({
           {overAllocError}
         </div>
       )}
+      <WithholdingWarning text={whWarning} />
+      <WithholdingWarning text={presetNotice} />
       <div className="form-actions">
         <button className="btn" type="submit" disabled={pending || !!dedError || !!overAllocError} aria-busy={pending || undefined}>
           {pending ? "Saving…" : "Record collection"}

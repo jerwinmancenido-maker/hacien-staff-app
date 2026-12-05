@@ -271,6 +271,7 @@ export async function updateBilling(
         const before = await tx.billing.findUnique({ where: { id } });
         if (!before) throw new DocRuleError("Billing not found.");
         if (before.status === "VOID") throw new DocRuleError("This billing is void.");
+        if (before.status === "PAID") throw new DocRuleError("This billing is paid; it can't be edited.");
 
         const postedAlloc = await tx.collectionAllocation.count({
           where: { billingId: id, collection: { status: "POSTED" } },

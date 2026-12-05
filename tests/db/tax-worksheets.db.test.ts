@@ -647,6 +647,10 @@ describe.skipIf(!env.hasDb)("tax worksheets (MySQL)", () => {
     // Parent-first-rate bug would yield 30000 for this certificate alone.
     expect(custIncome).not.toBe(30000);
     expect(sheet.pendingCount + sheet.receivedCount).toBeGreaterThanOrEqual(1);
+    // Finding 120: the header's certificate counts and the table's ATC-line
+    // count are different units — atcLineCount is exactly the row count.
+    expect(sheet.atcLineCount).toBe(sheet.rows.length);
+    expect(sheet.atcLineCount).toBeGreaterThanOrEqual(sheet.pendingCount + sheet.receivedCount);
 
     // Export (same rows the print page uses) — SAWT CSV carries both ATCs and bases.
     const csv = customer2307ToSawtCsv(forCust, { year, quarter: 1 });

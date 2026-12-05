@@ -1,7 +1,8 @@
 import { Fragment } from "react";
 import { CompanyLetterhead } from "@/components/docs/CompanyLetterhead";
 import { printFooterCss, printStripCss } from "@/lib/print/strip-style";
-import type { AttachmentSheet } from "@/lib/print/attachment";
+import { serialWriteInCount, totalPiecesText, type AttachmentSheet } from "@/lib/print/attachment";
+import { QR_CAPTION } from "@/lib/print/qr";
 
 /**
  * S-64: packing list & delivery details attachment sheet.
@@ -58,7 +59,28 @@ export function PackingListDocument({ sheet }: { sheet: AttachmentSheet }) {
           <div className="pp-meta-label">Delivery date</div>
           <div className="pp-meta-value">{sheet.deliveryDate}</div>
         </div>
+        {sheet.quoteNumber ? (
+          <div className="pp-meta-cell">
+            <div className="pp-meta-label">Quote no.</div>
+            <div className="pp-meta-value">{sheet.quoteNumber}</div>
+          </div>
+        ) : null}
+        {sheet.buyerPoNumber ? (
+          <div className="pp-meta-cell">
+            <div className="pp-meta-label">Buyer PO no.</div>
+            <div className="pp-meta-value">{sheet.buyerPoNumber}</div>
+          </div>
+        ) : null}
       </div>
+
+      {sheet.codCollectionLine ? (
+        <section className="pp-notes">
+          <div className="pp-note-row">
+            <span className="pp-label-inline">Collect on delivery (COD): </span>
+            <span className="pp-pre">{sheet.codCollectionLine}</span>
+          </div>
+        </section>
+      ) : null}
 
       <section className="pp-party-grid" aria-label="Customer and delivery address">
         <div className="pp-party-box">
@@ -114,10 +136,30 @@ export function PackingListDocument({ sheet }: { sheet: AttachmentSheet }) {
                   : null}
               </td>
               <td className="num pp-qty">{item.qty}</td>
-              <td>{item.serials.length ? item.serials.join(", ") : "—"}</td>
+              <td className="pp-serial-cell">
+                {item.serials.length ? item.serials.join(", ") : null}
+                {/* Task 8.2 (findings 168/198): ruled write-in lines for
+                    the serials that were not recorded, so they can be
+                    written in by hand at delivery. Fully recorded
+                    lines carry none and print exactly as before. */}
+                {serialWriteInCount(item) > 0 ? (
+                  <div className="pp-serial-writein" aria-label="Space to write in serial numbers by hand">
+                    {Array.from({ length: serialWriteInCount(item) }, (_, k) => (
+                      <div key={k} className="pp-serial-writein-line" aria-hidden="true" />
+                    ))}
+                  </div>
+                ) : null}
+              </td>
             </tr>
           ))}
         </tbody>
+        <tfoot>
+          <tr>
+            <th colSpan={2}>Total pieces</th>
+            <th className="num pp-qty">{totalPiecesText(sheet.items)}</th>
+            <td aria-hidden="true" />
+          </tr>
+        </tfoot>
       </table>
 
       {sheet.warrantyNotes ? (
@@ -129,18 +171,6 @@ export function PackingListDocument({ sheet }: { sheet: AttachmentSheet }) {
         </section>
       ) : null}
 
-      {sheet.banks.length ? (
-        <section className="pp-pay" aria-label={sheet.bankLabel}>
-          <div className="pp-label">{sheet.bankLabel}</div>
-          <ul>
-            {sheet.banks.map((b, i) => (
-              <li key={i}>
-                {b.label} · {b.accountName} · {b.accountPrinted}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
 
       <div className="pp-disclaimer">
         <p>{sheet.packingDisclaimer}</p>
@@ -190,7 +220,7 @@ export function PackingListDocument({ sheet }: { sheet: AttachmentSheet }) {
             aria-label="QR code to policies"
             dangerouslySetInnerHTML={{ __html: sheet.qrSvg }}
           />
-          <div className="pp-qr-cap">Scan to verify</div>
+          <div className="pp-qr-cap">{QR_CAPTION}</div>
         </div>
       </footer>
     </article>

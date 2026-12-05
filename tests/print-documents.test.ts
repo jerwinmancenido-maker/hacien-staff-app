@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ProfessionalPrintDocument } from "@/components/docs/ProfessionalPrintDocument";
 import { PrintShell } from "@/components/docs/PrintShell";
 import { POLICIES_URL, POLICY_VERSION_LINE } from "@/lib/print/policies";
-import { qrSvg, TERMS_URL } from "@/lib/print/qr";
+import { qrSvg, QR_CAPTION, TERMS_URL } from "@/lib/print/qr";
 import {
   getQuoteSoTermsPoints,
   quoteSoTermsPoint1,
@@ -72,9 +72,16 @@ describe("professional print documents", () => {
     });
   }
 
-  it("shows VOID and DRAFT watermarks", () => {
-    expect(html(voidQuoteFixture())).toContain("VOID");
-    expect(html(draftPoFixture())).toContain("DRAFT");
+  it("shows VOID and DRAFT watermarks as images, not text nodes (task 5.4)", () => {
+    // Findings 51/214: the stamp must not be a DOM text node (it polluted
+    // the PDF text layer and painted over operative text). Full pins live
+    // in tests/print-watermark.test.ts; here the render contract is that
+    // each watermarked doc carries the .pp-watermark <img> stamp.
+    for (const fixture of [voidQuoteFixture, draftPoFixture]) {
+      const markup = html(fixture());
+      expect(markup).toMatch(/<img[^>]*class="pp-watermark"[^>]*src="data:image\/svg\+xml,/);
+      expect(markup).not.toMatch(/<div class="pp-watermark"/);
+    }
   });
 
   it("statements label the number block with the party, not a document number", () => {
@@ -251,8 +258,11 @@ describe("professional print documents", () => {
     }
     expect(html(quotePrintFixture())).not.toContain(">SENT<");
     expect(html(poPrintFixture())).not.toContain(">OPEN<");
-    expect(html(draftPoFixture())).toContain("DRAFT");
-    expect(html(voidQuoteFixture())).toContain("VOID");
+    // The DRAFT/VOID state still shows — as the watermark stamp image
+    // (task 5.4: vector paths, never a text node, so the literal word no
+    // longer appears in the markup or the PDF text layer).
+    expect(html(draftPoFixture())).toMatch(/<img[^>]*class="pp-watermark"/);
+    expect(html(voidQuoteFixture())).toMatch(/<img[^>]*class="pp-watermark"/);
   });
 
   it("shows company email in the letterhead whenever it is set", () => {
@@ -460,8 +470,24 @@ describe("Q12 prints legal terms, validity, payment terms, tax line, QR and poli
     expect(POLICIES_URL).toBe("https://haciensolutions.com/policies");
     expect(TERMS_URL).toBe("https://haciensolutions.com/policies");
     expect(POLICY_VERSION_LINE).toBe(
-      "Terms of Sale v1.1 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies",
+      "Terms of Sale v3 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies",
     );
+  });
+
+  it("QR caption says what the scan does — view our policies, never verify (finding 1646)", async () => {
+    expect(QR_CAPTION).toBe("Scan to view our policies");
+    const svg = await qrSvg();
+    // The QR reaches a print only on the kinds whose footer asks for it
+    // (views.ts baseFooter qr:true — quote, sales order, supplier PO);
+    // each renders through ProfessionalPrintDocument.
+    for (const fixture of [quotePrintFixture, salesOrderPrintFixture, poPrintFixture]) {
+      const markup = html({ ...fixture(), qrSvg: svg, termsUrl: TERMS_URL });
+      expect(markup).toContain(QR_CAPTION);
+      expect(markup).not.toContain("Scan to verify");
+      expect(markup.toLowerCase()).not.toContain("scan to verify");
+    }
+    // The encoded value is unchanged: the policies URL, nothing document-specific.
+    expect(POLICIES_URL).toBe("https://haciensolutions.com/policies");
   });
 
   it("version line from constant appears on quote and SO prints", () => {
@@ -479,7 +505,7 @@ describe("Q12 prints legal terms, validity, payment terms, tax line, QR and poli
     expect(defaultPoints[1]).toBe("2. Payment: Pay by bank transfer, check or cash, only to the account printed on this document.");
     expect(defaultPoints[2]).toContain("3. Lead times are estimates, not fixed deadlines, and are subject to supplier stock.");
     expect(defaultPoints[3]).toContain("4. On delivery, note any missing boxes");
-    expect(defaultPoints[4]).toContain("5. Unless specific warranty notes on this quotation state otherwise, warranty is the manufacturer's or distributor's");
+    expect(defaultPoints[4]).toContain("5. The warranty period is the manufacturer's or distributor's warranty period, and we handle the claim for you.");
     expect(defaultPoints[5]).toContain("6. If you withhold tax, tell us before paying and give us a signed BIR Form 2307 upon payment.");
     expect(defaultPoints[6]).toContain("7. HACIEN keeps ownership of the goods until they are fully paid.");
     expect(defaultPoints[6]).toContain("Accounts unpaid past their due date are charged 24% interest a year");

@@ -34,7 +34,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
       <CashNav active="expenses" />
       <div className="card">
         <form className="filters" method="get" style={{ marginBottom: 16 }}>
-          <input name="q" placeholder="Search number, payee, receipt…" defaultValue={sp.q ?? ""} />
+          <input name="q" placeholder="Search no., payee, receipt" defaultValue={sp.q ?? ""} />
           <select name="status" defaultValue={status}>
             <option value="ALL">All statuses</option>
             <option value="POSTED">Posted</option>

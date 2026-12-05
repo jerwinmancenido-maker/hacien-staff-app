@@ -16,7 +16,7 @@
 // Sends are captured by an injected stub sender; the VAPID pair is a
 // throwaway generated in-process for this run only.
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateVAPIDKeys } from "web-push";
 
 const env = vi.hoisted(() => {
@@ -31,6 +31,7 @@ import { getNotifications } from "@/lib/notifications";
 import { notificationUnreadTotal } from "@/lib/notification-types";
 import {
   notifyPushForSection,
+  resetPushCoalesceForTests,
   revokePushSubscription,
   savePushSubscription,
   type PushSender,
@@ -56,6 +57,12 @@ function firstPayload(list: SentPush[]): string {
 }
 
 describe.skipIf(!env.hasDb)("Phase 3 P3-E push fan-out (MySQL)", () => {
+  // Finding 1652: fan-outs coalesce per section for 5s — each case here
+  // is its own event, so clear the coalescing state before each one.
+  beforeEach(() => {
+    resetPushCoalesceForTests();
+  });
+
   let approver: DocActor;
   let staff: DocActor;
   let viewer: DocActor;

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { ModalPortal } from "./ModalPortal";
+import { useFocusReturn } from "./useFocusReturn";
 
 export function ConfirmDialog({
   open,
@@ -23,6 +24,8 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // Finding 1648: return focus to the trigger on close (any path).
+  useFocusReturn(open);
   useEffect(() => {
     if (!open) return;
     cancelRef.current?.focus();

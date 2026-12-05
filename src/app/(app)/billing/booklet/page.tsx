@@ -57,7 +57,7 @@ export default async function BookletPage({
         </div>
       )}
 
-      <div className="tabs" style={{ marginBottom: 16, display: "flex", gap: 8 }}>
+      <div className="tabs" style={{ marginBottom: 16, display: "flex", gap: 8, flexWrap: "wrap" }}>
         {DOC_TYPE_TABS.map((tab) => {
           const active = tab.key === docType;
           return (
@@ -104,6 +104,12 @@ export default async function BookletPage({
       </div>
 
       <div className="card">
+        <div className="booklet-legend faint small" style={{ marginBottom: 12 }}>
+          <span className="booklet-swatch booklet-free" /> Free{" "}
+          <span className="booklet-swatch booklet-used" /> Used{" "}
+          <span className="booklet-swatch booklet-voided" /> Voided (kept) — struck through{" "}
+          <span className="booklet-swatch booklet-spoiled" /> Spoiled (kept) — hatched
+        </div>
         <div className="booklet-grid" role="list" aria-label="Booklet numbers">
           {view.slots.map((s) => (
             <div
@@ -125,12 +131,6 @@ export default async function BookletPage({
               )}
             </div>
           ))}
-        </div>
-        <div className="booklet-legend faint small" style={{ marginTop: 12 }}>
-          <span className="booklet-swatch booklet-free" /> Free{" "}
-          <span className="booklet-swatch booklet-used" /> Used{" "}
-          <span className="booklet-swatch booklet-voided" /> Voided (kept){" "}
-          <span className="booklet-swatch booklet-spoiled" /> Spoiled (kept)
         </div>
       </div>
     </>

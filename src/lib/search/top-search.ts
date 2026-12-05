@@ -1,6 +1,17 @@
 /** Shared rules for the header top search → /search page. */
 
 export const TOP_SEARCH_MIN_Q = 2;
+
+/**
+ * The global search placeholder, written once against the FINAL coverage of
+ * src/app/(app)/search/groups.ts (Step 5 task 6.2, finding 201): quotes,
+ * sales orders, billings, collections, deliveries, purchase orders, items,
+ * suppliers, receiving, customers. Both global search surfaces
+ * (TopbarSearch, FinderPalette) render this constant so the text can never
+ * drift between them or behind the real groups again.
+ */
+export const GLOBAL_SEARCH_PLACEHOLDER =
+  "Search quotes, SOs, billings, collections, deliveries, POs, items, suppliers, receiving, customers\u2026";
 export const TOP_SEARCH_GROUP_LIMIT = 5;
 
 /** Coerce Next.js searchParams `q` (string | string[]) to one trimmed query, or null. */

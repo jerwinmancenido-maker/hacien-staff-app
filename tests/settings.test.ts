@@ -7,6 +7,7 @@ import {
   getSettingsSnapshot,
   getSettingsVersion,
   saveSettingsSection,
+  settingsSnapshotFromRecord,
   SettingsConflictError,
   type SettingsStore,
   type SettingsVersionRecord,
@@ -512,5 +513,392 @@ describe("company profile slice 1 — pre-fill on read (no data migration)", () 
       n === "isVatRegistered" ? "true" : null,
     ) as { isVatRegistered: boolean };
     expect(taxYear.isVatRegistered).toBe(true);
+  });
+});
+
+describe("company website validation — finding 1653", () => {
+  const companyForm = (website: string) => {
+    const values: Record<string, string> = {
+      name: "HACIEN",
+      tradeName: "",
+      tin: "",
+      address: "",
+      phone: "",
+      email: "",
+      website,
+      logoStorageKey: "",
+    };
+    return settingsValueFromForm("company", (n) => values[n] ?? null);
+  };
+
+  it("rejects an email-shaped website with a visible field error", () => {
+    const parsed = settingsSections.company.safeParse(companyForm("sales@haciensolutions.com"));
+    expect(parsed.success).toBe(false);
+    if (parsed.success) throw new Error("expected failure");
+    const issue = parsed.error.issues.find((i) => i.path.join(".") === "website");
+    expect(issue?.message).toMatch(/website/i);
+  });
+
+  it("rejects other implausible website values", () => {
+    for (const bad of ["not a website", "haciensolutions", "www.", "@haciensolutions.com", "haciensolutions .com"]) {
+      const parsed = settingsSections.company.safeParse(companyForm(bad));
+      expect(parsed.success, bad).toBe(false);
+    }
+  });
+
+  it("accepts blank, hostname and full-URL websites", () => {
+    for (const good of [
+      "",
+      "haciensolutions.com",
+      "www.haciensolutions.com",
+      "https://haciensolutions.com",
+      "http://www.haciensolutions.com/about",
+      "shop.haciensolutions.com.ph",
+    ]) {
+      const parsed = settingsSections.company.safeParse(companyForm(good));
+      expect(parsed.success, good).toBe(true);
+    }
+  });
+
+  it("a save with an email-shaped website surfaces the error and creates no version", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: companyForm("sales@haciensolutions.com"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors.website).toMatch(/website/i);
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("a save with a legitimate website versions normally", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: companyForm("https://haciensolutions.com"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+  });
+});
+
+describe("company website read tolerance - follow-up to 1653 (PR #443 review Major)", () => {
+  const companyForm = (website: string) => {
+    const values: Record<string, string> = {
+      name: "HACIEN",
+      tradeName: "",
+      tin: "",
+      address: "",
+      phone: "",
+      email: "",
+      website,
+      logoStorageKey: "",
+    };
+    return settingsValueFromForm("company", (n) => values[n] ?? null);
+  };
+
+  async function seedStored(store: ReturnType<typeof memoryStore>, data: Settings) {
+    await store.create({
+      version: 1,
+      data,
+      changedKey: null,
+      before: null,
+      after: null,
+      createdById: null,
+    });
+  }
+
+  it("reads a stored email-shaped website without throwing, coercing it to blank", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.company.website = "sales@haciensolutions.com";
+    await seedStored(store, legacy);
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.company.website).toBe("");
+    const byId = await getSettingsVersion(store, snap.versionId);
+    expect(byId?.settings.company.website).toBe("");
+    const fromRecord = settingsSnapshotFromRecord(store.rows[0]!);
+    expect(fromRecord.settings.company.website).toBe("");
+  });
+
+  it("a corrective company save succeeds end-to-end on top of a legacy bad website", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.company.website = "sales@haciensolutions.com";
+    await seedStored(store, legacy);
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: companyForm("haciensolutions.com"),
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.version.version).toBe(2);
+    expect(store.rows).toHaveLength(2);
+    const after = await getSettingsSnapshot(store);
+    expect(after.settings.company.website).toBe("haciensolutions.com");
+  });
+
+  it("still refuses a NEW email-shaped website on save and creates no version", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: companyForm("sales@haciensolutions.com"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors.website).toMatch(/website/i);
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("accepts a query or fragment without a path slash on save", () => {
+    for (const good of ["haciensolutions.com?ref=fb", "haciensolutions.com#top"]) {
+      const parsed = settingsSections.company.safeParse(companyForm(good));
+      expect(parsed.success, good).toBe(true);
+    }
+  });
+
+  it("still rejects the previously-rejected website set on save", () => {
+    for (const bad of [
+      "sales@haciensolutions.com",
+      "https://user:pass@haciensolutions.com",
+      "192.168.1.1",
+      "not a website",
+      "www.",
+      "haciensolutions .com",
+    ]) {
+      const parsed = settingsSections.company.safeParse(companyForm(bad));
+      expect(parsed.success, bad).toBe(false);
+    }
+  });
+
+  it("read tolerance is website-only: a stored value invalid in another field still throws", async () => {
+    const store = memoryStore();
+    const bad = structuredClone(DEFAULT_SETTINGS);
+    bad.company.name = "";
+    await seedStored(store, bad);
+    await expect(getSettingsSnapshot(store)).rejects.toThrow();
+  });
+
+  it("coerces a non-string stored website to blank on read", async () => {
+    for (const corrupt of [123, null] as unknown[]) {
+      const store = memoryStore();
+      const legacy = structuredClone(DEFAULT_SETTINGS) as unknown as Record<string, unknown>;
+      (legacy.company as Record<string, unknown>).website = corrupt;
+      await seedStored(store, legacy as unknown as Settings);
+      const snap = await getSettingsSnapshot(store);
+      expect(snap.settings.company.website, String(corrupt)).toBe("");
+    }
+  });
+
+  it("coerces a plausible but overlong stored website (>191 chars) to blank on read", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.company.website = `haciensolutions.com/${"a".repeat(200)}`;
+    expect(legacy.company.website.length).toBeGreaterThan(191);
+    await seedStored(store, legacy);
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.company.website).toBe("");
+  });
+
+  it("another section saves on top of a corrupt stored website", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.company.website = "sales@haciensolutions.com";
+    await seedStored(store, legacy);
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "quotes",
+      value: { defaultValidityDays: 20 },
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.version.version).toBe(2);
+    expect(store.rows).toHaveLength(2);
+    const after = await getSettingsSnapshot(store);
+    expect(after.settings.quotes.defaultValidityDays).toBe(20);
+    expect(after.settings.company.website).toBe("");
+  });
+
+  it("reads a stored blank website and a stored valid website back verbatim", async () => {
+    for (const stored of ["", "haciensolutions.com"]) {
+      const store = memoryStore();
+      const legacy = structuredClone(DEFAULT_SETTINGS);
+      legacy.company.website = stored;
+      await seedStored(store, legacy);
+      const snap = await getSettingsSnapshot(store);
+      expect(snap.settings.company.website, stored || "(blank)").toBe(stored);
+    }
+  });
+});
+
+describe("tax year holiday duplicates — finding 1650", () => {
+  // The settings form value for the taxYear section, built the same way the
+  // Settings page submits it: holiday lines are kept verbatim by the form
+  // parse (src/lib/settings/form.ts), duplicates included.
+  const taxYearForm = (holidaysText: string) => {
+    const values: Record<string, string> = {
+      year: "2026",
+      nonVatLimit: "3000000",
+      warnFirstPct: "70",
+      warnSecondPct: "90",
+      incomeTaxMethod: "EIGHT_PERCENT",
+      isVatRegistered: "false",
+      booksType: "",
+      holidays: holidaysText,
+    };
+    return settingsValueFromForm("taxYear", (n) => values[n] ?? null);
+  };
+
+  it("refuses a form save whose holiday lines repeat a date, naming the date, and writes no version", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: taxYearForm("2026-12-25 regular Christmas Day\n2026-12-25 special Christmas Day (entered twice)"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors.holidays).toContain("2026-12-25");
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("refuses duplicate holiday dates in an object-shaped value, naming the date, and writes no version", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: {
+        ...v1.settings.taxYear,
+        holidays: [
+          { ymd: "2026-01-01", kind: "regular" as const, name: "New Year's Day" },
+          { ymd: "2026-01-01", kind: "special" as const },
+        ],
+      },
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors.holidays).toContain("2026-01-01");
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("saves a single-date holiday list normally", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: taxYearForm("2026-12-25 regular Christmas Day"),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.taxYear.holidays).toEqual([{ ymd: "2026-12-25", kind: "regular", name: "Christmas Day" }]);
+  });
+
+  it("saves distinct holiday dates normally, including the same month/day in different years", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: taxYearForm(
+        "2026-12-25 regular Christmas Day\n2027-12-25 regular Christmas Day\n2026-12-30 regular Rizal Day",
+      ),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.taxYear.holidays.map((h) => h.ymd)).toEqual(["2026-12-25", "2027-12-25", "2026-12-30"]);
+  });
+});
+
+describe("legacy stored duplicate holidays — finding 1650 read tolerance", () => {
+  // Finding 1650's premise: before the save-time refusal existed, duplicate
+  // holiday dates COULD be saved and were only deduped downstream. A stored
+  // SettingsVersion may therefore already contain duplicates. Reading such a
+  // snapshot must stay tolerant (parse succeeds; normalizeHolidays dedupes at
+  // consumption) — only NEW saves are refused.
+  async function legacyStore() {
+    const store = memoryStore();
+    const data = structuredClone(DEFAULT_SETTINGS);
+    data.taxYear = {
+      ...data.taxYear,
+      holidays: [
+        { ymd: "2026-12-25", kind: "regular" as const, name: "Christmas Day" },
+        { ymd: "2026-12-25", kind: "special" as const, name: "Christmas Day (entered twice)" },
+      ],
+    };
+    await store.create({ version: 1, data, changedKey: null, before: null, after: null, createdById: null });
+    return store;
+  }
+
+  it("loads a stored snapshot containing duplicate holidays without throwing", async () => {
+    const store = await legacyStore();
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.taxYear.holidays).toHaveLength(2);
+    expect(snap.settings.taxYear.holidays.map((h) => h.ymd)).toEqual(["2026-12-25", "2026-12-25"]);
+  });
+
+  it("loads that stored version by id and from its record without throwing", async () => {
+    const store = await legacyStore();
+    const snap = await getSettingsSnapshot(store);
+    const byId = await getSettingsVersion(store, snap.versionId);
+    expect(byId?.settings.taxYear.holidays).toHaveLength(2);
+    const fromRecord = settingsSnapshotFromRecord(store.rows[0]!);
+    expect(fromRecord.settings.taxYear.holidays).toHaveLength(2);
+  });
+
+  it("saves an unrelated section successfully on a duplicate-holiday base", async () => {
+    const store = await legacyStore();
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "company",
+      value: { ...snap.settings.company, phone: "09171234567" },
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+  });
+
+  it("saves a cleaned taxYear list on a duplicate-holiday base (the heal path)", async () => {
+    const store = await legacyStore();
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "taxYear",
+      value: {
+        ...snap.settings.taxYear,
+        holidays: [{ ymd: "2026-12-25", kind: "regular" as const, name: "Christmas Day" }],
+      },
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+    const healed = await getSettingsSnapshot(store);
+    expect(healed.settings.taxYear.holidays).toEqual([
+      { ymd: "2026-12-25", kind: "regular", name: "Christmas Day" },
+    ]);
   });
 });

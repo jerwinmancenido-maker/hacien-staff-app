@@ -15,6 +15,16 @@ const QUOTE_TONES: Record<string, ChipTone> = { DRAFT: "grey", SENT: "blue", WON
 export const SO_STATUS_LABELS: Record<string, string> = { OPEN: "Open", VOID: "Void", CLOSED: "Closed" };
 const SO_TONES: Record<string, ChipTone> = { OPEN: "green", VOID: "red", CLOSED: "blue" };
 
+/**
+ * Finding 763 N-13: the per-line WH note shows only when it says something —
+ * a real (non-zero) rate or an ATC code. A stored 0% rate with no ATC used to
+ * print a bare "WH 0%" under every quote/SO line.
+ */
+export function showLineWithholding(line: { withholdingRate?: string | null; withholdingAtc?: string | null }): boolean {
+  if (line.withholdingAtc) return true;
+  return line.withholdingRate != null && Number(line.withholdingRate) !== 0;
+}
+
 export function QuoteStatusChip({ status }: { status: string }) {
   return <Chip tone={QUOTE_TONES[status]}>{QUOTE_STATUS_LABELS[status] ?? status}</Chip>;
 }
@@ -134,9 +144,9 @@ export function ItemsTable({
                     <span className="chip dark">Changed</span> vs quote: {i.changedVsQuote.join(" · ")}
                   </div>
                 ) : null}
-                {(i.withholdingRate != null || i.withholdingAtc) && (
+                {showLineWithholding(i) && (
                   <div className="small faint">
-                    WH {i.withholdingRate != null ? `${(Number(i.withholdingRate) * 100).toFixed(2).replace(/\.?0+$/, "")}%` : "—"}
+                    Withholding {i.withholdingRate != null ? `${(Number(i.withholdingRate) * 100).toFixed(2).replace(/\.?0+$/, "")}%` : "—"}
                     {i.withholdingAtc ? ` · ${i.withholdingAtc}` : ""}
                   </div>
                 )}

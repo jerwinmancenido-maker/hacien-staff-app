@@ -8,10 +8,12 @@ import { formatAddress } from "@/lib/addresses/format";
 import { WITHHOLDING_LABELS, WITHHOLDING_TYPES } from "@/lib/validation/companies";
 import { customerArSnapshot } from "@/lib/billing/views";
 import { formatPeso } from "@/lib/format";
+import { maskTin } from "@/lib/tin-mask";
 import { RecordList, type RecordItem } from "@/components/RecordList";
 import { PillTabs } from "@/components/PillTabs";
 import { PageHeader, type ChipTone } from "@/components/ui";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const TONE: Record<WithholdingType, ChipTone> = {
@@ -74,7 +76,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     title: c.name,
     subtitle: showTin && c.tin ? (
       <span className="num" style={{ textAlign: "left" }}>
-        {c.tin}
+        {maskTin(c.tin)}
       </span>
     ) : c.active ? (
       address || "No address"
@@ -91,7 +93,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       ...(!c.active ? [{ label: "Inactive", tone: "red" as ChipTone }] : []),
     ],
     meta: [
-      ...(showTin ? [{ label: "TIN", value: c.tin ?? "—" }] : []),
+      ...(showTin ? [{ label: "TIN", value: c.tin ? maskTin(c.tin) : "—" }] : []),
       { label: "Terms", value: c.defaultTerms ?? "—" },
       { label: "Address", value: address ?? "—" },
     ],
@@ -109,7 +111,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     ],
     sortValues: {
       name: c.name,
-      tin: showTin ? (c.tin ?? "") : "",
+      tin: showTin ? maskTin(c.tin) : "",
       wh: WITHHOLDING_LABELS[c.withholdingType],
       terms: c.defaultTerms ?? "",
       balance: Number(balanceDue),
@@ -139,12 +141,13 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
           <label htmlFor="q" className="sr-only">
             Search by name, TIN, or contact phone
           </label>
-          <input id="q" name="q" defaultValue={s.q} placeholder="Search by name, TIN, or contact phone" />
+          <input id="q" name="q" defaultValue={s.q} placeholder="Search name, TIN, or phone" />
           {(wh || whNotSet) && <input type="hidden" name="wh" value={wh ?? "NOT_SET"} />}
           {showInactive && <input type="hidden" name="inactive" value="1" />}
           {expiringOnly && <input type="hidden" name="docs" value="expiring" />}
           {s.view && <input type="hidden" name="view" value={s.view} />}
         </form>
+        <SearchSubmitHint />
 
         <PillTabs
           ariaLabel="Withholding filter"

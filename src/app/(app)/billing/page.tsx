@@ -3,9 +3,11 @@ import { requirePagePermission } from "@/lib/auth/current-user";
 import { can } from "@/lib/permissions";
 import { formatPeso } from "@/lib/format";
 import { arAgingSummary, listNeedsAdminCheck, taxYearBillingMeter } from "@/lib/billing/views";
+import { pastDueGraceLabel } from "@/lib/billing/dates";
 import { AGING_BUCKET_LABELS, AGING_BUCKETS } from "@/lib/billing/aging";
 import { formatNonVatPctLabel } from "@/lib/services/non-vat";
 import { BillingNav } from "@/components/billing/BillingNav";
+import { BillingListFilters } from "@/components/billing/BillingListFilters";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { PlusIcon } from "@/components/Icons";
 
@@ -34,6 +36,17 @@ export default async function BillingHomePage() {
         }
       />
       <BillingNav active="home" />
+
+      <div className="toolbar txn-filters" style={{ marginBottom: 16 }}>
+        <BillingListFilters
+          basePath="/billing/billings"
+          searchPlaceholder="Search number, customer, booklet no."
+          fromAriaLabel="From invoice date"
+          toAriaLabel="To invoice date"
+          current={{}}
+        />
+        <span className="small faint">Searching opens the Billings list with your search applied.</span>
+      </div>
 
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-head">
@@ -65,7 +78,7 @@ export default async function BillingHomePage() {
         <Link className={`card stat stat-link${Number(summary.overdue) > 0 ? " stat-red" : ""}`} href="/billing/billings?status=OVERDUE">
           <div className="label">Overdue</div>
           <div className="value num">{formatPeso(summary.overdue)}</div>
-          <div className="foot">Past due + {summary.graceDays} day grace</div>
+          <div className="foot">{pastDueGraceLabel(summary.graceDays)}</div>
         </Link>
         <Link className="card stat stat-link" href="/billing/2307">
           <div className="label">2307 pending</div>
@@ -104,7 +117,7 @@ export default async function BillingHomePage() {
 
       <div className="card">
         <div className="card-head">
-          <h2>AR by customer</h2>
+          <h2>Accounts receivable by customer</h2>
           <div className="right">
             <Link className="btn-link small" href="/billing/aging">
               Full aging →
@@ -115,7 +128,7 @@ export default async function BillingHomePage() {
           <EmptyState line="No open receivables yet." />
         ) : (
           <div className="table-wrap">
-            <table className="list" aria-label="AR by customer">
+            <table className="list" aria-label="Accounts receivable by customer">
               <thead>
                 <tr>
                   <th>Customer</th>

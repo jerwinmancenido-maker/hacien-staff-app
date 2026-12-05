@@ -41,7 +41,7 @@ export default async function SalesSummaryWorksheetPage({
         />
         <p className="faint small">
           Non-void billings by invoice date (Manila), less customer returns posted in each month. Year net total{" "}
-          <Link href={`/books/sales?from=${year}-01-01&to=${year}-12-31`}>{formatPeso(sheet.yearTotal)}</Link> (gross{" "}
+          <Link className="link" href={`/books/sales?from=${year}-01-01&to=${year}-12-31`}>{formatPeso(sheet.yearTotal)}</Link> (gross{" "}
           {formatPeso(sheet.yearGross)}, less returns {formatPeso(sheet.yearReturns)}) · {sheet.billingCount} billing
           {sheet.billingCount === 1 ? "" : "s"}. Never includes VAT.
         </p>
@@ -65,13 +65,13 @@ export default async function SalesSummaryWorksheetPage({
                 <tr key={m.month}>
                   <td>{m.label}</td>
                   <td className="num">
-                    <Link href={m.href}>{formatPeso(m.grossSales)}</Link>
+                    <Link className="link" href={m.href}>{formatPeso(m.grossSales)}</Link>
                   </td>
                   <td className="num">{formatPeso(m.returns)}</td>
                   <td className="num">{formatPeso(m.netSales)}</td>
                   <td className="num">{m.billingCount}</td>
                   <td className="small">
-                    <Link href={m.href}>Sales register</Link>
+                    <Link className="link" href={m.href}>Sales register</Link>
                   </td>
                 </tr>
               ))}

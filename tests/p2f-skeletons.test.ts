@@ -29,7 +29,7 @@ const COVERED: Record<string, Covered> = {
   // Phase 2 P2-F additions.
   approvals: { page: "approvals", label: "Approvals" },
   "billing/2307": { page: "billing-2307", label: "Billing 2307" },
-  "billing/aging": { page: "billing-aging", label: "A/R aging" },
+  "billing/aging": { page: "billing-aging", label: "Accounts receivable aging" },
   "billing/billings": { page: "billings", label: "Billings" },
   "billing/collections": { page: "collections", label: "Collections" },
   "books/[register]": { page: "books-register", label: "Books register" },
@@ -50,7 +50,7 @@ const COVERED: Record<string, Covered> = {
   "items/history": { page: "items-history", label: "Item history" },
   messages: { page: "messages", label: "Messages" },
   "payables/2307": { page: "payables-2307", label: "Payables 2307" },
-  "payables/aging": { page: "payables-aging", label: "A/P aging" },
+  "payables/aging": { page: "payables-aging", label: "Accounts payable aging" },
   "payables/payment-requests": { page: "payment-requests", label: "Payment requests" },
   "payables/payments": { page: "payables-payments", label: "Supplier payments" },
   "payables/we-owe": { page: "we-owe", label: "We owe" },
@@ -180,7 +180,9 @@ describe("P2-F skeletons for the rest of the lists (#17 second half)", () => {
   it("the shared skeleton keeps the 1b rules: 300ms hold, static shapes, status role", () => {
     const css = src("src/app/globals.css");
     // The wrapper stays invisible for the first 300ms — fast loads never flash.
-    expect(css).toContain("animation: skel-show var(--motion-fast) var(--motion-ease) 0.3s forwards;");
+    // (Task 7.1 / finding 1658: the 300ms hold is the --motion-delay token,
+    // pinned at 300ms in tests/motion-tokens.test.ts.)
+    expect(css).toContain("animation: skel-show var(--motion-fast) var(--motion-ease) var(--motion-delay) forwards;");
     // Reduced motion: no fade/pulse, shapes just appear.
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.skel \{\s*opacity: 1;\s*animation: none;/);
     const comp = src("src/components/ListSkeleton.tsx");

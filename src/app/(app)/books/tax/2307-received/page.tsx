@@ -39,9 +39,11 @@ export default async function Customer2307WorksheetPage({
         />
         <p className="faint small">
           CSV export uses SAWT-style column order — <b>{SAWT_CSV_FORMAT_LABEL}</b>. Totals: income{" "}
-          <Link href={`/billing/2307`}>{formatPeso(sheet.totalIncome)}</Link> · tax withheld{" "}
-          <Link href={`/billing/2307`}>{formatPeso(sheet.totalTax)}</Link> · pending {sheet.pendingCount} ·
-          received {sheet.receivedCount}.
+          <Link className="link" href={`/billing/2307`}>{formatPeso(sheet.totalIncome)}</Link> · tax withheld{" "}
+          <Link className="link" href={`/billing/2307`}>{formatPeso(sheet.totalTax)}</Link> · pending {sheet.pendingCount}{" "}
+          {sheet.pendingCount === 1 ? "certificate" : "certificates"} · received {sheet.receivedCount}{" "}
+          {sheet.receivedCount === 1 ? "certificate" : "certificates"} · {sheet.atcLineCount}{" "}
+          {sheet.atcLineCount === 1 ? "ATC line" : "ATC lines"} in the table below.
         </p>
 
         {sheet.rows.length === 0 ? (
@@ -63,20 +65,20 @@ export default async function Customer2307WorksheetPage({
               {sheet.rows.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    <Link href={`/customers/${r.customerId}`}>{r.name}</Link>
+                    <Link className="link" href={`/customers/${r.customerId}`}>{r.name}</Link>
                   </td>
                   <td>{r.tin || "—"}</td>
                   <td>{r.atc || "—"}</td>
                   <td className="num">{formatPeso(r.incomeAmount)}</td>
                   <td className="num">
-                    <Link href={r.href}>{formatPeso(r.taxWithheld)}</Link>
+                    <Link className="link" href={r.href}>{formatPeso(r.taxWithheld)}</Link>
                   </td>
                   <td>
                     <Chip tone={r.status === "Received" ? "green" : "blue"}>{r.status}</Chip>
                   </td>
                   <td className="small">
                     {r.collectionNumber ? (
-                      <Link href={r.href}>
+                      <Link className="link" href={r.href}>
                         {r.collectionNumber}
                         {r.collectionDate ? ` · ${r.collectionDate}` : ""}
                       </Link>

@@ -8,6 +8,7 @@ import { DataTable } from "@/components/DataTable";
 import { ProgressBars } from "@/components/ProgressBars";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { day, PoStatusChip } from "@/components/purchasing/PoParts";
 import { listBusinesses } from "@/lib/services/businesses";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
@@ -54,9 +55,10 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
           <label htmlFor="q" className="sr-only">
             Search by PO number, supplier or SO number
           </label>
-          <input id="q" name="q" defaultValue={s.q} placeholder="Search PO no., supplier or SO no." />
+          <input id="q" name="q" defaultValue={s.q} placeholder="Search PO, supplier, SO no." />
           {status && <input type="hidden" name="status" value={status} />}
         </form>
+        <SearchSubmitHint />
         <Link
           className={`filter-chip${!status && !billedOver ? " active" : ""}`}
           href={href(s, { status: undefined, billedOver: undefined })}
@@ -77,7 +79,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
             className={`filter-chip${billedOver ? " active" : ""}`}
             href={href(s, { status: undefined, billedOver: "1" })}
           >
-            Bills over PO
+            Bills over PO amount
           </Link>
         )}
       </div>
@@ -104,7 +106,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
           ) : (
             <EmptyState
               title="All clear here"
-              line="No supplier POs yet. Open a sales order and choose Create POs."
+              line="No purchase orders yet. Open a sales order and choose Create POs."
               action={
                 <Link className="btn btn-secondary" href="/sales-orders">
                   Open sales orders
@@ -116,7 +118,7 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
       ) : (
         <DataTable
           label="Purchase Orders"
-          wrapClassName="phone-cards"
+          wrapClassName="phone-cards midband-cards"
           columns={[
             { key: "number", label: "PO no." },
             { key: "supplier", label: "Supplier" },

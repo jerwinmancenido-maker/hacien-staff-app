@@ -49,6 +49,9 @@ describe("standardized invoice numbers — packing list", () => {
     const sheet: AttachmentSheet = {
       deliveryId: "del-1",
       salesOrderId: "so-1",
+      quoteNumber: null,
+      buyerPoNumber: null,
+      codCollectionLine: null,
       salesOrderNumber: "SO-2026-0001",
       drNumber: "10452",
       siNumbers: "010, 011",
@@ -60,7 +63,6 @@ describe("standardized invoice numbers — packing list", () => {
       contactPhone: null,
       items: [],
       warrantyNotes: null,
-      banks: [],
       company: {
         registeredName: "HACIEN Information Technology Solutions",
         tradeName: "",
@@ -76,7 +78,6 @@ describe("standardized invoice numbers — packing list", () => {
       versionLine: "Policies v2.2",
       packingDisclaimer: "PACKING LIST / ATTACHMENT ONLY — NOT A BIR-REGISTERED SALES INVOICE, DELIVERY RECEIPT, OR COLLECTION/OFFICIAL RECEIPT. Not valid for claiming input tax; must accompany the official HACIEN Non-VAT Sales Invoice or BIR-registered Delivery Receipt.",
       inputTaxDisclaimer: "THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
-      bankLabel: "HACIEN bank details",
       footerLine: "HACIEN Information Technology Solutions · sales@haciensolutions.com · haciensolutions.com",
       footerMark: "■ HACIEN",
       missing: [],
