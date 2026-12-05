@@ -139,4 +139,16 @@ describe("task B6 — search-pill text space is grown so placeholders fit with m
     const css = read("src/app/globals.css");
     expect(css).toMatch(/\.toolbar \.search-pill \{\s*flex: 1 1 100%;/);
   });
+
+  // Cold-review fix (B6): flex-basis 100% alone did not stop the pill
+  // overflowing — the base rule's 300px min-width floor still applied,
+  // and at a 320px viewport the toolbar content box is only 288px.
+  // The phone rule must reset that floor (capped at 100% of the row);
+  // dropping the reset fails this pin.
+  it("on phone widths the toolbar pill resets the 300px min-width floor so it cannot overflow its row", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(
+      /\.toolbar \.search-pill \{\s*flex: 1 1 100%;[^}]*min-width: min\(calc\(300px \* var\(--ui-scale, 1\)\), 100%\);/,
+    );
+  });
 });

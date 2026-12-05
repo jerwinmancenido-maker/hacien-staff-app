@@ -3965,6 +3965,12 @@ pre.json {
      ~2px of the inner edge, as Contacts did at 390px. */
   .toolbar .search-pill {
     flex: 1 1 100%;
+    /* Cold-review fix (B6): the base 300px min-width floor is never reset
+       above, so at a 320px viewport (288px content box) the pill would
+       overflow by ~12px. Cap the floor at 100% of the row: the scaled
+       300px floor still applies wherever the row is that wide, and the
+       pill can always shrink to its row below that. */
+    min-width: min(calc(300px * var(--ui-scale, 1)), 100%);
   }
   .topbar-search input {
     font-size: calc(14px * var(--ui-text-scale, 1));

@@ -133,7 +133,9 @@ const readLive = (rel: string) => stripComments(read(rel));
 /**
  * The title→placeholder-term mapping is explicit on purpose: a group title
  * with no entry here fails the exhaustive pin loudly, forcing the mapping
- * and GLOBAL_SEARCH_PLACEHOLDER to be updated together with any new group.
+ * and the coverage roster it stands for to be updated together with any
+ * new group. (The placeholder itself is now the summary form and no
+ * longer enumerates the groups, so it does not change with the roster.)
  */
 const GROUP_TITLE_TO_PLACEHOLDER_TERM: Record<string, string> = {
   Quotes: "quotes",
@@ -159,7 +161,7 @@ const extractGroupTitles = (groupsSource: string): string[] => {
   return titles;
 };
 
-describe("201: the global search placeholder names the final coverage, written once", () => {
+describe("201: the global search placeholder summarises the final coverage, written once", () => {
   // B6 (finding 763, N-21 leg) supersedes the enumeration form of this pin:
   // the 6.2 enumeration measured 573px of text against a 198px topbar input
   // at 1280 and 733px against 312px in the Finder at 390 — cut off mid-word
