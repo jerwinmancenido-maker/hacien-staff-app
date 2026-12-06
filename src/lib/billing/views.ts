@@ -783,7 +783,7 @@ export async function list2307(filters: { status?: Withholding2307Status | "ALL"
   });
 }
 
-export async function getBookletView(docType: BookletType = "SI") {
+export async function getBookletView(docType: BookletType = "SI", page = 1) {
   const snap = await getSettingsSnapshot();
   const range =
     docType === "DR"
@@ -855,7 +855,7 @@ export async function getBookletView(docType: BookletType = "SI") {
     .map((c) => ({ invoiceNo: c.number, status: "RECORDED" }));
 
   const typeName = BOOKLET_DOC_TYPES[docType]?.label ?? "Sales Invoice";
-  const grid = bookletGrid(range, [...used, ...claimedOnly], spoiled, typeName);
+  const grid = bookletGrid(range, [...used, ...claimedOnly], spoiled, typeName, page);
 
   return {
     docType,

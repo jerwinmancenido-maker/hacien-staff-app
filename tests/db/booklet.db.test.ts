@@ -240,7 +240,7 @@ describe.skipIf(!env.hasDb)("BIR booklet tracking & spoiled numbers (MySQL)", ()
       await db.bookletSerialClaim.findUnique({ where: { type_number: { type: "SI", number: invoiceNo } } }),
     ).toBeTruthy();
 
-    const view = await getBookletView("SI");
+    const view = await getBookletView("SI", Math.ceil(invoiceNo / 500));
     expect(view.slots.find((s) => s.invoiceNo === invoiceNo)?.status).toBe("used");
     expect(view.nextFree).not.toBe(invoiceNo);
 
@@ -262,10 +262,10 @@ describe.skipIf(!env.hasDb)("BIR booklet tracking & spoiled numbers (MySQL)", ()
 
   it("a claim with no live document counts as used in the booklet view", async () => {
     const invoiceNo = nextInvoice();
-    const before = await getBookletView("SI");
+    const before = await getBookletView("SI", Math.ceil(invoiceNo / 500));
     expect(before.slots.find((s) => s.invoiceNo === invoiceNo)?.status).toBe("free");
     await db.bookletSerialClaim.create({ data: { type: "SI", number: invoiceNo } });
-    const view = await getBookletView("SI");
+    const view = await getBookletView("SI", Math.ceil(invoiceNo / 500));
     expect(view.slots.find((s) => s.invoiceNo === invoiceNo)?.status).toBe("used");
     expect(view.usedCount).toBe(before.usedCount + 1);
     expect(view.freeCount).toBe(before.freeCount - 1);
@@ -357,7 +357,15 @@ describe.skipIf(!env.hasDb)("BIR booklet tracking & spoiled numbers (MySQL)", ()
     expect(await db.bookletSerialClaim.findUnique({ where: { type_number: { type: "SI", number: first } } })).toBeNull();
     expect(await db.bookletSerialClaim.findUnique({ where: { type_number: { type: "SI", number: second } } })).toBeTruthy();
 
-    const view = await getBookletView("SI");
+    let view = await getBookletView("SI", Math.ceil(first / 500));
+    // `second` (= first + 1) sits on the next page when `first` is an exact
+    // multiple of the page size; merge that page's slots in so each serial
+    // is looked up on the page that actually holds it. Counts, next-free
+    // and the warning are range-wide, so they stay read from `view`.
+    if (Math.ceil(second / 500) !== Math.ceil(first / 500)) {
+      const secondPage = await getBookletView("SI", Math.ceil(second / 500));
+      view = { ...view, slots: [...view.slots, ...secondPage.slots] };
+    }
     expect(view.slots.find((s) => s.invoiceNo === first)?.status).toBe("free");
     expect(view.slots.find((s) => s.invoiceNo === second)?.status).toBe("used");
     // One serial still occupied (the new one); old is free again.
@@ -472,20 +480,22 @@ describe.skipIf(!env.hasDb)("BIR booklet tracking & spoiled numbers (MySQL)", ()
       },
       admin,
     );
-    let view = await getBookletView("DR");
+    let view = await getBookletView("DR", Math.ceil(drNo / 500));
     expect(view.slots.find((s) => s.invoiceNo === drNo)?.status).toBe("used");
     expect(view.nextFree).not.toBe(drNo);
     await voidDelivery(del.id, "Wrong DR", admin);
-    view = await getBookletView("DR");
+    view = await getBookletView("DR", Math.ceil(drNo / 500));
     expect(view.slots.find((s) => s.invoiceNo === drNo)?.status).toBe("voided");
     expect(view.nextFree).not.toBe(drNo);
     const spoiledNo = nextInvoice();
     await markBookletNumberSpoiled({ type: "DR", number: spoiledNo, reason: "Torn DR sheet" }, admin, [
       { name: "torn.png", size: dummyPng.length, bytes: dummyPng },
     ]);
-    view = await getBookletView("DR");
+    view = await getBookletView("DR", Math.ceil(spoiledNo / 500));
     expect(view.slots.find((s) => s.invoiceNo === spoiledNo)?.status).toBe("spoiled");
     expect(view.nextFree).not.toBe(spoiledNo);
+    // nextFree is range-wide and sits on an earlier page; fetch its page for the slot lookup below.
+    view = await getBookletView("DR", Math.ceil(view.nextFree! / 500));
     // The property the delivery form's next-free hint relies on.
     expect(view.nextFree).not.toBeNull();
     expect(view.slots.find((s) => s.invoiceNo === view.nextFree!)?.status).toBe("free");

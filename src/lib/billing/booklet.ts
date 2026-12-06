@@ -57,6 +57,33 @@ export function formatBookletNumber(invoiceNo: number): string {
 }
 
 /**
+ * Serials skipped when staff type a booklet number ahead of the next free
+ * one (e.g. typing DR 5000000 when the next free DR is 1). The count is
+ * computed arithmetically -- `typedNo - nextNo` -- and the serial list is
+ * materialised only when the gap is small (<= 8, the threshold the delivery
+ * form's warning switches on between listing the numbers and showing a
+ * range). A wide gap must never build one array element per skipped serial:
+ * that froze the browser tab on wide stored ranges (same OOM class as
+ * finding 1670). `first`/`last` carry the range endpoints the > 8 warning
+ * renders, so they are set whenever count > 0 even when `numbers` is empty.
+ * Stateless computation, so a plain function -- no class.
+ */
+export function skippedBookletSerials(
+  nextNo: number | null | undefined,
+  typedNo: number | null | undefined,
+): { count: number; numbers: number[]; first: number | null; last: number | null } {
+  if (nextNo == null || typedNo == null || typedNo <= nextNo) {
+    return { count: 0, numbers: [], first: null, last: null };
+  }
+  const count = typedNo - nextNo;
+  const numbers: number[] = [];
+  if (count <= 8) {
+    for (let n = nextNo; n < typedNo; n++) numbers.push(n);
+  }
+  return { count, numbers, first: nextNo, last: typedNo - 1 };
+}
+
+/**
  * Display form for a staff-entered booklet serial (DR/CR numbers are stored
  * as the exact string staff typed). The entered text is kept verbatim except
  * its trailing number, which is padded to the print width: "DR-5" renders
@@ -105,12 +132,21 @@ export function bookletLowStockWarning(typeName: string, freeCount: number): str
   return null;
 }
 
-/** Build the grid for Settings /billing/booklet. Numbers outside the range are omitted. */
+/**
+ * Max serials materialised as slot objects in one booklet grid page
+ * (finding 1670). The default booklet range is 1-500, so one page is the
+ * whole grid at default settings; larger ranges are navigated in pages of
+ * this size and never materialised in full.
+ */
+export const BOOKLET_PAGE_SIZE = 500;
+
+/** Build one page of the grid for Settings /billing/booklet. Numbers outside the range are omitted. */
 export function bookletGrid(
   range: BookletRange,
   used: readonly UsedDocSlot[],
   spoiled: readonly SpoiledDocSlot[] = [],
   typeName = "Sales Invoice",
+  page = 1,
 ): {
   slots: BookletSlot[];
   nextFree: number | null;
@@ -119,19 +155,51 @@ export function bookletGrid(
   spoiledCount: number;
   freeCount: number;
   warning: string | null;
+  totalSlots: number;
+  page: number;
+  pageCount: number;
+  pageStart: number;
+  pageEnd: number;
 } {
   const byNo = new Map(used.map((u) => [u.invoiceNo, u]));
   const bySpoiled = new Map(spoiled.map((s) => [s.number, s]));
-  const slots: BookletSlot[] = [];
+  const totalSlots = Math.max(0, range.seriesTo - range.seriesFrom + 1);
+
+  // Counts are computed from the used/spoiled sets alone (set-based,
+  // bounded by the number of recorded documents). Next-free is a bounded
+  // integer scan: it walks plain numbers from the start of the range and
+  // stops at the first unrecorded serial, so it is bounded by the recorded
+  // documents / occupied prefix -- it never materialises one object per
+  // serial in the range. Spoiled wins over used, matching the per-serial
+  // precedence the old full-grid loop applied.
   let usedCount = 0;
   let voidedCount = 0;
   let spoiledCount = 0;
+  for (const n of bySpoiled.keys()) {
+    if (inBookletRange(n, range)) spoiledCount += 1;
+  }
+  for (const [n, row] of byNo) {
+    if (!inBookletRange(n, range) || bySpoiled.has(n)) continue;
+    if (row.status === "VOID") voidedCount += 1;
+    else usedCount += 1;
+  }
   let nextFree: number | null = null;
-
   for (let n = range.seriesFrom; n <= range.seriesTo; n++) {
+    if (!byNo.has(n) && !bySpoiled.has(n)) {
+      nextFree = n;
+      break;
+    }
+  }
+
+  const pageCount = Math.max(1, Math.ceil(totalSlots / BOOKLET_PAGE_SIZE));
+  const clampedPage = Math.min(Math.max(1, Math.floor(page) || 1), pageCount);
+  const pageStart = range.seriesFrom + (clampedPage - 1) * BOOKLET_PAGE_SIZE;
+  const pageEnd = Math.min(range.seriesTo, pageStart + BOOKLET_PAGE_SIZE - 1);
+
+  const slots: BookletSlot[] = [];
+  for (let n = pageStart; n <= pageEnd; n++) {
     const sp = bySpoiled.get(n);
     if (sp) {
-      spoiledCount += 1;
       slots.push({
         invoiceNo: n,
         status: "spoiled",
@@ -140,25 +208,33 @@ export function bookletGrid(
       });
       continue;
     }
-
     const row = byNo.get(n);
     if (!row) {
       slots.push({ invoiceNo: n, status: "free" });
-      if (nextFree === null) nextFree = n;
       continue;
     }
-
     if (row.status === "VOID") {
-      voidedCount += 1;
       slots.push({ invoiceNo: n, status: "voided", billingId: row.id, billingNumber: row.number });
     } else {
-      usedCount += 1;
       slots.push({ invoiceNo: n, status: "used", billingId: row.id, billingNumber: row.number });
     }
   }
 
-  const freeCount = range.seriesTo - range.seriesFrom + 1 - usedCount - voidedCount - spoiledCount;
+  const freeCount = totalSlots - usedCount - voidedCount - spoiledCount;
   const warning = bookletLowStockWarning(typeName, freeCount);
 
-  return { slots, nextFree, usedCount, voidedCount, spoiledCount, freeCount, warning };
+  return {
+    slots,
+    nextFree,
+    usedCount,
+    voidedCount,
+    spoiledCount,
+    freeCount,
+    warning,
+    totalSlots,
+    page: clampedPage,
+    pageCount,
+    pageStart,
+    pageEnd,
+  };
 }

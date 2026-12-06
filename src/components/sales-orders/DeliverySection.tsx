@@ -8,7 +8,7 @@ import { VoidButton } from "@/components/purchasing/DocButtons";
 import { useFormAction } from "@/components/useFormAction";
 import { FileInput } from "@/components/FileInput";
 import { soDeliveryProgress, soPodIncomplete } from "@/lib/sales-orders/delivery";
-import { formatBookletNumber, formatSerialDisplay } from "@/lib/billing/booklet";
+import { formatBookletNumber, formatSerialDisplay, skippedBookletSerials } from "@/lib/billing/booklet";
 import type { FormState } from "@/lib/validation/forms";
 
 const day = (d: Date | string | null | undefined) => {
@@ -185,18 +185,18 @@ export function DeliverySection({
   const drLabel = drDigits ? formatBookletNumber(Number(drDigits)) : "—";
   const nothingChosen = totalPieces <= 0;
   const drTyped = drDigits ? Number(drDigits) : null;
-  const skippedNos: number[] = [];
-  if (drTyped != null && nextDrNo != null && drTyped > nextDrNo) {
-    for (let n = nextDrNo; n < drTyped; n++) skippedNos.push(n);
-  }
+  // Skip count is arithmetic (skippedBookletSerials); the serial list is
+  // materialised only for a small gap (<= 8), so typing a far-forward DR
+  // number on a wide stored range cannot build a huge array per keystroke.
+  const skipped = skippedBookletSerials(nextDrNo, drTyped);
   const skippedText =
-    skippedNos.length === 0
+    skipped.count === 0
       ? ""
-      : skippedNos.length > 8
-        ? `${formatBookletNumber(skippedNos[0]!)}–${formatBookletNumber(skippedNos[skippedNos.length - 1]!)}`
-        : skippedNos.length === 1
-          ? formatBookletNumber(skippedNos[0]!)
-          : `${skippedNos.slice(0, -1).map(formatBookletNumber).join(", ")} and ${formatBookletNumber(skippedNos[skippedNos.length - 1]!)}`;
+      : skipped.count > 8
+        ? `${formatBookletNumber(skipped.first!)}–${formatBookletNumber(skipped.last!)}`
+        : skipped.count === 1
+          ? formatBookletNumber(skipped.numbers[0]!)
+          : `${skipped.numbers.slice(0, -1).map(formatBookletNumber).join(", ")} and ${formatBookletNumber(skipped.numbers[skipped.numbers.length - 1]!)}`;
 
   const e = state.fieldErrors ?? {};
 
@@ -371,7 +371,7 @@ export function DeliverySection({
               </div>
             )}
 
-            {skippedNos.length > 0 && drTyped != null && (
+            {skipped.count > 0 && drTyped != null && (
               <div className="alert warn field full" role="alert">
                 {formatBookletNumber(drTyped)} is not the next free number — {skippedText}{" "}
                 would be skipped, and skipped numbers stay unused. Use{" "}
