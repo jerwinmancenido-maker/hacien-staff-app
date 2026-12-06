@@ -6,6 +6,33 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 24 — Booklet serial release: an admin can free an orphaned booklet number (2026-12-06)
+
+Status: LIVE — deployed 2026-12-06.
+Deployed head: main 0969730a27a9d5df6dec7d85c144dc7e689d3831 (staging → main via PR #513; tree 23e49dc9613e60452917e070d0af72631400f028 — the gated staging tree, with main's release-note history preserved verbatim).
+Deploy completed: 2026-12-06 17:53 PHT.
+Hostinger build: 01a24ac4-b189-715a-9f96-4a2bf31df0d4 (state completed).
+Archive: hsa-0969730-20261206.zip (45,211,654 bytes, sha256 0e1dc6b597b9511917cd885ca5382f7496c78743a35b121beb7eec5040637aea).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed.
+Backup: b95aed674e1628ca9a72dceaa30ded879322ac8838a2cafe42538bb168638e34 — the same-day pre-Release-24 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, login-critical tables present).
+Rollback: redeploy archive hsa-66086a1-20261206.zip (Release 23). No migration in this release, so the Release 23 code serves this release's data unchanged — rollback is a straight archive redeploy.
+PRs: #509 (booklet claim release action, to staging), #512 (APP_RELEASE 23 → 24 with its companion test pins, to staging), and #513 (release to main).
+Migration: NO MIGRATION — no schema change in this release.
+Review: PR #509 passed the full gate at its rebased head 2b9f72ee — the rebased patch is byte-identical to the build-gated patch (range-diff '='), so the build-phase passes carry over unchanged: cold review CLEAN, scenario hunt NO BREAKS, and both mutation proofs (guard disabled → exactly the 5 holder-refusal tests fail; claim lock removed → the concurrency test breaks, giving 2 successes instead of 1 success + 1 refusal + 1 audit row). The gate's full suite read 3,582/3,587, the only failures being the known shared-test-DB serial-collision flake family in the customer-return tests, cleared by a scoped re-run at the same exact head (5/5 PASS); Actions verify run 47631000287 SUCCESS. PR #512 passed at its exact head 7b009419 (417 files / 3,587 tests ALL PASSED, Actions verify 47632845653 SUCCESS). The release head 0969730a received CI run 47634540746 SUCCESS at the exact head. One design decision is recorded in PR #509's body: the codebase hard-blocks deletes except through the symbol-keyed allowance gate in `src/lib/no-delete.ts`, so the claim release is sanctioned as the app's second gated delete path — the gate scoped to exactly `["BookletSerialClaim"]`, admin-only, audited; the two no-delete test pins were extended to name the new file and no assertion was weakened. The post-release delta re-round (Review Board run 130, signed DELTA-COMPLETE 9.5) closes finding 1645 as FIXED on this evidence.
+Known follow-ups (queued for the next fix batch; neither blocks anything): the success message over-promises "free to be claimed again" in the voided-spoiled case — a state no app code can reach today; and a stale header comment in `src/lib/delete-allowance-key.ts` still says "exactly two" importing files where there are now three.
+
+### Added
+- An Admin-only "Release claim" action on the booklet page (#509): when a booklet serial number's (SI/DR/CR) claim is orphaned — the claiming document is gone and the number was never marked spoiled — an admin can now free the number so it can be claimed again. The release runs inside the write transaction behind a lock on the claim row, refuses while any billing, delivery or collection still holds the number in any state (a voided document keeps its claim) or while an active spoiled record holds it, requires a reason, and writes an audit-log entry in the same transaction as the claim is released.
+
+### Changed
+- The sidebar release line now reads "Release 24" (APP_RELEASE 23 → 24 in `src/lib/release.ts`, #512).
+
+### Fixed
+- Finding 1645: an orphaned booklet serial claim — its document deleted, never marked spoiled — could never be released, so the serial number stayed blocked permanently and there was no path in the app to free it. The new Admin-only release action above is the fix.
+
+### Removed
+- Nothing was removed from the app: no feature, data, or setting was dropped by this release. The one deletion this release performs is its purpose: releasing a claim deletes that claim record — admin-only, reason required, and audit-logged in the same transaction.
+
 ## Release 23 — Terms of Sale version line moves to v3.1 (2026-12-06)
 
 Status: LIVE — deployed 2026-12-06.
