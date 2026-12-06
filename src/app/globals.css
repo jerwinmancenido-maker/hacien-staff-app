@@ -3380,6 +3380,12 @@ tr:has(.more-menu-dropdown),
   font-size: calc(15px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text);
+  /* Finding 1669: an unbroken name (no spaces to wrap at) must break
+     inside its own tile instead of running across neighbouring tiles.
+     MASTER v1.5 favours wrapping over truncation for name/copy surfaces
+     (cf. "Never truncate cell copy", "description title wraps"), so the
+     full name stays visible, wrapped — never ellipsised. */
+  overflow-wrap: anywhere;
 }
 .tile-sub {
   font-size: calc(12px * var(--ui-text-scale, 1));
