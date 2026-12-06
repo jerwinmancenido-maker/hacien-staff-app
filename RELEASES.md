@@ -6,6 +6,35 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 23 — Terms of Sale version line moves to v3.1 (2026-12-06)
+
+Status: LIVE — deployed 2026-12-06.
+Deployed head: main 66086a1bb1d3b23550370fa4c7af1bd9ae323810 (staging → main via PR #510; tree d8ab59658488fd3b59822fe194c1f67819c99c1a — the gated staging tree, with the Release 22 entry above preserved).
+Deploy completed: 16:27 PHT.
+Hostinger build: 01a24a75-aa36-707f-96f4-c6d39179c746 (state completed).
+Archive: hsa-66086a1-20261206.zip (45,203,320 bytes, sha256 467a8c8e4dff2ee5c47f5c8be960e51253cee38046047e7b6fb790e1bd729228).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. The sidebar on the live app was read in Jerwin's Chrome after the deploy and shows "HACIEN Staff · Release 23".
+Backup: 87af234fd271475ea8ff8c60ea3ba83d04912eec9fa5210d41f62689b3820622 — the same-day pre-Release-23 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, login-critical tables present).
+Rollback: redeploy archive hsa-262ea25-20261206.zip (Release 22). No migration in this release, so the Release 22 code serves this release's data unchanged — rollback is a straight archive redeploy. The Settings step below is data, not code: rolling the code back does not undo it, and the v3.1 line is the correct wording under either release.
+PRs: #507 (Terms of Sale version-line bump, to staging), #508 (APP_RELEASE 22 → 23 with its companion test pins, to staging), and #510 (release to main).
+Migration: NO MIGRATION — no schema change in this release.
+Review: PR #507 passed the full gate at its exact head c417fa20512a4da96f6a2e395f9ea4eb308c0947, with print proof as a hard gate: before/after prints of a COD quote and a custom-terms quote differ by exactly one line — the version line — with both Point 2 variants byte-identical; cold review CLEAN, and a scenario hunt that caught the live-Settings catch recorded below. PR #508 passed at its exact head 3abf675e with Actions SUCCESS. The release head 66086a1b received CI run 47627137264 SUCCESS at the exact head.
+Live Settings step (part of this deploy, done 2026-12-06 16:31 PHT): live prints read the policy version line from the stored Settings, not from the code default — and the live stored line still read "Terms of Sale v1.1 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies", older than the code's v3 default. After the deploy, the field was set in Settings → App identity to "Terms of Sale v3.1 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies", saved and read back after a reload; it is Settings Version 11, in effect since Dec 6, 2026, 4:31 PM. Documents already issued keep the version line pinned in their own settings snapshot; documents created from now on carry v3.1.
+The unlock for this release: the printed wording has been the v3.1 text while the version line stayed at v3, held until the retained lawyer confirmed v3.1. Jerwin confirmed on 2026-12-06 that the lawyer has read v3.1 and given the go. The three optional refinements suggested by an AI review were not adopted — the go was on the text as written.
+The post-release delta re-round on the Review Board closes findings 128 and 175 as DECIDED on the 2026-12-06 evidence dig (both proven not defects), and records the dig's identified dispositions on findings 119, 134 and 174 without closing them — 119 and 134 are data-completeness records whose fix options are still to be planned, and 174 is pure data variation under one print rule, with no build proposed.
+
+### Added
+- Nothing — this release adds no feature. It carries one version-label fix (below) and the release-number bump.
+
+### Changed
+- The sidebar release line now reads "Release 23" (APP_RELEASE 22 → 23 in `src/lib/release.ts`, #508).
+
+### Fixed
+- The printed policy version line now matches the terms wording that has actually been printing: "Terms of Sale v3.1" instead of v3 (#507 — the single source constant `TERMS_OF_SALE_VERSION` in `src/lib/print/terms-block.ts`, with the seed default, test pins and snapshots moved in lockstep; the two Point 2 texts are byte-identical to before). On the live site the stored Settings line was older still (v1.1) and was brought to the full v3.1 line by the Settings step above, so new live prints now show v3.1.
+
+### Removed
+- Nothing was removed: no feature, data, or setting was dropped by this release.
+
 ## Release 22 — Fix batch: menus, booklet paging, TIN masking, print stamp, search fit, sidebar release line (2026-12-06)
 
 Status: LIVE — deployed 2026-12-06.
