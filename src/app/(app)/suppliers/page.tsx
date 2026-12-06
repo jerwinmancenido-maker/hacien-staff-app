@@ -7,6 +7,7 @@ import { expiryWarningDays, ownersWithExpiringDocuments } from "@/lib/services/b
 import { formatAddress } from "@/lib/addresses/format";
 import { missingBankDetails, SUPPLIER_TAX_TYPES, TAX_TYPE_LABELS } from "@/lib/validation/companies";
 import { formatPeso } from "@/lib/format";
+import { maskTin } from "@/lib/tin-mask";
 import { maskBankAccountNumber, maskSuppliersForViewer } from "@/lib/bank-mask";
 import { resolveSupplierBank } from "@/lib/banks";
 import { supplierPayableBalance } from "@/lib/payables/views";
@@ -69,7 +70,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
       title: x.name,
       subtitle: showTin && x.tin ? (
         <span className="num" style={{ textAlign: "left" }}>
-          {x.tin}
+          {maskTin(x.tin)}
         </span>
       ) : !x.active ? (
         "Inactive"
@@ -88,7 +89,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
         ...(!x.active ? [{ label: "Inactive", tone: "red" as ChipTone }] : []),
       ],
       meta: [
-        ...(showTin ? [{ label: "TIN", value: x.tin ?? "—" }] : []),
+        ...(showTin ? [{ label: "TIN", value: x.tin ? maskTin(x.tin) : "—" }] : []),
         { label: "Terms", value: x.defaultTerms ?? "—" },
         { label: "Address", value: x.addresses[0] ? formatAddress(x.addresses[0]) : "—" },
         {
@@ -112,7 +113,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
       ],
       sortValues: {
         name: x.name,
-        tin: showTin ? (x.tin ?? "") : "",
+        tin: showTin ? maskTin(x.tin) : "",
         tax: TAX_TYPE_LABELS[x.taxType],
         terms: x.defaultTerms ?? "",
         owe: Number(owed),

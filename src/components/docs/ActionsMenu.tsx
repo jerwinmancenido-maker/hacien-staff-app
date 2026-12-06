@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useViewportClamp } from "../useViewportClamp";
 
 export type MenuItem = {
   key: string;
@@ -18,6 +19,7 @@ export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; l
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useViewportClamp<HTMLDivElement>(open);
   // Finding 1648 (fix round): when an item is selected, focus the
   // persistent trigger button BEFORE the item's action runs. The menu
   // item itself is ephemeral — it is removed in the same commit that
@@ -48,7 +50,7 @@ export function ActionsMenu({ items, label = "Actions" }: { items: MenuItem[]; l
         {label} ▾
       </button>
       {open && (
-        <div className="menu" role="menu">
+        <div className="menu" role="menu" ref={dropdownRef}>
           {items.map((i) =>
             i.href ? (
               <Link

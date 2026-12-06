@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { DotsHorizontalIcon } from "./Icons";
+import { useViewportClamp } from "./useViewportClamp";
 
 export type RowMenuItem = {
   label: ReactNode;
@@ -22,6 +23,7 @@ export function RowMenu({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useViewportClamp<HTMLDivElement>(open);
   // Finding 1648 (fix round): when an item is selected, focus the
   // persistent trigger button BEFORE the item's action runs. The menu
   // item itself is ephemeral — it is removed in the same commit that
@@ -73,7 +75,7 @@ export function RowMenu({
         <DotsHorizontalIcon size={16} />
       </button>
       {open && (
-        <div className="row-menu-dropdown" role="menu" tabIndex={-1}>
+        <div className="row-menu-dropdown" role="menu" tabIndex={-1} ref={dropdownRef}>
           {items.map((item, idx) => {
             const className = `row-menu-item${item.danger ? " danger" : ""}`;
             if (item.href) {
