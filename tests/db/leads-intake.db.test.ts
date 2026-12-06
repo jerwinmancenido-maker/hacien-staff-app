@@ -223,6 +223,24 @@ describe("leads intake", () => {
     expect(JSON.stringify(audit?.after)).toContain('"turnstileTokenPresent":true');
   });
 
+  it("never persists a Turnstile token smuggled inside the payload", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const smuggled = `smuggled-${t}-token`;
+    const payload = { ...chatQuotePayload(t), turnstileToken: smuggled };
+    const res = await postLead(request(key.token, { body: envelope(payload), idem: idemKey() }));
+    expect(res.status).toBe(201);
+    const lead = await db.lead.findUnique({ where: { number: (await res.json()).referenceNumber } });
+    const stored = lead?.payloadJson as Record<string, unknown>;
+    expect(stored.turnstileToken).toBeUndefined();
+    expect(JSON.stringify(lead?.payloadJson)).not.toContain(smuggled);
+    expect(stored.name).toBe(payload.name);
+    const audit = await db.auditLog.findFirst({ where: { entityType: "Lead", entityId: lead?.id, action: "create" } });
+    expect(JSON.stringify(audit?.after)).toContain('"turnstileTokenPresent":true');
+  });
+
   it("accepts the form RFQ fixture (no businessAddress key; attachment metadata stored)", async () => {
     if (!env.hasDb) return;
     const admin = await makeUser("costs");

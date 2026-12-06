@@ -106,11 +106,19 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
     fields.body = "Expected a JSON object.";
     return null;
   }
-  const payload = asRecord(root.payload);
-  if (!payload) {
+  const rawPayload = asRecord(root.payload);
+  if (!rawPayload) {
     fields.payload = "A payload object is required.";
     return null;
   }
+  // The token's one legitimate home is the envelope (handled below). If a
+  // sender ever places a turnstileToken inside the payload, the stored copy
+  // drops that key: the raw token is never persisted anywhere (plan §3).
+  const payloadTokenPresent =
+    typeof rawPayload.turnstileToken === "string" && rawPayload.turnstileToken.length > 0;
+  const payload: Record<string, unknown> = payloadTokenPresent
+    ? Object.fromEntries(Object.entries(rawPayload).filter(([k]) => k !== "turnstileToken"))
+    : rawPayload;
 
   const rawType = optString(root.submissionType);
   const submissionType = (SUBMISSION_TYPES as readonly string[]).includes(rawType)
@@ -133,7 +141,8 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
   // Turnstile token is read for presence only and never stored anywhere.
   const antiSpamRaw = root.antiSpamVerification;
   const antiSpamPresent = antiSpamRaw !== undefined && antiSpamRaw !== null;
-  const turnstileTokenPresent = typeof root.turnstileToken === "string" && root.turnstileToken.length > 0;
+  const turnstileTokenPresent =
+    (typeof root.turnstileToken === "string" && root.turnstileToken.length > 0) || payloadTokenPresent;
 
   // --- Payload fields (caps mirror the website's validation) ----------------
   const name = capped(fields, "name", payload.name, STANDARD_CAP, "Name");
