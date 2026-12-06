@@ -57,6 +57,33 @@ export function formatBookletNumber(invoiceNo: number): string {
 }
 
 /**
+ * Serials skipped when staff type a booklet number ahead of the next free
+ * one (e.g. typing DR 5000000 when the next free DR is 1). The count is
+ * computed arithmetically -- `typedNo - nextNo` -- and the serial list is
+ * materialised only when the gap is small (<= 8, the threshold the delivery
+ * form's warning switches on between listing the numbers and showing a
+ * range). A wide gap must never build one array element per skipped serial:
+ * that froze the browser tab on wide stored ranges (same OOM class as
+ * finding 1670). `first`/`last` carry the range endpoints the > 8 warning
+ * renders, so they are set whenever count > 0 even when `numbers` is empty.
+ * Stateless computation, so a plain function -- no class.
+ */
+export function skippedBookletSerials(
+  nextNo: number | null,
+  typedNo: number | null,
+): { count: number; numbers: number[]; first: number | null; last: number | null } {
+  if (nextNo == null || typedNo == null || typedNo <= nextNo) {
+    return { count: 0, numbers: [], first: null, last: null };
+  }
+  const count = typedNo - nextNo;
+  const numbers: number[] = [];
+  if (count <= 8) {
+    for (let n = nextNo; n < typedNo; n++) numbers.push(n);
+  }
+  return { count, numbers, first: nextNo, last: typedNo - 1 };
+}
+
+/**
  * Display form for a staff-entered booklet serial (DR/CR numbers are stored
  * as the exact string staff typed). The entered text is kept verbatim except
  * its trailing number, which is padded to the print width: "DR-5" renders
@@ -138,10 +165,13 @@ export function bookletGrid(
   const bySpoiled = new Map(spoiled.map((s) => [s.number, s]));
   const totalSlots = Math.max(0, range.seriesTo - range.seriesFrom + 1);
 
-  // Counts and next-free are computed from the used/spoiled sets alone
-  // (set-based, bounded by the number of recorded documents) -- never by
-  // walking one object per serial in the range. Spoiled wins over used,
-  // matching the per-serial precedence the old full-grid loop applied.
+  // Counts are computed from the used/spoiled sets alone (set-based,
+  // bounded by the number of recorded documents). Next-free is a bounded
+  // integer scan: it walks plain numbers from the start of the range and
+  // stops at the first unrecorded serial, so it is bounded by the recorded
+  // documents / occupied prefix -- it never materialises one object per
+  // serial in the range. Spoiled wins over used, matching the per-serial
+  // precedence the old full-grid loop applied.
   let usedCount = 0;
   let voidedCount = 0;
   let spoiledCount = 0;

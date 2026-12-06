@@ -357,7 +357,15 @@ describe.skipIf(!env.hasDb)("BIR booklet tracking & spoiled numbers (MySQL)", ()
     expect(await db.bookletSerialClaim.findUnique({ where: { type_number: { type: "SI", number: first } } })).toBeNull();
     expect(await db.bookletSerialClaim.findUnique({ where: { type_number: { type: "SI", number: second } } })).toBeTruthy();
 
-    const view = await getBookletView("SI", Math.ceil(first / 500));
+    let view = await getBookletView("SI", Math.ceil(first / 500));
+    // `second` (= first + 1) sits on the next page when `first` is an exact
+    // multiple of the page size; merge that page's slots in so each serial
+    // is looked up on the page that actually holds it. Counts, next-free
+    // and the warning are range-wide, so they stay read from `view`.
+    if (Math.ceil(second / 500) !== Math.ceil(first / 500)) {
+      const secondPage = await getBookletView("SI", Math.ceil(second / 500));
+      view = { ...view, slots: [...view.slots, ...secondPage.slots] };
+    }
     expect(view.slots.find((s) => s.invoiceNo === first)?.status).toBe("free");
     expect(view.slots.find((s) => s.invoiceNo === second)?.status).toBe("used");
     // One serial still occupied (the new one); old is free again.
