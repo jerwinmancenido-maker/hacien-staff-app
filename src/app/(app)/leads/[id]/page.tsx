@@ -65,7 +65,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       <RecordBreadcrumbLabel label={lead.number} />
       <PageHeader
         title={lead.number}
-        subtitle={`Website ${LEAD_TYPE_LABELS[lead.submissionType].toLowerCase()} · received ${formatDateTime(lead.createdAt)} via ${lead.sourceSurface}.`}
+        subtitle={`Website ${LEAD_TYPE_LABELS[lead.submissionType]} · received ${formatDateTime(lead.createdAt)} via ${lead.sourceSurface}.`}
         actions={
           <Chip tone={lead.status === "RECEIVED" ? "amber" : lead.status === "COMPLETED" ? "green" : "grey"}>
             {LEAD_STATUS_LABELS[lead.status]}
