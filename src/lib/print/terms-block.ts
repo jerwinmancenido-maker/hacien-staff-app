@@ -23,8 +23,9 @@
 // own text plus the Option 3A anti-fraud sentence; the printed Remarks row
 // is generated from the same structured term and free-text notes are
 // stripped of unlinked payment-term words, so the two can never contradict.
-// Locking the printed Terms of Sale as v3.1 still awaits Jerwin's separate
-// retained-lawyer confirmation — do not bump the printed version line.
+// The printed Terms of Sale was locked as v3.1 on 2026-12-06, on the
+// retained lawyer's confirmation of the v3.1 text (approved as-is; the
+// Point 2 wording itself did not change in the bump).
 
 import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 import type { Settings } from "@/lib/settings/schema";
@@ -35,11 +36,12 @@ import type { Settings } from "@/lib/settings/schema";
  * 2026-11-06). The footer policy version line names this version
  * (POLICY_VERSION_LINE is composed from it, and the settings seed
  * default is pinned equal by tests), so the block and the line cannot
- * drift apart silently again (finding 1644). Locking the printed Terms
- * as v3.1 still awaits the retained lawyer's confirmation — do not
- * bump this to v3.1.
+ * drift apart silently again (finding 1644). The block's Point 2 has
+ * printed the v3.1 wording since 2026-11-23; the version line was
+ * locked as v3.1 on 2026-12-06, when the retained lawyer confirmed the
+ * v3.1 text as-is.
  */
-export const TERMS_OF_SALE_VERSION = "v3" as const;
+export const TERMS_OF_SALE_VERSION = "v3.1" as const;
 
 export const TERMS_AND_CONDITIONS_HEADING = "TERMS AND CONDITIONS" as const;
 
@@ -289,9 +291,9 @@ const CUSTOM_TERMS_ANTI_FRAUD =
  * COD Point 2 — Option 1A, approved by Jerwin 2026-11-23 on the OpenBot
  * lawyer's recommendation. This constant is the ONLY place the COD wording
  * lives: Point 2 for a COD quote is exactly this text, and the 50%
- * down-payment sentence never prints alongside it. Locking the printed
- * Terms of Sale as v3.1 still awaits Jerwin's separate retained-lawyer
- * confirmation.
+ * down-payment sentence never prints alongside it. This wording is
+ * part of the Terms of Sale locked as v3.1 on 2026-12-06 (retained
+ * lawyer's confirmation; the wording itself is unchanged by the lock).
  */
 export const COD_POINT2_TEXT =
   "Payment: 100% Cash on Delivery (COD) upon release of goods (checks clear before payment is final). Software and special orders: 100% before we order. Pay by cash or check payable to the name on this document only to our authorized delivery representative (against an official HACIEN Sales Invoice or Collection Receipt), or by bank transfer only to the account printed on this document.";

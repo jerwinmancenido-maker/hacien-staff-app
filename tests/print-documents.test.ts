@@ -470,7 +470,7 @@ describe("Q12 prints legal terms, validity, payment terms, tax line, QR and poli
     expect(POLICIES_URL).toBe("https://haciensolutions.com/policies");
     expect(TERMS_URL).toBe("https://haciensolutions.com/policies");
     expect(POLICY_VERSION_LINE).toBe(
-      "Terms of Sale v3 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies",
+      "Terms of Sale v3.1 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies",
     );
   });
 
