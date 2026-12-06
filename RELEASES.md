@@ -6,6 +6,38 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 22 — Fix batch: menus, booklet paging, TIN masking, print stamp, search fit, sidebar release line (2026-12-06)
+
+Status: LIVE — deployed 2026-12-06.
+Deployed head: main ae2862cebeed1e7629ab9a9da6256c0a9c81fffc (staging → main via PR #505; gated head staging 262ea25d8cb742db41a6c66d01e0b6b61cd9c1ad — merge tree proven equal to the gated staging tree d9c7306390f32b34636e8b0846cf812027999dec by git merge-tree before the merge).
+Deploy completed: 13:34 PHT.
+Hostinger build: 01a249d7-8ee3-707b-9d7e-4eda3267a4ca (state completed).
+Archive: hsa-262ea25-20261206.zip (45,201,205 bytes, sha256 b8fe9e8b8ffb0ba1adf4bce59e1a2d3947e701223c8c89dd4e3dd7f414cc55d0).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed.
+Backup: 99692b7a6d35ffc82b544f3a53b73b83f7a482db5cc7a7d6b42537a86d8cc6ee — the same-day pre-Release-22 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, login-critical tables present).
+Rollback: redeploy archive hsa-3e59bd2-20261205.zip (Release 21). No migration in this release, so the Release 21 code serves this release's data unchanged — rollback is a straight archive redeploy.
+PRs: #497 (B3 tile titles), #498 (B1 menu clamp + click ownership), #499 (B6 search placeholders), #500 (minimatch bump), #501 (B4 supplier-TIN masking), #502 (clarity sidebar release line), #503 (B5 print stamp), #504 (B2 booklet paging) — all to staging — and #505 (release to main). B7 (finding 714, Backups leg) was evidence-only and carries no PR.
+Migration: NO MIGRATION — no schema change in this release. `prisma/schema.prisma` and `prisma/migrations/` do not appear in the release diff (25 files), verified from the diff file list in PR #505.
+Review: every batch PR passed the full gate at its own exact head plus an independent cold review and scenario hunt during the build phase. The release head 262ea25d received its own passes: CI run 47609230470 SUCCESS at the exact head (verify job green), a cold review of the full release diff CLEAN (review-release22-cold.md; two non-blocking observations — the lockfile carries npm dev-flag churn beyond the one minimatch version change, and one search-affordances test pin was deliberately replaced with an exact-match pin, documented in the code), and a scenario hunt NO BREAKS (review-release22-hunt.md) covering migration safety, rollback compatibility, the booklet paging + dropped save-cap decision, and the TIN masking surfaces. The hunt adds one rollback-runbook note: if an admin widens a booklet range while Release 22 is live and the release then rolls back, narrow the range in Settings around the rollback — Release 21's unpaged grid has the same wide-range memory exposure this release fixes (a pre-existing Release 21 behaviour, not something this release introduces). The post-release delta re-round on the Review Board closes this batch's findings: 1668, 1669, 1670, the 51/214 stamp leg, the 763 N-21 leg, the 162 TIN follow-up leg, and 714 on evidence.
+Known follow-ups (named, none blocks this release): the purchase-order detail page still shows the supplier TIN in full — this release masks the suppliers list and top search only; the PO page is the one remaining unmasked surface and is a named follow-up for the delta re-round. Finding 225 (native date inputs render in each browser's locale) was closed by decision on 2026-12-05 — KEEP, no build — and files as DECIDED at the delta re-round, together with findings 1419/1420 (rounding artefacts of a one-off ARTA report PDF, proposed DECIDED under Jerwin's 2026-12-03 ruling). Residuals 119/128/134/174/175 remain open, still waiting on the data named in the improvement plan.
+
+### Added
+- The sidebar now shows which release the app is running — "Release 22" — read from one place in the code (`src/lib/release.ts`, APP_RELEASE), so the version is visible in the app for the first time (#502).
+
+### Changed
+- minimatch, a file-matching library used only by the build and test tools, moves from 11.0.5 to 11.0.10 (lockfile only, #500). It clears a known advisory (GHSA-cf2h-pxjq-68xw — a crafted pattern could make the matcher grind); it never runs in the live app and changes no app behaviour.
+
+### Fixed
+- Dropdown menus (Actions, More, row menus) now stay inside the screen at every width — including the 641–768px band — and an open menu owns its clicks, so a tap on a menu item can no longer land on the row underneath and open the wrong record (findings 1668 and the 1654 residual band, #498).
+- The booklet page now shows a very large series range one page at a time instead of building every slot at once, so a wide range can no longer exhaust the app's memory and kill the page (finding 1670, #504). The delivery skipped-serial count is now computed arithmetically and matches the paged grid (#504).
+- Tile titles with long unbroken text now wrap inside their own tile instead of spilling across the neighbouring tiles (finding 1669, #497).
+- Supplier TINs are now masked on the suppliers list and in the top search results, the same masking the rest of the app already used (finding 162 follow-up, #501).
+- The DRAFT / VOID stamp on printed documents now repeats on every page instead of appearing on page 1 only, so no later page of a draft or voided document can pass as final (findings 51/214 residual leg, #503).
+- Search box placeholder text now renders whole, with its margin, at phone and desktop widths instead of being cut off (finding 763, N-21 leg, #499).
+
+### Removed
+- The save-time cap on the booklet series range is removed (#504): a wide stored range is legitimate data, and the paged grid — not a save cap — is the fix for the memory problem. Nothing else was removed: no feature, data, or setting was dropped by this release.
+
 ## Release 21 — Documents sub-tabs on the sales order page (2026-12-05)
 
 Status: LIVE — deployed 2026-12-05.
