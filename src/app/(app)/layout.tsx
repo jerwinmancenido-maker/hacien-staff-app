@@ -27,6 +27,7 @@ import { NotificationsBell } from "@/components/NotificationsBell";
 import { SoundSwitch } from "@/components/SoundSwitch";
 import { getNotifications } from "@/lib/notifications";
 import { countPaidStoreOrders } from "@/lib/store-orders/views";
+import { APP_RELEASE } from "@/lib/release";
 import { TopbarSearch } from "@/components/TopbarSearch";
 import { FinderPalette } from "@/components/FinderPalette";
 import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
@@ -120,6 +121,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="strong">{user.name}</div>
           <div className="small muted">{roleLabel(user)}</div>
         </div>
+      </div>
+      <div className="small muted" style={{ padding: "0 8px 4px" }}>
+        HACIEN Staff · Release {APP_RELEASE}
       </div>
     </>
   );

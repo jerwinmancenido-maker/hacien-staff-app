@@ -6,6 +6,33 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 21 — Documents sub-tabs on the sales order page (2026-12-05)
+
+Status: LIVE — deployed 2026-12-05.
+Deployed head: main 3e59bd2165896ca563c25dfd62c0109de1485b68 (staging → main via PR #495; merge tree verified equal to the gated tree).
+Deploy completed: 2026-12-05 17:09 PHT.
+Hostinger build: 01a24576-3652-706d-9cf9-44781173fff3 (state completed).
+Archive: hsa-3e59bd2-20261205.zip (45,185,124 bytes, sha256 71d3705ed58cbca81b9fda63774f9185049a447c71fcabd7b4df468eaf79706d).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. The Documents tab itself sits behind sign-in, so the new sub-tab row was not directly re-read on the live page; the deployed archive was built from the exact tree that passed the gate and both review passes, and the sub-tab surface was screenshot-proven at PR #493.
+Backup: c2692e741470f2415b5399cd9e7709907446ac05a88b5dedac38d99362ae4599 — the same-day pre-Release-21 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, login-critical tables present).
+Rollback: redeploy archive hsa-bae3c48-20261205.zip (Release 20).
+PRs: #493 (Documents sub-tabs, to staging) and #495 (release to main).
+Migration: NO MIGRATION — no schema change in this release.
+Review: PR #493 passed at its own head c6187c78 (full gate 409 files / 3,540 tests green, cold review CLEAN, scenario hunt NO BREAKS 8/8, Actions verify SUCCESS, desktop + 390px captures analyzed). The release head 7c852786 received its own passes: CI run 47499962676 SUCCESS at the exact head, a cold review of the release diff CLEAN, and a scenario hunt NO BREAKS (9 areas, ~15 cases). The release diff is exactly three files: the sub-tabs page change, its test, and the Release 20 entry above catching up on main (merged to staging after Release 20 shipped — the same catch-up pattern Release 20's release had with Release 19's entry).
+
+### Added
+- The sales order Documents tab now carries a sub-tab row — Source | Billings | Collections | Delivery receipts | Purchase orders, each with its count in the same badge style as the top-level tabs — and shows one document type at a time instead of one long stacked card (#493).
+
+### Changed
+- The Overview card's "View billings →" link now lands on the Billings sub-tab of the Documents tab, so it still opens the billings list directly (#493).
+- Nothing else changed: every document, link and table column is exactly as before.
+
+### Fixed
+- Nothing — this release carries no defect fix. It is the sub-tabs improvement Jerwin asked for from his SO-2026-0005 screenshot: the five stacked sections sat open all at once and the empty ones got in the way.
+
+### Removed
+- Nothing was removed: no feature, data, or setting was dropped by this release. All five sections are still there — each under its own sub-tab.
+
 ## Release 20 — Done Review fix wave: the run-122 findings, fixed (2026-12-05)
 
 Status: LIVE — deployed 2026-12-05.
