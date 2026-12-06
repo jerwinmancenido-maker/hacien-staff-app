@@ -461,7 +461,7 @@ export const settingsSections = {
     policiesUrl: z.string().trim().min(1, "Policies URL is required.").max(191),
     /** The same link as shown in print footers. */
     policiesDisplayHost: z.string().trim().min(1, "Policies display host is required.").max(191),
-    /** "Terms of Sale v3 · …" footer line on customer-facing prints. */
+    /** "Terms of Sale v3.1 · …" footer line on customer-facing prints. */
     policyVersionLine: z.string().trim().min(1, "Policy version line is required.").max(500),
     /** Default SMS sender ID; env UNISMS_SENDER_ID still overrides at send time. */
     smsSenderId: z.string().trim().min(1, "SMS sender ID is required.").max(40),
