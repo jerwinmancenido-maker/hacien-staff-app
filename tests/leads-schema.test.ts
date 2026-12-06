@@ -100,6 +100,16 @@ describe("lead schema + migration pins", () => {
     expect(docType).toContain("LEAD");
   });
 
+  it("visitor-text columns hold the website's 600-char standard cap", () => {
+    // Cold-review M1: phone / tin / targetDate at 64/191 would 500 a lead the
+    // website's own validator accepted at the 600 standard cap.
+    const sql = read("prisma/migrations/20261206183000_add_lead_tables/migration.sql");
+    for (const col of ["phone", "tin", "targetDate", "name", "companyName", "email"]) {
+      const width = col === "email" ? 254 : 600;
+      expect(sql).toContain(`\`${col}\` VARCHAR(${width})`);
+    }
+  });
+
   it("the migration is additive only (enum append + two new tables)", () => {
     const sql = read("prisma/migrations/20261206183000_add_lead_tables/migration.sql");
     expect(sql).toContain("CREATE TABLE `Lead`");

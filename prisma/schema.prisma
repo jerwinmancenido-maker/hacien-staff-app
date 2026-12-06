@@ -2552,16 +2552,16 @@ model Lead {
   // visitor confirms it).
   name             String             @db.VarChar(600)
   email            String             @default("") @db.VarChar(254)
-  phone            String             @default("") @db.VarChar(64)
+  phone            String             @default("") @db.VarChar(600)
   companyName      String             @default("") @db.VarChar(600)
   position         String             @default("") @db.VarChar(600)
   businessType     String             @default("") @db.VarChar(600)
   procurementType  String             @default("") @db.VarChar(600)
   businessAddress  String             @db.Text
-  tin              String             @default("") @db.VarChar(64)
+  tin              String             @default("") @db.VarChar(600)
   buyerReference   String             @default("") @db.VarChar(600)
   location         String             @default("") @db.VarChar(600)
-  targetDate       String             @default("") @db.VarChar(191)
+  targetDate       String             @default("") @db.VarChar(600)
   budgetRange      String             @default("") @db.VarChar(600)
   inquiryType      String             @default("") @db.VarChar(600)
   message          String             @db.Text
