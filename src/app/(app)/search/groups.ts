@@ -141,7 +141,7 @@ export async function getTopSearchResults(q: string, user: PermissionUser): Prom
         id: r.id,
         href: `/suppliers/${r.id}`,
         primary: r.name,
-        secondary: showTin && r.tin ? r.tin : "—",
+        secondary: showTin && r.tin ? maskTin(r.tin) : "—",
         status: r.active ? "Active" : "Inactive",
       })),
     },
