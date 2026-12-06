@@ -124,6 +124,8 @@ export function auditRecordLink(entityType: string, entityId: string | null, act
       return `/billing/billings/${entityId}`;
     case "Collection":
       return `/billing/collections/${entityId}`;
+    case "Lead":
+      return `/leads/${entityId}`;
     default:
       return undefined;
   }
