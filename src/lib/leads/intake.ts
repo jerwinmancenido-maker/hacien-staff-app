@@ -10,6 +10,10 @@
 //    on the callback path; company never required);
 //  - field caps mirror the website's own validation (600 standard / 4,000
 //    long-text / 254 email) so anything the website accepts, the ERP accepts;
+//    the fields landing in narrower columns cap at those widths instead
+//    (sourceSurface 40, submitterIp 64, attachmentType 191,
+//    agreementAcceptedAt 64) — an over-cap value is a fields-map 400,
+//    never a DB-width 500;
 //  - anti-spam is Option B: the antiSpamVerification block is stored
 //    verbatim and stamped ASSERTED_UNVERIFIED (NOT_ASSERTED when absent);
 //    the raw Turnstile token is read-and-dropped — only its presence is
@@ -38,6 +42,8 @@ export const LEAD_DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const STANDARD_CAP = 600;
 const LONG_CAP = 4000;
 const EMAIL_CAP = 254;
+/** Signed-Int column domain (requirementCount, attachmentSizeKb). */
+const INT32_MAX = 2_147_483_647;
 const SUBMISSION_TYPES: readonly LeadSubmissionType[] = ["RFQ", "SUPPORT", "CONTACT"];
 /** The website's callback builder sends payload.type exactly like this. */
 const CALLBACK_TYPE = "Callback Request";
@@ -61,9 +67,19 @@ function capped(fields: Fields, key: string, v: unknown, cap: number, label: str
   return s;
 }
 
-function firstNonEmpty(...values: string[]): string {
-  for (const v of values) if (v) return v;
-  return "";
+/** First non-empty raw value of a fallback chain, with the key + label of
+ * the WINNING field. Fallback validation is lazy: only the winner is
+ * capped, so an over-cap value sitting in an unused fallback cannot
+ * refuse a lead whose winning value is valid. */
+function firstNonEmptyRaw(
+  entries: ReadonlyArray<{ key: string; label: string; value: unknown }>,
+): { key: string; label: string; value: string } {
+  for (const e of entries) {
+    const s = optString(e.value);
+    if (s) return { key: e.key, label: e.label, value: s };
+  }
+  const first = entries[0];
+  return { key: first?.key ?? "", label: first?.label ?? "", value: "" };
 }
 
 export interface ParsedLead {
@@ -90,8 +106,8 @@ export interface ParsedLead {
   inquiryType: string;
   message: string;
   requirementCount: number | null;
-  attachmentName: string;
-  attachmentType: string;
+  attachmentName: string | null;
+  attachmentType: string | null;
   attachmentSizeKb: number | null;
   agreementAcceptedAt: string | null;
   agreementPolicyVersions: string | null;
@@ -132,9 +148,9 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
   const isCallback = payloadType === CALLBACK_TYPE;
 
   // --- Envelope ------------------------------------------------------------
-  const sourceSurface = capped(fields, "sourceSurface", root.sourceSurface, STANDARD_CAP, "Source") || "WEBSITE";
+  const sourceSurface = capped(fields, "sourceSurface", root.sourceSurface, 40, "Source") || "WEBSITE";
   const sourceUrl = capped(fields, "sourceUrl", root.sourceUrl, LONG_CAP, "Source URL");
-  const submitterIp = capped(fields, "submitterIp", submitter?.ip, STANDARD_CAP, "Submitter IP");
+  const submitterIp = capped(fields, "submitterIp", submitter?.ip, 64, "Submitter IP");
   const userAgent = capped(fields, "userAgent", clientMeta?.userAgent, LONG_CAP, "User agent");
 
   // Anti-spam (Option B): the verification block is stored verbatim; the raw
@@ -165,11 +181,12 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
     else if (phone.replace(/\D/g, "").length < 7) fields.phone = "Enter a usable phone number.";
   }
 
-  const companyName = firstNonEmpty(
-    capped(fields, "company", payload.company, STANDARD_CAP, "Company"),
-    capped(fields, "companyName", payload.companyName, STANDARD_CAP, "Company"),
-    capped(fields, "organizationName", payload.organizationName, STANDARD_CAP, "Company"),
-  );
+  const companyWin = firstNonEmptyRaw([
+    { key: "company", label: "Company", value: payload.company },
+    { key: "companyName", label: "Company", value: payload.companyName },
+    { key: "organizationName", label: "Company", value: payload.organizationName },
+  ]);
+  const companyName = capped(fields, companyWin.key, companyWin.value, STANDARD_CAP, companyWin.label);
   const position = capped(fields, "position", payload.position, STANDARD_CAP, "Position");
   const businessType = capped(fields, "businessType", payload.businessType, STANDARD_CAP, "Business type");
   const procurementType = capped(fields, "procurementType", payload.procurementType, STANDARD_CAP, "Procurement type");
@@ -182,27 +199,40 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
   const budgetRange = capped(fields, "budgetRange", payload.budgetRange, STANDARD_CAP, "Budget range");
   const inquiryType = capped(fields, "inquiryType", payload.inquiryType, STANDARD_CAP, "Inquiry type");
 
-  const message = firstNonEmpty(
-    capped(fields, "message", payload.message, LONG_CAP, "Message"),
-    capped(fields, "notes", payload.notes, LONG_CAP, "Notes"),
-    capped(fields, "need", payload.need, LONG_CAP, "Need"),
-    capped(fields, "details", payload.details, LONG_CAP, "Details"),
-  );
+  const messageWin = firstNonEmptyRaw([
+    { key: "message", label: "Message", value: payload.message },
+    { key: "notes", label: "Notes", value: payload.notes },
+    { key: "need", label: "Need", value: payload.need },
+    { key: "details", label: "Details", value: payload.details },
+  ]);
+  const message = capped(fields, messageWin.key, messageWin.value, LONG_CAP, messageWin.label);
 
   let requirementCount: number | null = null;
-  if (typeof payload.requirementCount === "number" && Number.isInteger(payload.requirementCount) && payload.requirementCount >= 0) {
-    requirementCount = payload.requirementCount;
+  if (typeof payload.requirementCount === "number" && Number.isInteger(payload.requirementCount)) {
+    if (payload.requirementCount < 0 || payload.requirementCount > INT32_MAX) {
+      fields.requirementCount = "Requirement count is out of range.";
+    } else {
+      requirementCount = payload.requirementCount;
+    }
   } else if (Array.isArray(payload.requirementBlocks)) {
     requirementCount = payload.requirementBlocks.length;
   }
 
-  const attachmentName = capped(fields, "attachmentName", payload.attachmentName, STANDARD_CAP, "Attachment name");
-  const attachmentType = capped(fields, "attachmentType", payload.attachmentType, STANDARD_CAP, "Attachment type");
+  const attachmentName =
+    capped(fields, "attachmentName", payload.attachmentName, STANDARD_CAP, "Attachment name") || null;
+  const attachmentType =
+    capped(fields, "attachmentType", payload.attachmentType, 191, "Attachment type") || null;
   let attachmentSizeKb: number | null = null;
   if (typeof payload.attachmentSizeKb === "number" && Number.isFinite(payload.attachmentSizeKb)) {
-    attachmentSizeKb = Math.round(payload.attachmentSizeKb);
+    const rounded = Math.round(payload.attachmentSizeKb);
+    if (rounded < 0 || rounded > INT32_MAX) {
+      fields.attachmentSizeKb = "Attachment size is out of range.";
+    } else {
+      attachmentSizeKb = rounded;
+    }
   }
-  const agreementAcceptedAt = optString(payload.agreementAcceptedAt) || null;
+  const agreementAcceptedAt =
+    capped(fields, "agreementAcceptedAt", payload.agreementAcceptedAt, 64, "Agreement accepted at") || null;
   const agreementPolicyVersions = optString(payload.agreementPolicyVersions) || null;
 
   if (!submissionType || Object.keys(fields).length > 0) return null;
@@ -248,35 +278,56 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
  * target, and a miss simply stores no ids.
  */
 async function proposeLeadMatch(parsed: ParsedLead): Promise<{ customerId: string | null; contactId: string | null }> {
-  if (parsed.email) {
-    const contact = await db.contact.findFirst({
-      where: { email: parsed.email },
+  const none = { customerId: null, contactId: null };
+
+  // The store pattern's byContact, verbatim in discipline: only live,
+  // customer-linked contacts count, in a deterministic order (main
+  // contact first, then oldest), and the step proposes only when every
+  // matching contact belongs to ONE distinct customer. An ambiguous
+  // step is terminal — no proposal, and no fall-through to a weaker
+  // signal on the strength of a different field.
+  async function byContact(
+    where: Prisma.ContactWhereInput,
+  ): Promise<{ customerId: string | null; contactId: string | null } | null> {
+    const contacts = await db.contact.findMany({
+      where: { ...where, customerId: { not: null }, active: true, archivedAt: null },
+      orderBy: [{ isMain: "desc" }, { createdAt: "asc" }],
+      take: 10,
       select: { id: true, customerId: true },
     });
-    if (contact) return { customerId: contact.customerId, contactId: contact.id };
+    if (contacts.length === 0) return null;
+    const customerIds = [...new Set(contacts.map((c) => c.customerId))];
+    if (customerIds.length !== 1) return none;
+    const onlyCustomerId = customerIds[0];
+    if (!onlyCustomerId) return none;
+    const contact = contacts.find((c) => c.customerId === onlyCustomerId);
+    return contact ? { customerId: onlyCustomerId, contactId: contact.id } : null;
+  }
+
+  if (parsed.email) {
+    const hit = await byContact({ email: parsed.email });
+    if (hit) return hit;
   }
   if (parsed.phone) {
-    const contact = await db.contact.findFirst({
-      where: { phone: parsed.phone },
-      select: { id: true, customerId: true },
-    });
-    if (contact) return { customerId: contact.customerId, contactId: contact.id };
+    const hit = await byContact({ phone: parsed.phone });
+    if (hit) return hit;
   }
   const candidateName = parsed.companyName || parsed.name;
   if (candidateName) {
-    const customer = await db.customer.findFirst({
-      where: { name: candidateName },
+    const named = await db.customer.findMany({
+      where: { name: candidateName, active: true, archivedAt: null },
+      take: 2,
       select: { id: true },
     });
-    if (customer) return { customerId: customer.id, contactId: null };
+    if (named.length === 1) return { customerId: named[0]?.id as string, contactId: null };
     const all = await db.customer.findMany({
-      where: { active: true },
+      where: { active: true, archivedAt: null },
       select: { id: true, name: true, active: true },
     });
     const near = findNearNameMatches(all, candidateName);
     if (near.length === 1) return { customerId: near[0]?.id as string, contactId: null };
   }
-  return { customerId: null, contactId: null };
+  return none;
 }
 
 function manilaYear(d: Date): number {
@@ -373,10 +424,13 @@ export async function createLeadFromApi(
           matchedCustomerId: match.customerId,
           matchedContactId: match.contactId,
         },
-        select: leadSelect,
+        select: { ...leadSelect, createdAt: true },
       });
+      // The receipt event carries the lead's own createdAt, so the
+      // timeline's first event and the track read's receivedAt (the same
+      // column) are one instant, not two DB-clock reads a beat apart.
       await tx.leadStatusEvent.create({
-        data: { leadId: lead.id, status: "RECEIVED", byUserId: actor.id },
+        data: { leadId: lead.id, status: "RECEIVED", at: lead.createdAt, byUserId: actor.id },
       });
       await writeAudit(tx, {
         userId: actor.id,

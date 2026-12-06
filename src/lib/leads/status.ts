@@ -51,11 +51,19 @@ export async function changeLeadStatus(id: string, next: LeadStatus, actor: Lead
   return { status: next };
 }
 
+/** Bulk cap: four list pages (LEAD_PAGE_SIZE 25 x 4) per submit. It
+ * bounds one request's sequential per-lead transactions; ids past the
+ * cap are reported back as truncated, never silently dropped. */
+export const LEAD_BULK_MAX_IDS = 100;
+
 export async function bulkChangeLeadStatus(ids: string[], next: LeadStatus, actor: LeadStatusActor) {
   assertCan(actor, "edit_data");
+  const unique = [...new Set(ids)];
+  const batch = unique.slice(0, LEAD_BULK_MAX_IDS);
+  const truncated = unique.length - batch.length;
   let changed = 0;
   const skipped: string[] = [];
-  for (const id of ids) {
+  for (const id of batch) {
     try {
       await changeLeadStatus(id, next, actor);
       changed += 1;
@@ -63,5 +71,5 @@ export async function bulkChangeLeadStatus(ids: string[], next: LeadStatus, acto
       skipped.push(id);
     }
   }
-  return { changed, skipped };
+  return { changed, skipped, truncated };
 }

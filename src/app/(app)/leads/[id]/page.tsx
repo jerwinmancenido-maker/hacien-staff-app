@@ -32,6 +32,7 @@ const SHOWN_PAYLOAD_KEYS = new Set([
   "targetDate",
   "attachmentName",
   "attachmentSizeKb",
+  "attachmentType",
   "agreementAcceptedAt",
   "agreementPolicyVersions",
   "antiSpamVerification",
@@ -183,6 +184,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           <dd>
             {lead.sourceSurface}
             {lead.sourceUrl ? ` · ${lead.sourceUrl}` : ""}
+            {lead.userAgent ? ` · ${lead.userAgent}` : ""}
           </dd>
           {lead.submitterIp && (
             <>

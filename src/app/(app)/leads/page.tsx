@@ -24,15 +24,42 @@ const TYPES = Object.keys(LEAD_TYPE_LABELS) as LeadSubmissionType[];
 export default async function LeadsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; type?: string; page?: string }>;
+  searchParams: Promise<{
+    status?: string;
+    type?: string;
+    page?: string;
+    bulkChanged?: string;
+    bulkSkipped?: string;
+    bulkTruncated?: string;
+  }>;
 }) {
   const user = await requirePagePermission("view");
   const canEdit = can(user, "edit_data");
   const sp = await searchParams;
   const status = STATUSES.includes(sp.status as LeadStatus) ? (sp.status as LeadStatus) : null;
   const type = TYPES.includes(sp.type as LeadSubmissionType) ? (sp.type as LeadSubmissionType) : null;
-  const page = Math.max(1, Number(sp.page ?? "1") || 1);
-  const { rows, total, totalPages } = await listLeads({ status, type, page });
+  const requestedPage = Math.max(1, Number(sp.page ?? "1") || 1);
+  const { rows, total, totalPages, page } = await listLeads({ status, type, page: requestedPage });
+
+  // The bulk action redirects back with its outcome counts; render them
+  // once as a notice (the params ride along only on that redirect).
+  const bulkChanged =
+    sp.bulkChanged !== undefined && sp.bulkChanged !== "" ? Number(sp.bulkChanged) : null;
+  const bulkNotice =
+    bulkChanged !== null && Number.isFinite(bulkChanged)
+      ? (() => {
+          const skipped = Number(sp.bulkSkipped ?? 0) || 0;
+          const truncated = Number(sp.bulkTruncated ?? 0) || 0;
+          const parts = [`${bulkChanged} lead${bulkChanged === 1 ? "" : "s"} updated.`];
+          if (skipped > 0) {
+            parts.push(`${skipped} skipped — already in that status or no longer there.`);
+          }
+          if (truncated > 0) {
+            parts.push(`${truncated} more were not processed — the bulk limit is 100 leads at a time.`);
+          }
+          return { warn: skipped > 0 || truncated > 0, text: parts.join(" ") };
+        })()
+      : null;
 
   const hrefFor = (p: number) => {
     const q = new URLSearchParams();
@@ -107,6 +134,11 @@ export default async function LeadsPage({
     <>
       <ListScrollRestore />
       <PageHeader title="Leads" subtitle="Website submissions, newest first." />
+      {bulkNotice && (
+        <div className={bulkNotice.warn ? "alert warn" : "alert ok"} role="status">
+          {bulkNotice.text}
+        </div>
+      )}
       <div className="toolbar" role="group" aria-label="Filter by status">
         <Link className={`filter-chip${!status ? " active" : ""}`} href={chipHref({ status: null })}>
           All
@@ -138,6 +170,8 @@ export default async function LeadsPage({
         />
       ) : canEdit ? (
         <form action={bulkChangeLeadStatusAction}>
+          <input type="hidden" name="filterStatus" value={status ?? ""} />
+          <input type="hidden" name="filterType" value={type ?? ""} />
           <div className="toolbar" role="group" aria-label="Bulk status change">
             <label className="small" htmlFor="bulk-lead-status">
               Tick leads, then set them all to

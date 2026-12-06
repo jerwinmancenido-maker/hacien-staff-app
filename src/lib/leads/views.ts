@@ -33,13 +33,15 @@ export async function listLeads(input: {
   type?: LeadSubmissionType | null;
   page?: number;
 }) {
-  const page = Math.max(1, input.page ?? 1);
   const where: Prisma.LeadWhereInput = {};
   if (input.status) where.status = input.status;
   if (input.type) where.submissionType = input.type;
-  const [total, rows] = await Promise.all([
-    db.lead.count({ where }),
-    db.lead.findMany({
+  const total = await db.lead.count({ where });
+  const totalPages = Math.max(1, Math.ceil(total / LEAD_PAGE_SIZE));
+  // Clamp to the last page: a stale or hand-typed ?page=999 renders the
+  // final page, not a misleading empty state.
+  const page = Math.min(Math.max(1, Math.floor(input.page ?? 1) || 1), totalPages);
+  const rows = await db.lead.findMany({
       where,
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * LEAD_PAGE_SIZE,
@@ -56,12 +58,11 @@ export async function listLeads(input: {
         createdAt: true,
         matchedCustomer: { select: { name: true } },
       },
-    }),
-  ]);
+    });
   return {
     total,
     page,
-    totalPages: Math.max(1, Math.ceil(total / LEAD_PAGE_SIZE)),
+    totalPages,
     rows: rows.map((r) => ({
       id: r.id,
       number: r.number,
