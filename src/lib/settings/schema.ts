@@ -182,6 +182,7 @@ export const settingsSections = {
     expense: numberingFormat,
     cashTransfer: numberingFormat,
     storeOrder: numberingFormat,
+    lead: numberingFormat,
   }),
   taxYear: z
     .object({

@@ -105,6 +105,7 @@ model User {
   apiKeysActing                ApiKey[]                  @relation("ApiKeyActingUser")
   apiKeysCreated               ApiKey[]                  @relation("ApiKeyCreatedBy")
   storeOrdersConverted         StoreOrder[]              @relation("StoreOrderConvertedBy")
+  leadStatusEvents             LeadStatusEvent[]       @relation("LeadStatusEventByUser")
 }
 
 // Phase 2 P2-A: per-user read state for the notifications bell. A row
@@ -281,6 +282,7 @@ model Customer {
   customerCredits CustomerCredit[]
   statementReminderSends StatementReminderSend[]
   matchedStoreOrders     StoreOrder[]            @relation("StoreOrderMatchedCustomer")
+  matchedLeads           Lead[]                  @relation("LeadMatchedCustomer")
 
   @@index([name])
 }
@@ -376,6 +378,7 @@ model Contact {
   salesOrders    SalesOrder[]
   purchaseOrders PurchaseOrder[]
   matchedStoreOrders StoreOrder[] @relation("StoreOrderMatchedContact")
+  matchedLeads       Lead[]       @relation("LeadMatchedContact")
 
   @@index([customerId])
   @@index([supplierId])
@@ -773,6 +776,7 @@ enum DocType {
   SUPPLIER_RETURN
   CUSTOMER_RETURN
   STORE_ORDER
+  LEAD
 }
 
 // One counter per document type per year (year 0 = a counter that never resets).
@@ -2507,4 +2511,109 @@ model StoreOrderLine {
 
   @@index([storeOrderId])
   @@index([itemId])
+}
+
+// ---------------------------------------------------------------------------
+// Website leads intake (connect-direct plan, 2026-12-06): a website enquiry
+// lands here as its own record via POST /api/v1/gateway/submissions. The
+// LEAD-YYYY-NNNNNN number is an inbox reference only, allocated at intake
+// from the LEAD series; staff review is mandatory before anything is
+// created from a lead (no auto customer / quote in v1). The status enum is
+// exactly the website's public tracking set, so the /track read needs no
+// mapping table.
+// ---------------------------------------------------------------------------
+
+enum LeadStatus {
+  RECEIVED
+  IN_REVIEW
+  NEEDS_CLARIFICATION
+  QUOTED
+  CLOSED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum LeadSubmissionType {
+  RFQ
+  SUPPORT
+  CONTACT
+}
+
+model Lead {
+  id               String             @id @default(cuid())
+  // LEAD-2026-000001 — inbox reference from the LEAD series.
+  number           String             @unique @db.VarChar(40)
+  status           LeadStatus         @default(RECEIVED)
+  submissionType   LeadSubmissionType
+  // Hot fields unpacked from the website payload (the payload itself is
+  // also stored verbatim in payloadJson). Company is read from the
+  // payload's `company` key (the BIR 2303 registered name once the
+  // visitor confirms it).
+  name             String             @db.VarChar(600)
+  email            String             @default("") @db.VarChar(254)
+  phone            String             @default("") @db.VarChar(64)
+  companyName      String             @default("") @db.VarChar(600)
+  position         String             @default("") @db.VarChar(600)
+  businessType     String             @default("") @db.VarChar(600)
+  procurementType  String             @default("") @db.VarChar(600)
+  businessAddress  String             @db.Text
+  tin              String             @default("") @db.VarChar(64)
+  buyerReference   String             @default("") @db.VarChar(600)
+  location         String             @default("") @db.VarChar(600)
+  targetDate       String             @default("") @db.VarChar(191)
+  budgetRange      String             @default("") @db.VarChar(600)
+  inquiryType      String             @default("") @db.VarChar(600)
+  message          String             @db.Text
+  requirementCount Int?
+  // Attachment METADATA only — the website never sends file bytes.
+  attachmentName   String?            @db.VarChar(600)
+  attachmentType   String?            @db.VarChar(191)
+  attachmentSizeKb Int?
+  // The website's terms-acceptance stamp, kept verbatim as sent.
+  agreementAcceptedAt     String? @db.VarChar(64)
+  agreementPolicyVersions String? @db.Text
+  sourceSurface    String             @db.VarChar(40)
+  sourceUrl        String?            @db.Text
+  submitterIp      String?            @db.VarChar(64)
+  userAgent        String?            @db.Text
+  // The website's antiSpamVerification block, stored verbatim. The raw
+  // Turnstile token is read-and-dropped at intake and NEVER stored; the
+  // lead is stamped ASSERTED_UNVERIFIED (website asserted, ERP did not
+  // siteverify) or NOT_ASSERTED when no block arrived.
+  antiSpamJson     Json?
+  antiSpamState    String             @db.VarChar(40)
+  payloadJson      Json
+  // The submission's Idempotency-Key. Permanent record-level dedupe (the
+  // /api/v1 transport idempotency only replays for 24 h).
+  dedupeKey        String             @unique @db.VarChar(191)
+  // A NEW key whose email + type matched a lead from the last 24 h: a
+  // staff-judged hint (double-click with a fresh key), never a refusal.
+  possibleDuplicate Boolean           @default(false)
+  // Match PROPOSAL from the intake cascade — staff confirm in the inbox.
+  matchedCustomerId String?
+  matchedCustomer   Customer?         @relation("LeadMatchedCustomer", fields: [matchedCustomerId], references: [id])
+  matchedContactId  String?
+  matchedContact    Contact?          @relation("LeadMatchedContact", fields: [matchedContactId], references: [id])
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  statusEvents LeadStatusEvent[]
+
+  @@index([status])
+  @@index([matchedCustomerId])
+}
+
+// One row per status the lead has held (the first is written at intake).
+// The public timeline read emits dates from these rows only.
+model LeadStatusEvent {
+  id        String    @id @default(cuid())
+  leadId    String
+  lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  status    LeadStatus
+  at        DateTime  @default(now())
+  byUserId  String?
+  byUser    User?     @relation("LeadStatusEventByUser", fields: [byUserId], references: [id])
+
+  @@index([leadId, at])
 }

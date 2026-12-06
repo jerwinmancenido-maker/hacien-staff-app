@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
     expense: { prefix: "EXP", padding: 4, resetYearly: true },
     cashTransfer: { prefix: "TRF", padding: 4, resetYearly: true },
     storeOrder: { prefix: "WO", padding: 4, resetYearly: true },
+    lead: { prefix: "LEAD", padding: 6, resetYearly: true },
   },
   taxYear: {
     year: 2026,
