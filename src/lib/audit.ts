@@ -40,6 +40,7 @@ export type AuditEntityType =
   | "SpoiledBookletNumber"
   | "StatementReminder"
   | "StoreOrder"
+  | "Lead"
   | "WarrantyClaim"
   | "PeriodLock"
   | "EmailSuppression";
