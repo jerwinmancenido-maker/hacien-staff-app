@@ -1,1 +1,1 @@
-export const APP_RELEASE = 23;
+export const APP_RELEASE = 24;

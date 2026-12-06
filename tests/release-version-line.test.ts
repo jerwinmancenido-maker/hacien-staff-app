@@ -15,14 +15,14 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 describe("app version line — Release 22 clarity pack (§6.1)", () => {
   it("exposes the release constant as a positive integer", () => {
-    expect(APP_RELEASE).toBe(23);
+    expect(APP_RELEASE).toBe(24);
     expect(Number.isInteger(APP_RELEASE)).toBe(true);
     expect(APP_RELEASE).toBeGreaterThan(0);
   });
 
   it("keeps the constant as the one-line source in src/lib/release.ts", () => {
     const src = read("src/lib/release.ts");
-    expect(src).toContain("export const APP_RELEASE = 23");
+    expect(src).toContain("export const APP_RELEASE = 24");
   });
 
   it("renders the version line at the sidebar bottom in the layout", () => {
