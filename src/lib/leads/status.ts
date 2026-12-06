@@ -23,12 +23,19 @@ export function isLeadStatus(value: string): value is LeadStatus {
 
 export async function changeLeadStatus(id: string, next: LeadStatus, actor: LeadStatusActor) {
   assertCan(actor, "edit_data");
-  const lead = await db.lead.findUnique({ where: { id }, select: { id: true, number: true, status: true } });
-  if (!lead) throw new DocRuleError("Lead not found.");
-  if (lead.status === next) {
-    throw new DocRuleError(`This lead is already ${LEAD_STATUS_LABELS[next]}.`);
-  }
   await db.$transaction(async (tx) => {
+    // Lock the lead row first, then read its status INSIDE the
+    // transaction: two staff changing the same lead at once serialize on
+    // the lock, so the second change sees the first's result (and
+    // correctly refuses if it has become a no-op) instead of both acting
+    // on a stale read — which would double-write events and record a
+    // wrong "before" in the audit row.
+    await tx.$queryRaw`SELECT \`id\` FROM \`Lead\` WHERE \`id\` = ${id} FOR UPDATE`;
+    const lead = await tx.lead.findUnique({ where: { id }, select: { number: true, status: true } });
+    if (!lead) throw new DocRuleError("Lead not found.");
+    if (lead.status === next) {
+      throw new DocRuleError(`This lead is already ${LEAD_STATUS_LABELS[next]}.`);
+    }
     await tx.lead.update({ where: { id }, data: { status: next } });
     await tx.leadStatusEvent.create({ data: { leadId: id, status: next, byUserId: actor.id } });
     await writeAudit(tx, {

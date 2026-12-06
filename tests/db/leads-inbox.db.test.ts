@@ -66,6 +66,23 @@ describe("leads inbox services", () => {
     expect(await db.leadStatusEvent.count({ where: { leadId: lead.id } })).toBe(0);
   });
 
+  it("two staff changing a lead to the same status at once: one wins, one event", async () => {
+    if (!env.hasDb) return;
+    const staffA = await makeUser("staff");
+    const staffB = await makeUser("staff");
+    const lead = await seedLead(tag());
+    const results = await Promise.allSettled([
+      changeLeadStatus(lead.id, "QUOTED", staffA),
+      changeLeadStatus(lead.id, "QUOTED", staffB),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
+    expect(await db.leadStatusEvent.count({ where: { leadId: lead.id, status: "QUOTED" } })).toBe(1);
+    expect(await db.auditLog.count({ where: { entityType: "Lead", entityId: lead.id } })).toBe(1);
+    const after = await db.lead.findUnique({ where: { id: lead.id } });
+    expect(after?.status).toBe("QUOTED");
+  });
+
   it("a viewer cannot change a lead's status", async () => {
     if (!env.hasDb) return;
     const viewer = await makeUser("viewer");
