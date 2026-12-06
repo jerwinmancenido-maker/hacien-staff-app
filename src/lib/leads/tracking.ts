@@ -34,6 +34,15 @@ export interface LeadTimeline {
   events: Array<{ occurredAt: string }>;
 }
 
+/**
+ * Timeline responses are bounded: the newest TIMELINE_EVENT_LIMIT events,
+ * returned oldest-first. Below the limit the response is exactly the
+ * lead's full event list; the bound exists so a long-lived lead's timeline
+ * can never grow without limit (clarification replies will write an event
+ * per reply when that slice lands).
+ */
+export const TIMELINE_EVENT_LIMIT = 1000;
+
 export async function getLeadTimeline(referenceNumber: string): Promise<LeadTimeline | null> {
   if (!isLeadReference(referenceNumber)) return null;
   const lead = await db.lead.findUnique({
@@ -43,8 +52,9 @@ export async function getLeadTimeline(referenceNumber: string): Promise<LeadTime
   if (!lead) return null;
   const rows = await db.leadStatusEvent.findMany({
     where: { leadId: lead.id },
-    orderBy: { at: "asc" },
+    orderBy: { at: "desc" },
+    take: TIMELINE_EVENT_LIMIT,
     select: { at: true },
   });
-  return { events: rows.map((r) => ({ occurredAt: r.at.toISOString() })) };
+  return { events: rows.reverse().map((r) => ({ occurredAt: r.at.toISOString() })) };
 }

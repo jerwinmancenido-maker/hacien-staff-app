@@ -178,6 +178,34 @@ describe("leads tracking reads", () => {
     expect(raw).not.toContain(payload.email);
   });
 
+  it("bounds the timeline to the newest events, still oldest-first", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const writeKey = await issueKey(admin.id, ["leads:write"]);
+    const readKey = await issueKey(admin.id, ["leads:read"]);
+    const { referenceNumber } = await seedLead(writeKey.token, tag());
+    const lead = await db.lead.findUnique({ where: { number: referenceNumber } });
+    // 1,005 further events at distinct minutes on top of the intake event.
+    const base = new Date("2026-12-07T00:00:00.000Z").getTime();
+    await db.leadStatusEvent.createMany({
+      data: Array.from({ length: 1005 }, (_, i) => ({
+        leadId: lead?.id as string,
+        status: "IN_REVIEW" as const,
+        at: new Date(base + (i + 1) * 60_000),
+      })),
+    });
+    const res = await getTimeline(
+      getRequest(readKey.token, `/api/v1/timeline/public/references/${referenceNumber}`),
+      { params: Promise.resolve({ referenceNumber }) },
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.events).toHaveLength(1000);
+    const times = json.events.map((e: { occurredAt: string }) => e.occurredAt);
+    expect(times).toEqual([...times].sort());
+    expect(times[times.length - 1]).toBe(new Date(base + 1005 * 60_000).toISOString());
+  });
+
   it("answers the same 404 for unknown and malformed references", async () => {
     if (!env.hasDb) return;
     const admin = await makeUser("costs");
