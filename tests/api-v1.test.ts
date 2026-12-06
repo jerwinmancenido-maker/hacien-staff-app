@@ -168,6 +168,7 @@ describe("v1 route surface", () => {
     expect(files.map((f) => path.relative(root, f)).sort()).toEqual([
       "customers/[id]/route.ts",
       "customers/route.ts",
+      "gateway/submissions/route.ts",
       "health/route.ts",
       "items/[id]/route.ts",
       "items/route.ts",
