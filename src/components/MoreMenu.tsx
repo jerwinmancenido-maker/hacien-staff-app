@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDownIcon } from "./Icons";
+import { useViewportClamp } from "./useViewportClamp";
 
 export type MoreMenuItem = {
   label: ReactNode;
@@ -24,6 +25,7 @@ export function MoreMenu({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useViewportClamp<HTMLDivElement>(open);
   // Finding 1648 (fix round): when an item is selected, focus the
   // persistent trigger button BEFORE the item's action runs. The menu
   // item itself is ephemeral — it is removed in the same commit that
@@ -69,7 +71,7 @@ export function MoreMenu({
         <ChevronDownIcon size={14} />
       </button>
       {open && (
-        <div className="more-menu-dropdown" role="menu">
+        <div className="more-menu-dropdown" role="menu" ref={dropdownRef}>
           {items.map((item, idx) => {
             const className = `more-menu-item${item.danger ? " danger" : ""}`;
             if (item.href) {
