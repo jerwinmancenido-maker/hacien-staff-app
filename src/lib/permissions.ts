@@ -192,6 +192,11 @@ export function assertCanMaintainPurchaseOrder(user: PermissionUser | null | und
   if (!user || !user.active || !user.isAdmin) throw new ForbiddenError();
 }
 
+/** Release of an orphaned booklet serial claim (finding 1645): active Admin only. */
+export function assertCanReleaseBookletClaim(user: PermissionUser | null | undefined): void {
+  if (!user || !user.active || !user.isAdmin) throw new ForbiddenError();
+}
+
 /** Record supplier payments: active Admin only (Part 6). */
 export function canMaintainSupplierPayment(user: PermissionUser | null | undefined): boolean {
   return !!user && user.active && user.isAdmin;
