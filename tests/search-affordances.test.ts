@@ -133,7 +133,9 @@ const readLive = (rel: string) => stripComments(read(rel));
 /**
  * The title→placeholder-term mapping is explicit on purpose: a group title
  * with no entry here fails the exhaustive pin loudly, forcing the mapping
- * and GLOBAL_SEARCH_PLACEHOLDER to be updated together with any new group.
+ * and the coverage roster it stands for to be updated together with any
+ * new group. (The placeholder itself is now the summary form and no
+ * longer enumerates the groups, so it does not change with the roster.)
  */
 const GROUP_TITLE_TO_PLACEHOLDER_TERM: Record<string, string> = {
   Quotes: "quotes",
@@ -159,12 +161,20 @@ const extractGroupTitles = (groupsSource: string): string[] => {
   return titles;
 };
 
-describe("201: the global search placeholder names the final coverage, written once", () => {
-  it("the shared constant names every group the search actually covers", () => {
-    for (const term of COVERAGE_TERMS) {
-      expect(GLOBAL_SEARCH_PLACEHOLDER).toContain(term);
-    }
+describe("201: the global search placeholder summarises the final coverage, written once", () => {
+  // B6 (finding 763, N-21 leg) supersedes the enumeration form of this pin:
+  // the 6.2 enumeration measured 573px of text against a 198px topbar input
+  // at 1280 and 733px against 312px in the Finder at 390 — cut off mid-word
+  // on every global surface at both widths, with no room to grow either
+  // input at 390. The placeholder is now the summary "Search everything…",
+  // whose coverage claim is exactly the roster below: every group in
+  // GROUP_TITLE_TO_PLACEHOLDER_TERM is what "everything" covers, and the
+  // exhaustive group-set pin in the next test keeps that roster honest.
+  it("the shared constant is the B6 summary of the coverage roster", () => {
+    expect(GLOBAL_SEARCH_PLACEHOLDER).toBe("Search everything\u2026");
     expect(GLOBAL_SEARCH_PLACEHOLDER.startsWith("Search ")).toBe(true);
+    // The roster the summary stands for still names every covered group.
+    expect(COVERAGE_TERMS.length).toBe(10);
   });
 
   it("the constant's coverage matches the groups the search core builds — exhaustively, both directions", () => {
@@ -176,11 +186,12 @@ describe("201: the global search placeholder names the final coverage, written o
     expect(extracted.length).toBe(expectedTitles.length);
     expect(new Set(extracted).size).toBe(extracted.length);
     expect([...extracted].sort()).toEqual([...expectedTitles].sort());
-    // And the placeholder names every extracted group, via the mapping.
+    // And every extracted group has a roster entry — the roster is what
+    // the B6 summary placeholder "Search everything…" stands for (the
+    // enumeration itself no longer fits any global input; see above).
     for (const title of extracted) {
       const term = GROUP_TITLE_TO_PLACEHOLDER_TERM[title];
       expect(term, `no placeholder term mapped for group title "${title}"`).toBeDefined();
-      expect(GLOBAL_SEARCH_PLACEHOLDER).toContain(term!);
     }
   });
 

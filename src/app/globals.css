@@ -1096,7 +1096,10 @@ a.tracker-card:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
-  min-width: calc(260px * var(--ui-scale, 1));
+  /* 763 N-21 (B6): 300px so the longest list placeholders (Contacts,
+     Receiving, Sales orders) render whole with margin at desktop widths —
+     at 260px the Contacts placeholder sat within ~2px of the inner edge. */
+  min-width: calc(300px * var(--ui-scale, 1));
   color: var(--text-3);
 }
 .search-pill input {
@@ -2895,6 +2898,33 @@ pre.json {
   background: var(--red-bg);
 }
 
+/* Release 22 B1 (finding 1668 + 1654 residual band): an open dropdown
+   menu owns its clicks at EVERY width. Each clickable row is its own
+   stacking context ([data-no-row-click] carries z-index 2 inside the
+   row), so a following row painted its own z-index 2 subtree over the
+   open menu where they overlapped — clicks on menu items landed on
+   the row beneath (a click on "Add contact" navigated to the WRONG
+   customer). Raising the row/card that CONTAINS the open menu lifts
+   the menu's full box above every following row. Width-independent:
+   no media query, same rule on desktop, tablet band and phone. The
+   horizontal viewport clamp itself is one shared mechanism in
+   useViewportClamp (RowMenu / MoreMenu / ActionsMenu). */
+.record-card-row:has(.row-menu-dropdown),
+.record-compact-row:has(.row-menu-dropdown),
+.record-tile-card:has(.row-menu-dropdown),
+.contact-card:has(.row-menu-dropdown),
+tr:has(.row-menu-dropdown),
+.record-card-row:has(.more-menu-dropdown),
+.record-compact-row:has(.more-menu-dropdown),
+.record-tile-card:has(.more-menu-dropdown),
+.contact-card:has(.more-menu-dropdown),
+tr:has(.more-menu-dropdown),
+.more-menu:has(.more-menu-dropdown),
+.menu-wrap:has(.menu) {
+  position: relative;
+  z-index: 60;
+}
+
 /* ---------- Topbar Global Search & Icon Buttons ---------- */
 .topbar-search-wrap {
   display: flex;
@@ -3353,6 +3383,12 @@ pre.json {
   font-size: calc(15px * var(--ui-text-scale, 1));
   font-weight: 600;
   color: var(--text);
+  /* Finding 1669: an unbroken name (no spaces to wrap at) must break
+     inside its own tile instead of running across neighbouring tiles.
+     MASTER v1.5 favours wrapping over truncation for name/copy surfaces
+     (cf. "Never truncate cell copy", "description title wraps"), so the
+     full name stays visible, wrapped — never ellipsised. */
+  overflow-wrap: anywhere;
 }
 .tile-sub {
   font-size: calc(12px * var(--ui-text-scale, 1));
@@ -3955,6 +3991,19 @@ pre.json {
   }
   .topbar-search-wrap.is-open .kbd-shortcut {
     display: none;
+  }
+  /* 763 N-21 (B6): on phone widths the list search pill takes the full
+     toolbar row (filter chips and buttons wrap below it) so its
+     placeholder renders whole with margin instead of sitting within
+     ~2px of the inner edge, as Contacts did at 390px. */
+  .toolbar .search-pill {
+    flex: 1 1 100%;
+    /* Cold-review fix (B6): the base 300px min-width floor is never reset
+       above, so at a 320px viewport (288px content box) the pill would
+       overflow by ~12px. Cap the floor at 100% of the row: the scaled
+       300px floor still applies wherever the row is that wide, and the
+       pill can always shrink to its row below that. */
+    min-width: min(calc(300px * var(--ui-scale, 1)), 100%);
   }
   .topbar-search input {
     font-size: calc(14px * var(--ui-text-scale, 1));

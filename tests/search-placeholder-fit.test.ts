@@ -113,3 +113,42 @@ describe("task 7.12 — placeholders that already fit are not churned", () => {
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Release 22 task B6 (finding 763, N-21 leg — the leg 7.12 left open):
+// Driver C (run 125) could not confirm the Contacts placeholder unclipped
+// (within ~2px of the inner edge at both widths), and the 6.2 global
+// enumeration was cut off mid-word on both global surfaces. B6 census
+// (canvas measureText in each input's computed font, rendered instance at
+// staging 9e5defc): tightest list margins were Contacts 15.7px @1280 /
+// 18.7px @390, Receiving 17.8 @1280, Sales orders 18.2 @390; the global
+// enumeration measured -374.7px (TopbarSearch @1280), -153.3px (Finder
+// @1280), -409.7px / -420.7px @390. Fix: list pills grow (300px min-width
+// on desktop; full toolbar row on phone widths) and the global placeholder
+// becomes the summary pinned in search-affordances.test.ts. These pins
+// bite on revert: shrinking the pill back or dropping the phone rule
+// fails this file.
+describe("task B6 — search-pill text space is grown so placeholders fit with margin", () => {
+  it("the desktop pill is 300px minimum, not the borderline 260px", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/\.search-pill \{[^}]*min-width: calc\(300px/);
+    expect(css).not.toMatch(/\.search-pill \{[^}]*min-width: calc\(260px/);
+  });
+
+  it("on phone widths the toolbar pill takes the full row", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(/\.toolbar \.search-pill \{\s*flex: 1 1 100%;/);
+  });
+
+  // Cold-review fix (B6): flex-basis 100% alone did not stop the pill
+  // overflowing — the base rule's 300px min-width floor still applied,
+  // and at a 320px viewport the toolbar content box is only 288px.
+  // The phone rule must reset that floor (capped at 100% of the row);
+  // dropping the reset fails this pin.
+  it("on phone widths the toolbar pill resets the 300px min-width floor so it cannot overflow its row", () => {
+    const css = read("src/app/globals.css");
+    expect(css).toMatch(
+      /\.toolbar \.search-pill \{\s*flex: 1 1 100%;[^}]*min-width: min\(calc\(300px \* var\(--ui-scale, 1\)\), 100%\);/,
+    );
+  });
+});
