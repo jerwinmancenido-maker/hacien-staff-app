@@ -69,8 +69,8 @@ export function formatBookletNumber(invoiceNo: number): string {
  * Stateless computation, so a plain function -- no class.
  */
 export function skippedBookletSerials(
-  nextNo: number | null,
-  typedNo: number | null,
+  nextNo: number | null | undefined,
+  typedNo: number | null | undefined,
 ): { count: number; numbers: number[]; first: number | null; last: number | null } {
   if (nextNo == null || typedNo == null || typedNo <= nextNo) {
     return { count: 0, numbers: [], first: null, last: null };
