@@ -1096,7 +1096,10 @@ a.tracker-card:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
-  min-width: calc(260px * var(--ui-scale, 1));
+  /* 763 N-21 (B6): 300px so the longest list placeholders (Contacts,
+     Receiving, Sales orders) render whole with margin at desktop widths —
+     at 260px the Contacts placeholder sat within ~2px of the inner edge. */
+  min-width: calc(300px * var(--ui-scale, 1));
   color: var(--text-3);
 }
 .search-pill input {
@@ -3988,6 +3991,19 @@ tr:has(.more-menu-dropdown),
   }
   .topbar-search-wrap.is-open .kbd-shortcut {
     display: none;
+  }
+  /* 763 N-21 (B6): on phone widths the list search pill takes the full
+     toolbar row (filter chips and buttons wrap below it) so its
+     placeholder renders whole with margin instead of sitting within
+     ~2px of the inner edge, as Contacts did at 390px. */
+  .toolbar .search-pill {
+    flex: 1 1 100%;
+    /* Cold-review fix (B6): the base 300px min-width floor is never reset
+       above, so at a 320px viewport (288px content box) the pill would
+       overflow by ~12px. Cap the floor at 100% of the row: the scaled
+       300px floor still applies wherever the row is that wide, and the
+       pill can always shrink to its row below that. */
+    min-width: min(calc(300px * var(--ui-scale, 1)), 100%);
   }
   .topbar-search input {
     font-size: calc(14px * var(--ui-text-scale, 1));
