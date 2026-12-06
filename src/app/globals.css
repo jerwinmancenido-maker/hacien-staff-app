@@ -6073,6 +6073,21 @@ button.contact-card-add {
   pointer-events: none;
   z-index: -1;
 }
+@media print {
+  /* Task B5 (findings 51/214 residual leg, Release 22): the stamp above is
+     absolutely positioned inside .pp-page, whose box spans the WHOLE
+     document — so on a multi-page print the single stamp instance landed
+     on whichever page its 35%..65% band fell on (measured: page 2 of 3/4)
+     and pages 1 and 3+ printed with NO stamp at all (proof:
+     audit-srv/r22-b5-proof/before). In print, position:fixed elements are
+     repeated by the engine on EVERY printed page, positioned against the
+     page box — the same 35%/80%/30% geometry therefore stamps each page
+     exactly as a single-page document is stamped today. Screen preview
+     keeps the absolute rule above, unchanged. */
+  .pp-watermark {
+    position: fixed;
+  }
+}
 /* Letterhead Template v3: the header is logo left + company details right;
    the title block sits below the rule (see .pp-title-block). */
 .pp-head {
