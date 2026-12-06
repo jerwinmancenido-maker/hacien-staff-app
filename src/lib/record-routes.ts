@@ -23,6 +23,7 @@ const RECORD_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/suppliers\/[^/]+$/,
   /^\/items\/[^/]+$/,
   /^\/store-orders\/[^/]+$/,
+  /^\/leads\/[^/]+$/,
   /^\/billing\/billings\/[^/]+$/,
   /^\/billing\/collections\/[^/]+$/,
   /^\/cash\/accounts\/[^/]+$/,
