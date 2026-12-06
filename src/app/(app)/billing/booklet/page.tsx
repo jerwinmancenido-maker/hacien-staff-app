@@ -5,6 +5,7 @@ import { getBookletView } from "@/lib/billing/views";
 import { formatBookletNumber, type BookletType } from "@/lib/billing/booklet";
 import { BillingNav } from "@/components/billing/BillingNav";
 import { MarkSpoiledForm } from "@/components/billing/MarkSpoiledForm";
+import { ReleaseClaimForm } from "@/components/billing/ReleaseClaimForm";
 import { PageHeader } from "@/components/ui";
 
 const DOC_TYPE_TABS: { key: BookletType; label: string }[] = [
@@ -41,6 +42,9 @@ export default async function BookletPage({
                 typeName={view.typeName}
                 nextFree={view.nextFree}
               />
+            )}
+            {user.active && user.isAdmin && (
+              <ReleaseClaimForm type={docType} typeName={view.typeName} />
             )}
             {canSettings && (
               <Link className="btn btn-secondary" href="/settings?tab=billing">

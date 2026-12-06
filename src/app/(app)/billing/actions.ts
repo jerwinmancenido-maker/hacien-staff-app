@@ -3,11 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCurrentUser, requireActionPermission } from "@/lib/auth/current-user";
-import { assertCanDeleteDocument, assertCanMarkAdminCheck } from "@/lib/permissions";
+import { assertCanDeleteDocument, assertCanMarkAdminCheck, assertCanReleaseBookletClaim } from "@/lib/permissions";
 import { runAction } from "@/lib/actions";
 import { markBillingChecked, recordBilling, updateBilling, updateBillingExpectedDate, voidBilling } from "@/lib/services/billings";
 import { deleteBilling, deleteCollection } from "@/lib/services/document-delete";
 import { markBookletNumberSpoiled } from "@/lib/services/booklet";
+import { releaseBookletSerialClaim } from "@/lib/services/booklet-claim-release";
 import type { BookletType } from "@/lib/billing/booklet";
 import { applyCreditSimple, applyCustomerCredit, mark2307Received, markCollectionChecked, recordCollection, voidCollection } from "@/lib/services/collections";
 import { toScaled } from "@/lib/quotes/calc";
@@ -286,5 +287,22 @@ export async function markBookletNumberSpoiledAction(_prev: FormState, form: For
     revalidatePath("/billing/booklet");
     revalidatePath("/");
     return { ok: true, message: `Marked ${type} no. ${String(number).padStart(3, "0")} spoiled.` };
+  }, values);
+}
+
+export async function releaseBookletSerialClaimAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  const type = (str(form, "type") || "SI") as BookletType;
+  const number = Number(str(form, "number") || 0);
+  const reason = str(form, "reason") || "";
+
+  return runAction(async () => {
+    const user = await getCurrentUser();
+    if (!user) redirect("/login");
+    assertCanReleaseBookletClaim(user);
+    await releaseBookletSerialClaim({ type, number, reason }, user);
+    revalidatePath("/billing/booklet");
+    revalidatePath("/");
+    return { ok: true, message: `Released the claim on ${type} no. ${String(number).padStart(3, "0")}.` };
   }, values);
 }
