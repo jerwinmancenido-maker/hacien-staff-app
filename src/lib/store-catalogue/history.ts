@@ -84,6 +84,7 @@ const PRICE_STATE_TEXT: Record<string, string> = { FIRM: "Firm", INDICATIVE: "In
 const AVAILABILITY_TEXT: Record<string, string> = { ORDERABLE: "Orderable", QUOTE_ONLY: "Quote only", HIDDEN: "Hidden" };
 const SHELF_TEXT: Record<string, string> = { PRODUCTS: "Products", SUBSCRIPTIONS: "Subscriptions" };
 const BILLING_TEXT: Record<string, string> = { FIXED: "Fixed", CONSUMPTION: "Consumption" };
+const DISPOSITION_TEXT: Record<string, string> = { in_preparation: "In preparation", ready: "Ready", ignored: "Ignored" };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value != null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -99,6 +100,7 @@ function formatValue(field: string, value: unknown): string | null {
   if (field === "availability") return AVAILABILITY_TEXT[String(value)] ?? String(value);
   if (field === "shelf") return SHELF_TEXT[String(value)] ?? String(value);
   if (field === "billingShape") return BILLING_TEXT[String(value)] ?? String(value);
+  if (field === "draftDisposition") return DISPOSITION_TEXT[String(value)] ?? String(value);
   if (field === "publishedAt") return `Published (${formatDateTime(new Date(String(value)))})`;
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value)) return value.map(String).join(", ");
