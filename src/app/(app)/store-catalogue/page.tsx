@@ -7,7 +7,7 @@ import { listCatalogueRows, listingState, listNotYetCatalogued, PRICE_REVALIDATI
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 import { BulkDismissForm, DispositionButton } from "@/components/store-catalogue/WorklistControls";
-import { startCatalogueEntryFormAction } from "./actions";
+import { createCataloguePlanFormAction, startCatalogueEntryFormAction } from "./actions";
 import { StartCatalogueEntryButton } from "@/components/store-catalogue/StartCatalogueEntryButton";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +38,7 @@ export default async function StoreCataloguePage({
     revalidation?: string;
     view?: string;
     ignored?: string;
+    planError?: string;
   }>;
 }) {
   const user = await requirePagePermission("view");
@@ -91,12 +92,27 @@ export default async function StoreCataloguePage({
         title="Store Catalogue"
         subtitle="What the online store may show — prices, public copy and publication for every listing."
         actions={
-          <Link className="btn btn-secondary" href="/store-catalogue/settings">
-            Category vocabulary
-          </Link>
+          <>
+            {canEdit && (
+              <form action={createCataloguePlanFormAction} style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                <input name="planName" placeholder="New subscription plan name" aria-label="New subscription plan name" maxLength={191} />
+                <button type="submit" className="btn">
+                  New plan
+                </button>
+              </form>
+            )}
+            <Link className="btn btn-secondary" href="/store-catalogue/settings">
+              Category vocabulary
+            </Link>
+          </>
         }
       />
 
+      {sp.planError && (
+        <div className="alert error" role="alert">
+          {sp.planError}
+        </div>
+      )}
       <div className="toolbar" role="group" aria-label="Catalogue views">
         {chip("All records", { view: null, ignored: null }, !worklist)}
         {chip("Worklist — drafts in preparation", { view: "worklist", ignored: null }, worklist && !includeIgnored)}

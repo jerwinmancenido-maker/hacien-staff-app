@@ -1,0 +1,253 @@
+// Store Catalogue PR 4 — specs / preview / history / Shelf-2 (MySQL):
+// spec ordering through the service (add order, atomic swap, reload),
+// the highlight cap, the preview separation proof (planted internal
+// markers never cross; the projected key set is exactly the §5
+// allowlist), the Change history read model (price change who/when/
+// old→new, spec + photo changes from the §3.7 child representation,
+// the storage key never rendered), the §3.7 redaction proof (the
+// planted specSource marker is absent for a view-only user and for
+// no viewer at all — in the panel's shaped data AND through the
+// shared stripSpecSource layer — and present for an edit_data
+// holder), and a consumption Shelf-2 record publishing through the
+// guard with its standing warning shown (warnings never block).
+
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
+
+import { db } from "@/lib/db";
+import { storeCatalogueService as svc } from "@/lib/store-catalogue";
+import { CatalogueRuleError } from "@/lib/store-catalogue/errors";
+import { cataloguePreview } from "@/lib/store-catalogue/preview";
+import { getCatalogueHistory } from "@/lib/store-catalogue/history";
+import { stripSpecSource } from "@/lib/permissions";
+import { makeUser, tag } from "./fixtures";
+import type { DocActor } from "@/lib/services/quotes";
+
+const hasDb = env.hasDb;
+
+async function makeProductRecord(actor: DocActor, over: Record<string, unknown> = {}) {
+  const t = tag();
+  const item = await db.item.create({
+    data: {
+      name: `PR4 Widget ${t}`,
+      brand: "Acme",
+      model: `W-${t}`,
+      category: "Tools",
+      sku: `SKU-${t}`,
+      unit: "pc",
+      kind: "GOODS",
+      active: true,
+      details: `DETAILS-MARKER-${t}`,
+    },
+  });
+  const record = await svc.createRecord(
+    { itemId: item.id, specSource: `SOURCE-MARKER-${t}`, ...over } as never,
+    actor,
+  );
+  return { item, record, t };
+}
+
+describe.skipIf(!hasDb)("store catalogue PR 4 (db)", () => {
+  afterAll(async () => {
+    await db.$disconnect();
+  });
+
+  it("spec ordering survives save/reload, and the atomic swap moves one step with one audit row", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeProductRecord(admin);
+    await svc.upsertSpec(record.id, { label: "Gamma", value: "third" }, admin);
+    const alpha = await svc.upsertSpec(record.id, { label: "Alpha", value: "first" }, admin);
+    await svc.upsertSpec(record.id, { label: "Beta", value: "second" }, admin);
+
+    let fresh = await svc.getRecord(record.id);
+    expect(fresh!.specs.map((s) => s.label)).toEqual(["Gamma", "Alpha", "Beta"]);
+
+    const auditsBefore = await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: record.id } });
+    const seqBefore = fresh!.syncSeq;
+    expect(await svc.swapSpecOrder(record.id, alpha.id, "up", admin)).toBe(true);
+    fresh = await svc.getRecord(record.id);
+    expect(fresh!.specs.map((s) => s.label)).toEqual(["Alpha", "Gamma", "Beta"]);
+    // One swap = one audit row, one stamp.
+    expect(await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: record.id } })).toBe(auditsBefore + 1);
+    expect(fresh!.syncSeq).toBe(seqBefore + 1n);
+    // Already at the end: no move, no write.
+    expect(await svc.swapSpecOrder(record.id, alpha.id, "up", admin)).toBe(false);
+    expect(await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: record.id } })).toBe(auditsBefore + 1);
+  });
+
+  it("the highlight cap refuses a fifth highlight on any write path", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeProductRecord(admin);
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const s = await svc.upsertSpec(record.id, { label: `H${i}`, value: `v${i}`, isHighlight: true }, admin);
+      ids.push(s.id);
+    }
+    await expect(svc.upsertSpec(record.id, { label: "H5", value: "v5", isHighlight: true }, admin)).rejects.toThrowError(
+      CatalogueRuleError,
+    );
+    const plain = await svc.upsertSpec(record.id, { label: "Plain", value: "vp" }, admin);
+    await expect(
+      svc.upsertSpec(record.id, { id: plain.id, label: "Plain", value: "vp", isHighlight: true }, admin),
+    ).rejects.toThrowError(/At most 4 specs can be highlights/);
+    // Un-highlighting one frees the slot.
+    await svc.upsertSpec(record.id, { id: ids[0]!, label: "H0", value: "v0", isHighlight: false }, admin);
+    const flipped = await svc.upsertSpec(record.id, { id: plain.id, label: "Plain", value: "vp", isHighlight: true }, admin);
+    expect(flipped.isHighlight).toBe(true);
+  });
+
+  it("separation proof: the preview contains neither internal marker, and its field set is exactly the allowlist", async () => {
+    const admin = await makeUser("costs");
+    const { record, t } = await makeProductRecord(admin, {
+      publicShortDescription: "A sturdy widget.",
+      publicLongDescription: "The long public story.",
+      storeCategorySlug: "tools",
+      priceState: "INDICATIVE",
+      sellingPrice: "1500.00",
+    });
+    await svc.upsertSpec(record.id, { label: "Weight", value: "2 kg", isHighlight: true }, admin);
+    const fresh = await svc.getRecord(record.id);
+    const preview = cataloguePreview(fresh!);
+    const json = JSON.stringify(preview);
+    expect(json).not.toContain(`DETAILS-MARKER-${t}`);
+    expect(json).not.toContain(`SOURCE-MARKER-${t}`);
+    expect(json).not.toContain("defaultUnitPrice");
+    expect(Object.keys(preview).sort()).toEqual(
+      [
+        "availability",
+        "brand",
+        "model",
+        "name",
+        "photoUrls",
+        "priceState",
+        "publicLongDescription",
+        "publicShortDescription",
+        "sellingPriceCents",
+        "shelf",
+        "sku",
+        "specs",
+        "storeCategorySlug",
+        "unit",
+      ].sort(),
+    );
+    if (preview.shelf !== "products") throw new Error("expected a products preview");
+    expect(preview.sellingPriceCents).toBe(150000);
+    expect(preview.priceState).toBe("indicative");
+    expect(preview.specs).toEqual([{ label: "Weight", value: "2 kg", highlight: true }]);
+    expect(Object.keys(preview.specs[0]!).sort()).toEqual(["highlight", "label", "value"]);
+  });
+
+  it("history shows a price change with who/when/old→new in pesos", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeProductRecord(admin, { priceState: "INDICATIVE", sellingPrice: "1000.00" });
+    await svc.updateRecord(record.id, { sellingPrice: "1250.00" }, admin);
+    const history = await getCatalogueHistory(record.id, admin);
+    const priceRow = history.find((row) => row.entries.some((e) => e.label === "Selling price" && e.after != null && e.before != null));
+    expect(priceRow).toBeTruthy();
+    const entry = priceRow!.entries.find((e) => e.label === "Selling price")!;
+    expect(entry.before).toContain("1,000.00");
+    expect(entry.after).toContain("1,250.00");
+    const adminRow = await db.user.findUniqueOrThrow({ where: { id: admin.id } });
+    expect(priceRow!.actorName).toBe(adminRow.name);
+    expect(priceRow!.at).toBeInstanceOf(Date);
+  });
+
+  it("history renders spec and photo changes from the child representation, never the storage key", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeProductRecord(admin);
+    const spec = await svc.upsertSpec(record.id, { label: "Voltage", value: "220V" }, admin);
+    await svc.upsertSpec(record.id, { id: spec.id, label: "Voltage", value: "230V" }, admin);
+    const storageKey = `c${"0123456789abcdef".repeat(2)}`;
+    await svc.upsertPhoto(record.id, { storageKey, altText: "Widget on a bench" }, admin);
+
+    const history = await getCatalogueHistory(record.id, admin);
+    const json = JSON.stringify(history);
+    expect(json).not.toContain(storageKey);
+    const specRow = history.find((row) => row.entries.some((e) => e.label.includes("Voltage") && e.before != null));
+    expect(specRow).toBeTruthy();
+    const specEntry = specRow!.entries.find((e) => e.label.includes("Voltage"))!;
+    expect(specEntry.before).toContain("220V");
+    expect(specEntry.after).toContain("230V");
+    const photoRow = history.find((row) => row.entries.some((e) => e.label.startsWith("Photo")));
+    expect(photoRow).toBeTruthy();
+    expect(photoRow!.entries.find((e) => e.label.startsWith("Photo"))!.after).toContain("Widget on a bench");
+  });
+
+  it("redaction proof: the specSource marker is hidden below edit_data — panel data, shared strip, and no-viewer alike", async () => {
+    const admin = await makeUser("costs");
+    const viewer = await makeUser("viewer");
+    const { record, t } = await makeProductRecord(admin);
+    const newCode = `REPLACED-SOURCE-${t}`;
+    await svc.updateRecord(record.id, { specSource: newCode }, admin);
+
+    const forViewer = await getCatalogueHistory(record.id, viewer);
+    const viewerJson = JSON.stringify(forViewer);
+    expect(viewerJson).not.toContain(`SOURCE-MARKER-${t}`);
+    expect(viewerJson).not.toContain(newCode);
+    // The change is still NAMED for the view-only user — as a
+    // restricted entry carrying no values.
+    const restricted = forViewer.flatMap((r) => r.entries).find((e) => e.label === "Committed source" && e.restricted);
+    expect(restricted).toBeTruthy();
+    expect(restricted!.before).toBeNull();
+    expect(restricted!.after).toBeNull();
+
+    // No viewer at all: the strip still applies (the Activity path
+    // renders some pages without a viewer prop).
+    const forNobody = await getCatalogueHistory(record.id, null);
+    expect(JSON.stringify(forNobody)).not.toContain(newCode);
+
+    // The data handed to a renderer is stripped, not just the
+    // rendered output: the shared strip on the raw stored row.
+    const rawRow = await db.auditLog.findFirstOrThrow({
+      where: { entityType: "StoreCatalogueItem", entityId: record.id, action: "update" },
+      orderBy: { at: "desc" },
+    });
+    expect(JSON.stringify(stripSpecSource(rawRow.after, viewer))).not.toContain(newCode);
+    expect(JSON.stringify(stripSpecSource(rawRow.after, null))).not.toContain(newCode);
+    expect(JSON.stringify(stripSpecSource(rawRow.after, undefined))).not.toContain(newCode);
+
+    // An edit_data holder sees the value.
+    const forAdmin = await getCatalogueHistory(record.id, admin);
+    expect(JSON.stringify(forAdmin)).toContain(newCode);
+  });
+
+  it("a consumption Shelf-2 record publishes through the guard with the standing warning shown", async () => {
+    const admin = await makeUser("costs");
+    const t = tag();
+    const record = await svc.createRecord(
+      {
+        shelf: "SUBSCRIPTIONS",
+        planName: `PR4 Metered Plan ${t}`,
+        publisher: "Acme Cloud",
+        billingShape: "CONSUMPTION",
+        priceState: "INDICATIVE",
+        sellingPrice: "499.00",
+        termOptions: ["monthly"],
+        seatsMin: 1,
+        seatsMax: 50,
+        seatsStep: 1,
+        renewalBehaviour: "Renews monthly until cancelled.",
+      } as never,
+      admin,
+    );
+    expect(record.itemId).toBeNull();
+    expect(record.shelf).toBe("SUBSCRIPTIONS");
+    const issues = await svc.publishIssues(record.id);
+    expect(issues.blocking).toEqual([]);
+    expect(issues.warnings.map((w) => w.code)).toContain("consumption");
+    const result = await svc.explicitPublish(record.id, admin);
+    expect(result.published).toBe(true);
+    const fresh = await svc.getRecord(record.id);
+    expect(fresh!.publishedAt).not.toBeNull();
+  });
+
+  it("a products record cannot be created without a linked Item", async () => {
+    const admin = await makeUser("costs");
+    await expect(svc.createRecord({ shelf: "PRODUCTS" } as never, admin)).rejects.toThrowError(CatalogueRuleError);
+  });
+});
