@@ -23,7 +23,7 @@ import { Prisma } from "@prisma/client";
 import { writeAudit } from "../audit";
 import { db, type Tx } from "../db";
 import { DELETE_ALLOWANCE_KEY } from "../delete-allowance-key";
-import { requireMatchingUpdatedAt } from "../documents/common";
+import { DocRuleError, requireMatchingUpdatedAt } from "../documents/common";
 import { deleteAllowanceGate } from "../no-delete";
 import { can, type PermissionUser } from "../permissions";
 import { prismaSettingsStore } from "../settings";
@@ -33,7 +33,7 @@ import { toAuditPlain } from "./record-plain";
 import { SellingPrice } from "./selling-price";
 import { loadSupplierNames, publicCopyFields, scrubFields } from "./scrub";
 import { generateProductSlug, isWellFormedSlug, slugHeldByAnother } from "./slug";
-import { isServed, lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "./stamp";
+import { isServed, lockCatalogueEntry, lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "./stamp";
 
 const withDeleteAllowance = deleteAllowanceGate[DELETE_ALLOWANCE_KEY];
 const CATALOGUE_CHILD_MODELS = ["StoreCatalogueSpec", "StoreCataloguePhoto", "StoreCatalogueFaq"] as const;
@@ -496,8 +496,21 @@ export class StoreCatalogueService {
 
     const isUnhideEntry =
       existing.availability === "HIDDEN" && merged.availability !== "HIDDEN" && !!existing.publishedAt;
-    if (existing.publishedAt) await lockSyncCounter(tx);
-    const updated = await tx.storeCatalogueItem.update({ where: { id: existing.id }, data });
+    // The stale-edit token is enforced IN the update itself (review round
+    // 1, minor 9b): the version condition rides the WHERE, so a second
+    // token-carrying save that read the same updatedAt cannot silently
+    // overwrite the first — its update matches no row and is refused.
+    let updated: StoreCatalogueItem;
+    if (input.expectedUpdatedAt) {
+      const res = await tx.storeCatalogueItem.updateMany({
+        where: { id: existing.id, updatedAt: new Date(input.expectedUpdatedAt) },
+        data,
+      });
+      if (res.count === 0) throw new DocRuleError(STALE_EDIT_MESSAGE_CATALOGUE);
+      updated = await tx.storeCatalogueItem.findUniqueOrThrow({ where: { id: existing.id } });
+    } else {
+      updated = await tx.storeCatalogueItem.update({ where: { id: existing.id }, data });
+    }
     await writeAudit(tx, {
       userId: actor.id,
       entityType: "StoreCatalogueItem",
@@ -507,10 +520,21 @@ export class StoreCatalogueService {
       after: toAuditPlain({ ...updated }),
     });
     if (isUnhideEntry) {
-      // Served-set entry: the deciding SKU re-check runs in the final
-      // phase, under the counter lock (§3.4 G2).
+      // Served-set entry (review round 1, fix 6): the deciding phase —
+      // counter locked last, at stamp time — re-runs the FULL publishIssues
+      // blocking list (vocabulary membership included), exactly as
+      // publish() does (§3.4), plus the locking SKU read (§3.4 G2). Any
+      // blocking issue refuses the unhide; the transaction rolls back and
+      // the record stays hidden.
       await lockSyncCounter(tx);
       const fresh = await loadRecord(tx, existing.id);
+      const final = await this.computeIssues(tx, fresh);
+      if (final.blocking.length > 0) {
+        throw new CatalogueRuleError(
+          `This record stays hidden: ${final.blocking.map((i) => i.message).join(" ")}`,
+          "availability",
+        );
+      }
       if (fresh.item?.sku) {
         const holderId = await servedSkuHolderIdLocked(tx, fresh.item.sku, fresh.id);
         if (holderId) {
@@ -536,76 +560,154 @@ export class StoreCatalogueService {
    * Refusals are returned, not thrown.
    */
   async publish(id: string, actor: CatalogueActor): Promise<PublishResult> {
+    const result = await this.runPublish(id, actor, { intentOnFirst: false });
+    return result.published ? { published: true, record: result.record } : { published: false, reason: result.reason };
+  }
+
+  /**
+   * The one publish implementation (review round 1, fixes 2 + 5).
+   * Permission: only approve actors publish — the check lives HERE, in the
+   * service primitive, so every caller inherits it (§5.2 + §4.5).
+   * Intent: with `intentOnFirst` (explicit Publish, T11) the intent-ON
+   * write is the first step of THIS transaction — the same transaction the
+   * final phase re-reads — and a refusal is caught inside the transaction
+   * so the intent write still commits (the T11 landing). Without it
+   * (completion saves), a refusal rolls the publish back whole.
+   * Final phase: the counter is locked LAST; the stored intent (Shelf-1
+   * only), the Item-active condition and the FULL blocking list are all
+   * re-verified there against the locked re-read — an OFF that landed
+   * first wins and nothing publishes.
+   */
+  private async runPublish(
+    id: string,
+    actor: CatalogueActor,
+    opts: { intentOnFirst: boolean },
+  ): Promise<(PublishResult & { intentCommitted: boolean })> {
+    if (!can(actor, "approve")) {
+      return {
+        published: false,
+        reason: "Only an Approver can publish a listing. Ask an Approver to publish it.",
+        intentCommitted: false,
+      };
+    }
+    let intentCommitted = false;
     try {
-      const record = await db.$transaction(
+      const outcome = await db.$transaction(
         async (tx) => {
-          const fresh = await loadRecord(tx, id);
-        if (fresh.itemId) {
-          if (!fresh.item) throw new PublishRefusal("This record has no linked Item.");
-          if (!fresh.item.active) {
-            throw new PublishRefusal(`"${fresh.item.name}" is deactivated — a listing can't publish while its product is deactivated. Reactivate the product first.`);
+          let fresh = await loadRecord(tx, id);
+          if (opts.intentOnFirst) {
+            await this.applyIntentOn(tx, fresh, actor);
+            intentCommitted = true;
+            fresh = await loadRecord(tx, id);
           }
-          if (!fresh.showOnWebsite) {
-            throw new PublishRefusal("The listing was switched off — nothing published. Switch it on to publish.");
+          try {
+            const record = await this.publishWithinTx(tx, fresh, actor);
+            return { refused: null as string | null, record };
+          } catch (e) {
+            if (opts.intentOnFirst && e instanceof PublishRefusal) {
+              // T11 landing: undo ONLY the publish's own entry write (the
+              // audit row and slug consumption are written after the final
+              // phase, so a refusal never produced them) and let the
+              // transaction commit the intent write.
+              await tx.storeCatalogueItem.update({
+                where: { id },
+                data: { publishedAt: fresh.publishedAt, everPublished: fresh.everPublished },
+              });
+              return { refused: e.message, record: null };
+            }
+            throw e;
           }
-        }
-        const advisory = await this.computeIssues(tx, fresh);
-        if (advisory.blocking.length > 0) {
-          throw new PublishRefusal(
-            `Not ready to publish: ${advisory.blocking.map((i) => i.message).join(" ")}`,
-            advisory.blocking.map((i) => i.message),
-          );
-        }
-        const now = new Date();
-        const updated = await tx.storeCatalogueItem.update({
-          where: { id },
-          data: { publishedAt: now, everPublished: true },
-        });
-        await writeAudit(tx, {
-          userId: actor.id,
-          entityType: "StoreCatalogueItem",
-          entityId: id,
-          action: "update",
-          before: toAuditPlain({ ...fresh }),
-          after: toAuditPlain({ ...updated }),
-        });
-        // Slug-history consumption (§6.2): publishing under a slug consumes
-        // this record's history rows for that slug, in the same action.
-        if (updated.productSlug) {
-          await tx.storeCatalogueSlugHistory.updateMany({
-            where: { catalogueItemId: id, slug: updated.productSlug, consumedAt: null },
-            data: { consumedAt: now },
-          });
-        }
-        // Final phase: counter locked last; the FULL blocking list re-runs.
-        await lockSyncCounter(tx);
-        const recheck = await loadRecord(tx, id);
-        const final = await this.computeIssues(tx, recheck);
-        // The SKU predicate is re-run as a locking read: under the counter
-        // lock it sees entries committed by racing transactions, which the
-        // snapshot reads above cannot (catalogue plan §3.4 G2).
-        if (recheck.item?.sku) {
-          const holderId = await servedSkuHolderIdLocked(tx, recheck.item.sku, id);
-          if (holderId) {
-            throw new PublishRefusal(`Another live listing already uses SKU ${recheck.item.sku}. This listing stays unpublished.`);
-          }
-        }
-        if (final.blocking.length > 0) {
-          throw new PublishRefusal(
-            `Not ready to publish: ${final.blocking.map((i) => i.message).join(" ")}`,
-            final.blocking.map((i) => i.message),
-          );
-        }
-          await stampCatalogueChange(tx, id);
-          return tx.storeCatalogueItem.findUniqueOrThrow({ where: { id } });
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
       );
-      return { published: true, record };
+      if (outcome.refused != null) {
+        return { published: false, reason: outcome.refused, intentCommitted };
+      }
+      return { published: true, record: outcome.record!, intentCommitted };
     } catch (e) {
-      if (e instanceof PublishRefusal) return { published: false, reason: e.message };
+      if (e instanceof PublishRefusal) return { published: false, reason: e.message, intentCommitted };
       throw e;
     }
+  }
+
+  /** The publish steps inside the caller's transaction. Throws
+   * PublishRefusal on any refusal; writes the publishedAt entry update
+   * BEFORE the final phase (so this transaction holds the entry row while
+   * the counter lock is taken — entry first, counter last), and the audit
+   * row + slug-history consumption only AFTER every final-phase check has
+   * passed, immediately before the stamp. */
+  private async publishWithinTx(tx: Tx, fresh: RecordWithChildren, actor: CatalogueActor): Promise<StoreCatalogueItem> {
+    const id = fresh.id;
+    if (fresh.itemId) {
+      if (!fresh.item) throw new PublishRefusal("This record has no linked Item.");
+      if (!fresh.item.active) {
+        throw new PublishRefusal(`"${fresh.item.name}" is deactivated — a listing can't publish while its product is deactivated. Reactivate the product first.`);
+      }
+      if (!fresh.showOnWebsite) {
+        throw new PublishRefusal("The listing was switched off — nothing published. Switch it on to publish.");
+      }
+    }
+    const advisory = await this.computeIssues(tx, fresh);
+    if (advisory.blocking.length > 0) {
+      throw new PublishRefusal(
+        `Not ready to publish: ${advisory.blocking.map((i) => i.message).join(" ")}`,
+        advisory.blocking.map((i) => i.message),
+      );
+    }
+    const now = new Date();
+    const updated = await tx.storeCatalogueItem.update({
+      where: { id },
+      data: { publishedAt: now, everPublished: true },
+    });
+    // Final phase: counter locked last; everything is re-verified against
+    // the locked re-read (§5.2 commit-time re-verification).
+    await lockSyncCounter(tx);
+    const recheck = await loadRecord(tx, id);
+    if (recheck.itemId) {
+      if (!recheck.item) throw new PublishRefusal("This record has no linked Item.");
+      if (!recheck.item.active) {
+        throw new PublishRefusal(`"${recheck.item.name}" is deactivated — a listing can't publish while its product is deactivated. Reactivate the product first.`);
+      }
+      // The intent re-read (Shelf-1 only — a Shelf-2 record's inert
+      // showOnWebsite is never consulted): an OFF that landed first wins.
+      if (!recheck.showOnWebsite) {
+        throw new PublishRefusal("The listing was switched off — nothing published. Switch it on to publish.");
+      }
+    }
+    const final = await this.computeIssues(tx, recheck);
+    if (final.blocking.length > 0) {
+      throw new PublishRefusal(
+        `Not ready to publish: ${final.blocking.map((i) => i.message).join(" ")}`,
+        final.blocking.map((i) => i.message),
+      );
+    }
+    // The SKU predicate is re-run as a locking read: under the counter
+    // lock it sees entries committed by racing transactions, which the
+    // snapshot reads above cannot (catalogue plan §3.4 G2).
+    if (recheck.item?.sku) {
+      const holderId = await servedSkuHolderIdLocked(tx, recheck.item.sku, id);
+      if (holderId) {
+        throw new PublishRefusal(`Another live listing already uses SKU ${recheck.item.sku}. This listing stays unpublished.`);
+      }
+    }
+    await writeAudit(tx, {
+      userId: actor.id,
+      entityType: "StoreCatalogueItem",
+      entityId: id,
+      action: "update",
+      before: toAuditPlain({ ...fresh }),
+      after: toAuditPlain({ ...updated }),
+    });
+    // Slug-history consumption (§6.2): publishing under a slug consumes
+    // this record's history rows for that slug, in the same action.
+    if (updated.productSlug) {
+      await tx.storeCatalogueSlugHistory.updateMany({
+        where: { catalogueItemId: id, slug: updated.productSlug, consumedAt: null },
+        data: { consumedAt: now },
+      });
+    }
+    await stampCatalogueChange(tx, id);
+    return tx.storeCatalogueItem.findUniqueOrThrow({ where: { id } });
   }
 
   /** The slug-history row for a published → unpublished transition (§5.1:
@@ -622,14 +724,16 @@ export class StoreCatalogueService {
     });
   }
 
-  /** Shared unpublish inside a transaction. `stampIt` is false only for the
-   * not-served OFF path (the record was already out of the served set, so
-   * the served state does not change and nothing is owed to the feed). */
+  /** Shared unpublish writes inside a transaction (slug-history row +
+   * publishedAt cleared + audit). Never stamps: the CALLER decides the
+   * stamp in its final phase, from the locked re-read (review round 1,
+   * fix 5) — a currently-served record stamps; a published-but-not-served
+   * record takes the not-served path (no stamp). */
   async applyUnpublish(
     tx: Tx,
     record: RecordWithChildren,
     actor: CatalogueActor,
-    opts: { stampIt: boolean; intentOff: boolean },
+    opts: { intentOff: boolean },
   ): Promise<StoreCatalogueItem> {
     await this.writeSlugHistoryRow(tx, record);
     const updated = await tx.storeCatalogueItem.update({
@@ -644,21 +748,46 @@ export class StoreCatalogueService {
       before: toAuditPlain({ ...record }),
       after: toAuditPlain({ ...updated }),
     });
-    if (opts.stampIt) await stampCatalogueChange(tx, record.id);
     return updated;
   }
 
-  /** Deliberate unpublish. On an already-unpublished record this is a
-   * no-op writing no audit row. A currently-served record stamps; a
-   * published-but-not-served record takes the not-served path (no stamp). */
+  /** The final phase shared by unpublish and the OFF path: with the entry
+   * row already locked and the unpublish writes done, lock the counter
+   * LAST and decide the stamp from a fresh read — the record's own fields
+   * are stable under the entry lock, and the Item's active flag is re-read
+   * now, under the counter lock, so a racing publish / deactivation /
+   * reactivation resolves deterministically (fix 5). */
+  private async stampIfServedLocked(tx: Tx, locked: RecordWithChildren): Promise<void> {
+    await lockSyncCounter(tx);
+    const itemNow = locked.itemId
+      ? await tx.item.findUnique({ where: { id: locked.itemId }, select: { active: true } })
+      : null;
+    if (isServed(locked, itemNow)) await stampCatalogueChange(tx, locked.id);
+  }
+
+  /** Deliberate unpublish. Only approve actors unpublish — the check lives
+   * here in the service primitive (fix 2). On an already-unpublished
+   * record this is a no-op writing no audit row. Unpublish ALWAYS clears
+   * intent too (the "unpublish ⇒ intent OFF" invariant belongs to this
+   * primitive, fix 5). A currently-served record stamps; a
+   * published-but-not-served record takes the not-served path (no stamp) —
+   * decided from the locked re-read, never a pre-lock snapshot. */
   async unpublish(id: string, actor: CatalogueActor): Promise<{ changed: boolean; record: StoreCatalogueItem }> {
+    if (!can(actor, "approve")) {
+      throw new CatalogueRuleError("Only an Approver can unpublish a listing. Ask an Approver to unpublish it.");
+    }
     return db.$transaction(async (tx) => {
-      const record = await loadRecord(tx, id);
-      if (!record.publishedAt) return { changed: false, record };
-      await lockSyncCounter(tx);
-      const served = isServed(record, record.item);
-      const updated = await this.applyUnpublish(tx, record, actor, { stampIt: served, intentOff: false });
-      return { changed: true, record: updated };
+      // The entry lock comes FIRST, before the deciding read: an unpublish
+      // that starts while a publish is mid-flight waits for the publish to
+      // commit, then re-reads and unpublishes what actually landed — it is
+      // never lost to a stale "not published" snapshot (fix 5).
+      await lockCatalogueEntry(tx, id);
+      const locked = await loadRecord(tx, id);
+      if (!locked.publishedAt) return { changed: false, record: locked };
+      await this.applyUnpublish(tx, locked, actor, { intentOff: true });
+      await this.stampIfServedLocked(tx, locked);
+      const final = await tx.storeCatalogueItem.findUniqueOrThrow({ where: { id } });
+      return { changed: true, record: final };
     });
   }
 
@@ -785,7 +914,18 @@ export class StoreCatalogueService {
     const { showOnWebsite: _ignored, ...rest } = input as CatalogueRecordInput & { showOnWebsite?: unknown };
     void _ignored;
     const record = await this.updateRecord(id, rest, actor);
-    return this.completionEvaluation(id, actor, record);
+    // A completion save is a publish attempt (T4): a slug-less record
+    // mints its slug here, through the same ensureSlug path intent-ON and
+    // explicit Publish use (review round 1, minor 9d) — otherwise the
+    // record would stay blocked on slug_missing forever.
+    let current: StoreCatalogueItem = record;
+    if (current.itemId && !current.productSlug) {
+      current = await db.$transaction(async (tx) => {
+        const fresh = await loadRecord(tx, id);
+        return this.ensureSlug(tx, fresh);
+      });
+    }
+    return this.completionEvaluation(id, actor, current);
   }
 
   /**
@@ -797,20 +937,27 @@ export class StoreCatalogueService {
    */
   async setIntentOff(id: string, actor: CatalogueActor): Promise<{ changed: boolean; record: StoreCatalogueItem }> {
     return db.$transaction(async (tx) => {
-      const record = await loadRecord(tx, id);
-      if (record.publishedAt) {
-        const served = isServed(record, record.item);
-        const updated = await this.applyUnpublish(tx, record, actor, { stampIt: served, intentOff: true });
-        return { changed: true, record: updated };
+      // Re-verify LIVE inside this transaction (fix 5): the entry lock is
+      // taken FIRST and the deciding read happens under it, so an OFF that
+      // starts while a publish is mid-flight waits, then sees the record
+      // as it actually landed (published → the served/not-served path;
+      // unpublished → intent OFF only) — never a pre-lock snapshot.
+      await lockCatalogueEntry(tx, id);
+      const locked = await loadRecord(tx, id);
+      if (locked.publishedAt) {
+        await this.applyUnpublish(tx, locked, actor, { intentOff: true });
+        await this.stampIfServedLocked(tx, locked);
+        const final = await tx.storeCatalogueItem.findUniqueOrThrow({ where: { id } });
+        return { changed: true, record: final };
       }
-      if (!record.showOnWebsite) return { changed: false, record };
+      if (!locked.showOnWebsite) return { changed: false, record: locked };
       const updated = await tx.storeCatalogueItem.update({ where: { id }, data: { showOnWebsite: false } });
       await writeAudit(tx, {
         userId: actor.id,
         entityType: "StoreCatalogueItem",
         entityId: id,
         action: "update",
-        before: toAuditPlain({ ...record }),
+        before: toAuditPlain({ ...locked }),
         after: toAuditPlain({ ...updated }),
       });
       return { changed: true, record: updated };
@@ -818,18 +965,14 @@ export class StoreCatalogueService {
   }
 
   /**
-   * Explicit Publish (T11): intent ON is written first in its own
-   * transaction, then publish() runs. A refused publish COMMITS the intent
+   * Explicit Publish (T11): intent ON is the first step of the SAME
+   * transaction publish() re-reads (fix 5) — one transaction, run by
+   * runPublish with intentOnFirst. A refused publish COMMITS the intent
    * write and reports the refusal — the record lands intent-ON
    * IN PREPARATION.
    */
   async explicitPublish(id: string, actor: CatalogueActor): Promise<PublishResult & { intentCommitted: boolean }> {
-    await db.$transaction(async (tx) => {
-      const fresh = await loadRecord(tx, id);
-      return this.applyIntentOn(tx, fresh, actor);
-    });
-    const result = await this.publish(id, actor);
-    return { ...result, intentCommitted: true };
+    return this.runPublish(id, actor, { intentOnFirst: true });
   }
 
   /** Explicit Unpublish (T11) routes through the same not-served path as
@@ -931,6 +1074,47 @@ export class StoreCatalogueService {
   // storage key.
   // ---------------------------------------------------------------------
 
+  /** Published-record scrub for child writes (detail plan §5.3; review
+   * round 1, fix 1): ANY public-copy edit on a PUBLISHED record — child
+   * writes and deletes included — re-runs the blocking guarded-name scrub
+   * over the POST-SAVE set of all public-copy fields; a hit refuses the
+   * save with the same semantics writeRecord uses for scalar fields: no
+   * write, no stamp. Callers build the post-save child arrays and call
+   * this BEFORE performing the write. No-op on unpublished records (the
+   * publish gate carries the scrub there). */
+  private async assertChildScrubClear(
+    tx: Tx,
+    record: RecordWithChildren,
+    postSave: {
+      specs: readonly Pick<StoreCatalogueSpec, "label" | "value">[];
+      photos: readonly Pick<StoreCataloguePhoto, "altText" | "caption">[];
+      faqs: readonly Pick<StoreCatalogueFaq, "question" | "answer">[];
+    },
+  ): Promise<void> {
+    if (!record.publishedAt) return;
+    const supplierNames = await loadSupplierNames(tx);
+    const hits = scrubFields(
+      publicCopyFields({
+        publicShortDescription: record.publicShortDescription,
+        publicLongDescription: record.publicLongDescription,
+        seoTitle: record.seoTitle,
+        seoDescription: record.seoDescription,
+        searchTerms: record.searchTerms,
+        specs: postSave.specs,
+        photos: postSave.photos,
+        faqs: postSave.faqs,
+      }),
+      supplierNames,
+    );
+    if (hits.length > 0) {
+      const hit = hits[0]!;
+      throw new CatalogueRuleError(
+        `This save was refused: the ${hit.field} mentions "${hit.term}", a supplier name. Public copy must never name a supplier — fix that field and save again. Nothing was changed.`,
+        hit.field,
+      );
+    }
+  }
+
   private async auditChildChange(
     tx: Tx,
     actorId: string,
@@ -958,8 +1142,10 @@ export class StoreCatalogueService {
     cap(input.label, 120, "The spec label");
     cap(input.value, 300, "The spec value");
     return db.$transaction(async (tx) => {
+      // Child writes serialise on the parent row (fix 9c + fix 4's lock
+      // order): the entry lock is taken first, the counter only at stamp.
+      await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
-      if (record.publishedAt) await lockSyncCounter(tx);
       const existing = input.id ? record.specs.find((s) => s.id === input.id) : undefined;
       if (input.id && !existing) throw new CatalogueRuleError("That spec no longer exists. Reload and try again.");
       // Highlight cap: at most 4 highlighted rows per record, on any path.
@@ -968,6 +1154,10 @@ export class StoreCatalogueService {
       if (resultingHighlight && others + 1 > 4) {
         throw new CatalogueRuleError("At most 4 specs can be highlights. Un-highlight one first.", "isHighlight");
       }
+      const postSaveSpecs = existing
+        ? record.specs.map((s) => (s.id === existing.id ? { ...s, label: input.label, value: input.value } : s))
+        : [...record.specs, { label: input.label, value: input.value }];
+      await this.assertChildScrubClear(tx, record, { specs: postSaveSpecs, photos: record.photos, faqs: record.faqs });
       const repr = (s: StoreCatalogueSpec) => ({ label: s.label, value: s.value, sortOrder: s.sortOrder, isHighlight: s.isHighlight });
       const saved = existing
         ? await tx.storeCatalogueSpec.update({
@@ -998,10 +1188,15 @@ export class StoreCatalogueService {
 
   async deleteSpec(recordId: string, specId: string, actor: CatalogueActor): Promise<void> {
     await db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
-      if (record.publishedAt) await lockSyncCounter(tx);
       const existing = record.specs.find((s) => s.id === specId);
       if (!existing) throw new CatalogueRuleError("That spec no longer exists. Reload and try again.");
+      await this.assertChildScrubClear(tx, record, {
+        specs: record.specs.filter((s) => s.id !== specId),
+        photos: record.photos,
+        faqs: record.faqs,
+      });
       await withDeleteAllowance(CATALOGUE_CHILD_MODELS, async () => {
         await tx.storeCatalogueSpec.delete({ where: { id: specId } });
       });
@@ -1042,11 +1237,17 @@ export class StoreCatalogueService {
     }
     cap(input.caption, 200, "The photo caption");
     return db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
-      if (record.publishedAt) await lockSyncCounter(tx);
       const existing = input.id ? record.photos.find((p) => p.id === input.id) : undefined;
       if (input.id && !existing) throw new CatalogueRuleError("That photo no longer exists. Reload and try again.");
       if (!existing && !input.storageKey) throw new CatalogueRuleError("Upload the photo file first — a photo row needs its uploaded file.", "storageKey");
+      const postAlt = input.altText !== undefined ? input.altText : (existing?.altText ?? null);
+      const postCaption = input.caption !== undefined ? input.caption : (existing?.caption ?? null);
+      const postSavePhotos = existing
+        ? record.photos.map((p) => (p.id === existing.id ? { ...p, altText: postAlt, caption: postCaption } : p))
+        : [...record.photos, { altText: postAlt, caption: postCaption }];
+      await this.assertChildScrubClear(tx, record, { specs: record.specs, photos: postSavePhotos, faqs: record.faqs });
       const repr = (p: StoreCataloguePhoto) => ({
         sourceType: p.storageKey ? "upload" : "externalUrl",
         sortOrder: p.sortOrder,
@@ -1103,10 +1304,15 @@ export class StoreCatalogueService {
 
   async deletePhoto(recordId: string, photoId: string, actor: CatalogueActor): Promise<void> {
     await db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
-      if (record.publishedAt) await lockSyncCounter(tx);
       const existing = record.photos.find((p) => p.id === photoId);
       if (!existing) throw new CatalogueRuleError("That photo no longer exists. Reload and try again.");
+      await this.assertChildScrubClear(tx, record, {
+        specs: record.specs,
+        photos: record.photos.filter((p) => p.id !== photoId),
+        faqs: record.faqs,
+      });
       const repr = (p: StoreCataloguePhoto) => ({
         sourceType: p.storageKey ? "upload" : "externalUrl",
         sortOrder: p.sortOrder,
@@ -1140,10 +1346,14 @@ export class StoreCatalogueService {
   ): Promise<StoreCatalogueFaq> {
     cap(input.question, 300, "The FAQ question");
     return db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
-      if (record.publishedAt) await lockSyncCounter(tx);
       const existing = input.id ? record.faqs.find((f) => f.id === input.id) : undefined;
       if (input.id && !existing) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
+      const postSaveFaqs = existing
+        ? record.faqs.map((f) => (f.id === existing.id ? { ...f, question: input.question, answer: input.answer } : f))
+        : [...record.faqs, { question: input.question, answer: input.answer }];
+      await this.assertChildScrubClear(tx, record, { specs: record.specs, photos: record.photos, faqs: postSaveFaqs });
       const repr = (f: StoreCatalogueFaq) => ({ question: f.question, answer: f.answer, sortOrder: f.sortOrder });
       const saved = existing
         ? await tx.storeCatalogueFaq.update({
@@ -1161,10 +1371,15 @@ export class StoreCatalogueService {
 
   async deleteFaq(recordId: string, faqId: string, actor: CatalogueActor): Promise<void> {
     await db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
-      if (record.publishedAt) await lockSyncCounter(tx);
       const existing = record.faqs.find((f) => f.id === faqId);
       if (!existing) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
+      await this.assertChildScrubClear(tx, record, {
+        specs: record.specs,
+        photos: record.photos,
+        faqs: record.faqs.filter((f) => f.id !== faqId),
+      });
       await withDeleteAllowance(CATALOGUE_CHILD_MODELS, async () => {
         await tx.storeCatalogueFaq.delete({ where: { id: faqId } });
       });

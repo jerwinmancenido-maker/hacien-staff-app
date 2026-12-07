@@ -5,7 +5,7 @@ import { duplicateConfirmNote, type NameMatch } from "../duplicates";
 import { requireMatchingUpdatedAt, STALE_EDIT_MESSAGE_ITEM } from "../documents/common";
 import { ensureAutoDraft } from "../store-catalogue/auto-draft";
 import { toAuditPlain } from "../store-catalogue/record-plain";
-import { lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "../store-catalogue/stamp";
+import { lockCatalogueEntry, lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "../store-catalogue/stamp";
 import type { ItemInput } from "../validation/items";
 
 export class ItemRuleError extends Error {
@@ -123,6 +123,11 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
     const after = await tx.item.update({ where: { id }, data });
     await writeAudit(tx, { userId: actorId, entityType: "Item", entityId: id, action: "update", before, after });
     if (catalogue) {
+      // Lock order (review round 1, fix 4): Item row → catalogue entry row
+      // → counter (at stamp time). Locking the entry here keeps a stamp at
+      // the end of this transaction from ever waiting on an entry row
+      // while holding the counter.
+      await lockCatalogueEntry(tx, catalogue.id);
       if (kindChangeToServices) {
         const retired = await tx.storeCatalogueItem.update({
           where: { id: catalogue.id },
@@ -174,6 +179,11 @@ export async function setItemActiveWithReport(id: string, active: boolean, actor
     const catalogue = await tx.storeCatalogueItem.findUnique({ where: { itemId: id } });
     let forcedUnpublish: SetItemActiveResult["forcedUnpublish"] = null;
     if (catalogue && before.active !== active) {
+      // Lock order (review round 1, fix 4): Item row → catalogue entry row
+      // → counter. The entry lock is taken BEFORE the final phase so the
+      // gate's writes below (and the stamp's own entry update) never wait
+      // on this entry while the counter is held.
+      await lockCatalogueEntry(tx, catalogue.id);
       if (active && catalogue.publishedAt && catalogue.availability !== "HIDDEN" && after.sku) {
         // Reactivation gate (§3.4): served-set entry, decided in the final
         // phase under the counter lock. Trading is never held hostage: on
