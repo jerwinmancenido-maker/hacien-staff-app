@@ -49,7 +49,22 @@ export async function stampCatalogueChange(tx: Tx, catalogueItemId: string): Pro
   const counter = await lockSyncCounter(tx);
   const next = counter.value + 1n;
   await tx.storeCatalogueSyncCounter.update({ where: { id: COUNTER_ID }, data: { value: next } });
-  await tx.storeCatalogueItem.update({ where: { id: catalogueItemId }, data: { syncSeq: next } });
+  const entry = await tx.storeCatalogueItem.update({
+    where: { id: catalogueItemId },
+    data: { syncSeq: next },
+    include: { item: { select: { active: true } } },
+  });
+  // The sync feed's change history (sync plan §3.2): every stamp records
+  // the entry's served state immediately after the change it stamps —
+  // read here, in the funnel's final phase, when the transaction's own
+  // writes are all in — so a pull can answer "was this record in the
+  // served set at position P?" exactly. That answer is what separates a
+  // tombstone owed to the website from a never-served record that must
+  // not appear at all. Written here so no write path can stamp without
+  // recording it.
+  await tx.storeCatalogueChange.create({
+    data: { catalogueItemId, syncSeq: next, served: isServed(entry, entry.item) },
+  });
   return next;
 }
 

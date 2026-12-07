@@ -23,6 +23,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "node --experimental-strip-types prisma/seed.mts",
     "db:seed-store-catalogue": "node --experimental-strip-types scripts/seed-store-catalogue.mts",
+    "db:prune-store-catalogue-sync": "node --experimental-strip-types scripts/prune-store-catalogue-sync.mts",
     "shots:home-a-seed": "ALLOW_SEED_SHOTS=1 node scripts/home-a-seed-shots.mjs",
     "shots:home-sales-07-seed": "ALLOW_SEED_SHOTS=1 node scripts/home-sales-07-seed-shots.mjs",
     "postinstall": "prisma generate"
