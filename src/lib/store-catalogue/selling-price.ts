@@ -10,6 +10,11 @@ import { CatalogueRuleError } from "./errors";
 const CENTS = 2;
 /** ₱1,000,000.00 in centavos. */
 export const OUTLIER_LIMIT_SCALED = 100_000_000n;
+/** The sellingPrice column is Decimal(15,2): ₱9,999,999,999,999.99 in
+ * centavos is the largest value it can hold. Anything beyond that is
+ * refused here in plain words instead of dying on the column with a raw
+ * database error (review round 1, minor 9a). */
+export const COLUMN_MAX_SCALED = 999_999_999_999_999n;
 
 export class SellingPrice {
   private constructor(readonly scaled: bigint) {}
@@ -27,6 +32,12 @@ export class SellingPrice {
     const frac = text.split(".")[1] ?? "";
     if (frac.length > 2) throw new CatalogueRuleError("A selling price can have at most 2 decimal places.", "sellingPrice");
     const scaled = toScaled(text, CENTS);
+    if (scaled > COLUMN_MAX_SCALED) {
+      throw new CatalogueRuleError(
+        "That price is too large to record — the most the store can hold is ₱9,999,999,999,999.99. Check the amount and try again.",
+        "sellingPrice",
+      );
+    }
     if (scaled > OUTLIER_LIMIT_SCALED && !opts?.priceConfirmed) {
       throw new CatalogueRuleError(
         "That price is over ₱1,000,000.00. If it is right, tick the price-confirmed box and save again — an extra zero is easy to type by mistake.",
