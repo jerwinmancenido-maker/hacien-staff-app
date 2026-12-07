@@ -38,6 +38,7 @@ export const AUDIT_ENTITIES = [
   "EmailSuppression",
   "StatementReminder",
   "StoreOrder",
+  "Lead",
 ] as const;
 
 export const AUDIT_ENTITY_LABELS: Record<string, string> = {
@@ -71,6 +72,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   EmailSuppression: "Email suppression",
   StatementReminder: "Statement reminder",
   StoreOrder: "Store order",
+  Lead: "Lead",
 };
 
 const PAST: Record<AuditAction, string> = {
@@ -122,6 +124,8 @@ export function auditRecordLink(entityType: string, entityId: string | null, act
       return `/billing/billings/${entityId}`;
     case "Collection":
       return `/billing/collections/${entityId}`;
+    case "Lead":
+      return `/leads/${entityId}`;
     default:
       return undefined;
   }

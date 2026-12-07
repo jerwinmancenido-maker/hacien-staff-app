@@ -28,9 +28,9 @@ describe("store-orders:write scope", () => {
 });
 
 describe("WO numbering default", () => {
-  it("seeds prefix WO, padding 4, yearly reset — the 10th numbering entry", () => {
+  it("seeds prefix WO, padding 4, yearly reset — one of the numbering entries", () => {
     expect(DEFAULT_SETTINGS.numbering.storeOrder).toEqual({ prefix: "WO", padding: 4, resetYearly: true });
-    expect(Object.keys(DEFAULT_SETTINGS.numbering)).toHaveLength(10);
+    expect(Object.keys(DEFAULT_SETTINGS.numbering)).toHaveLength(11);
   });
 });
 
