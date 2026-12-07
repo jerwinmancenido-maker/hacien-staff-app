@@ -305,17 +305,10 @@ export async function setPrimaryCataloguePhotoAction(id: string, photoId: string
 export async function moveCataloguePhotoAction(id: string, photoId: string, direction: "up" | "down"): Promise<FormState> {
   return runAction(async () => {
     const user = await requireActionPermission("edit_data");
-    const record = await svc.getRecord(id);
-    if (!record) return { message: "That catalogue record no longer exists." };
-    const ordered = [...record.photos].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
-    const idx = ordered.findIndex((p) => p.id === photoId);
-    if (idx < 0) return { message: "That photo no longer exists. Reload and try again." };
-    const swapIdx = direction === "up" ? idx - 1 : idx + 1;
-    if (swapIdx < 0 || swapIdx >= ordered.length) return { ok: true, message: "Already at the end of the order." };
-    const here = ordered[idx]!;
-    const neighbour = ordered[swapIdx]!;
-    await svc.upsertPhoto(id, { id: here.id, sortOrder: neighbour.sortOrder }, user);
-    await svc.upsertPhoto(id, { id: neighbour.id, sortOrder: here.sortOrder }, user);
+    // One atomic service mutation (fix M1): the swap is a single
+    // transaction — one lock, one audit row, one sync stamp.
+    const moved = await svc.swapPhotoOrder(id, photoId, direction, user);
+    if (!moved) return { ok: true, message: "Already at the end of the order." };
     revalidateCatalogue(id);
     return { ok: true, message: "Photo order updated." };
   });

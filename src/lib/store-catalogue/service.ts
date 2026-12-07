@@ -1388,6 +1388,7 @@ export class StoreCatalogueService {
       );
     }
     cap(input.caption, 200, "The photo caption");
+    cap(input.altText, 300, "The photo alt text");
     return db.$transaction(async (tx) => {
       await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
@@ -1451,6 +1452,48 @@ export class StoreCatalogueService {
       await this.auditChildChange(tx, actor.id, recordId, "photos", Object.keys(before).length ? before : null, after);
       await stampCatalogueChange(tx, recordId);
       return saved;
+    });
+  }
+
+  /**
+   * Move one photo one step up/down by swapping sortOrder with its
+   * neighbour — ONE transaction for the whole swap (fix M1): the entry
+   * lock serialises the pair, one audit row carries both affected
+   * photos, and stampCatalogueChange runs once, so the record's syncSeq
+   * advances by exactly 1. Returns false when the photo is already at
+   * that end (no neighbour): no write, no audit, no stamp. Reordering
+   * never moves the primary flag (detail plan 5.4).
+   */
+  async swapPhotoOrder(
+    recordId: string,
+    photoId: string,
+    direction: "up" | "down",
+    actor: CatalogueActor,
+  ): Promise<boolean> {
+    return db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
+      const record = await loadRecord(tx, recordId);
+      const ordered = [...record.photos].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+      const idx = ordered.findIndex((p) => p.id === photoId);
+      if (idx < 0) throw new CatalogueRuleError("That photo no longer exists. Reload and try again.");
+      const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= ordered.length) return false;
+      const here = ordered[idx]!;
+      const neighbour = ordered[swapIdx]!;
+      const repr = (p: StoreCataloguePhoto) => ({
+        sourceType: p.storageKey ? "upload" : "externalUrl",
+        sortOrder: p.sortOrder,
+        isPrimary: p.isPrimary,
+        altText: p.altText,
+        caption: p.caption,
+      });
+      const before: Record<string, unknown> = { [here.id]: repr(here), [neighbour.id]: repr(neighbour) };
+      const movedHere = await tx.storeCataloguePhoto.update({ where: { id: here.id }, data: { sortOrder: neighbour.sortOrder } });
+      const movedNeighbour = await tx.storeCataloguePhoto.update({ where: { id: neighbour.id }, data: { sortOrder: here.sortOrder } });
+      const after: Record<string, unknown> = { [movedHere.id]: repr(movedHere), [movedNeighbour.id]: repr(movedNeighbour) };
+      await this.auditChildChange(tx, actor.id, recordId, "photos", before, after);
+      await stampCatalogueChange(tx, recordId);
+      return true;
     });
   }
 

@@ -23,11 +23,19 @@ import { tmpdir } from "node:os";
 const uploadDirForTest = mkdtempSync(path.join(tmpdir(), "catalogue-pr3-uploads-"));
 process.env.UPLOAD_DIR = uploadDirForTest;
 
-// No session cookie jar in this harness: the staff route's session
-// lookup reads an empty jar, so every request here is anonymous.
+// No session cookie jar in this harness.
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, set: () => undefined, delete: () => undefined }),
   headers: async () => new Headers(),
+}));
+
+// The staff route's session is faked at the current-user seam (the
+// pattern other route/action suites in this repo use): null = the
+// anonymous request every pre-existing leg here runs as; a user row =
+// a signed-in request (the m3a leg below).
+const sessionActor = vi.hoisted(() => ({ user: null as unknown }));
+vi.mock("@/lib/auth/current-user", () => ({
+  getCurrentUser: async () => sessionActor.user,
 }));
 
 import { db } from "@/lib/db";
@@ -148,6 +156,72 @@ describe.skipIf(!hasDb)("Store catalogue PR 3 — scrub on upload to a published
   });
 });
 
+describe.skipIf(!hasDb)("Store catalogue PR 3 — atomic photo reorder (M1) + altText cap (m1)", () => {
+  const auditCount = (recordId: string) => db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: recordId } });
+
+  it("swapPhotoOrder swaps sortOrder in ONE mutation: exactly one audit row carrying both photos, syncSeq +1", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const p1 = await upload(record.id, admin, { altText: "one" });
+    const p2 = await upload(record.id, admin, { altText: "two" });
+    const p3 = await upload(record.id, admin, { altText: "three" });
+    const before = (await svc.getRecord(record.id))!;
+    const auditsBefore = await auditCount(record.id);
+
+    const moved = await svc.swapPhotoOrder(record.id, p2.id, "up", admin);
+    expect(moved).toBe(true);
+
+    const after = (await svc.getRecord(record.id))!;
+    const byId = new Map(after.photos.map((p) => [p.id, p]));
+    expect(byId.get(p2.id)!.sortOrder).toBe(0);
+    expect(byId.get(p1.id)!.sortOrder).toBe(1);
+    expect(byId.get(p3.id)!.sortOrder).toBe(2);
+    // The primary flag never moves with a reorder.
+    expect(byId.get(p1.id)!.isPrimary).toBe(true);
+    // One stamp for the whole swap.
+    expect(after.syncSeq).toBe(before.syncSeq + 1n);
+    // Exactly one new audit row, and it carries BOTH affected photos.
+    expect(await auditCount(record.id)).toBe(auditsBefore + 1);
+    const rows = await db.auditLog.findMany({ where: { entityType: "StoreCatalogueItem", entityId: record.id }, orderBy: { at: "desc" }, take: 1 });
+    const diff = rows[0]!.after as { photos: Record<string, unknown> };
+    expect(Object.keys(diff.photos).sort()).toEqual([p1.id, p2.id].sort());
+
+    // And back down again restores the original order.
+    expect(await svc.swapPhotoOrder(record.id, p2.id, "down", admin)).toBe(true);
+    const restored = (await svc.getRecord(record.id))!;
+    expect(restored.photos.find((p) => p.id === p2.id)!.sortOrder).toBe(1);
+  });
+
+  it("a move with no neighbour (first photo up / last photo down) is a sane no-op: false, no audit row, no stamp", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const p1 = await upload(record.id, admin, { altText: "one" });
+    const p2 = await upload(record.id, admin, { altText: "two" });
+    const before = (await svc.getRecord(record.id))!;
+    const auditsBefore = await auditCount(record.id);
+    expect(await svc.swapPhotoOrder(record.id, p1.id, "up", admin)).toBe(false);
+    expect(await svc.swapPhotoOrder(record.id, p2.id, "down", admin)).toBe(false);
+    const after = (await svc.getRecord(record.id))!;
+    expect(after.syncSeq).toBe(before.syncSeq);
+    expect(await auditCount(record.id)).toBe(auditsBefore);
+    expect(after.photos.find((p) => p.id === p1.id)!.sortOrder).toBe(0);
+    expect(after.photos.find((p) => p.id === p2.id)!.sortOrder).toBe(1);
+    await expect(svc.swapPhotoOrder(record.id, "no-such-photo", "up", admin)).rejects.toThrow(/no longer exists/);
+  });
+
+  it("altText over 300 chars is refused in plain words by upsertPhoto (m1) — no raw MySQL error, no write", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const photo = await upload(record.id, admin);
+    await expect(svc.upsertPhoto(record.id, { id: photo.id, altText: "a".repeat(301) }, admin)).rejects.toThrow(/alt text is too long/);
+    const fresh = (await svc.getRecord(record.id))!;
+    expect(fresh.photos[0]!.altText).toBe("The widget on a bench");
+    // Exactly 300 chars is at the cap and saves.
+    const ok = await svc.upsertPhoto(record.id, { id: photo.id, altText: "b".repeat(300) }, admin);
+    expect(ok.altText).toHaveLength(300);
+  });
+});
+
 describe.skipIf(!hasDb)("Store catalogue PR 3 — serving routes", () => {
   it("staff route refuses an anonymous request", async () => {
     const admin = await makeUser("costs");
@@ -155,6 +229,24 @@ describe.skipIf(!hasDb)("Store catalogue PR 3 — serving routes", () => {
     const photo = await upload(record.id, admin);
     const res = await staffGET(new NextRequest(`http://localhost/files/catalogue-photo/${photo.id}`), { params: Promise.resolve({ id: photo.id }) });
     expect(res.status).toBe(401);
+  });
+
+  it("staff route serves a signed-in view holder a DRAFT record's photo bytes, with private, no-store (m3a + m4)", async () => {
+    const admin = await makeUser("costs");
+    const viewer = await makeUser("viewer");
+    const { record } = await makeRecord(admin);
+    const photo = await upload(record.id, admin);
+    // The record is never published — staff still get the bytes.
+    sessionActor.user = viewer;
+    try {
+      const res = await staffGET(new NextRequest(`http://localhost/files/catalogue-photo/${photo.id}`), { params: Promise.resolve({ id: photo.id }) });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(res.headers.get("content-type")).toBe("image/png");
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
+    } finally {
+      sessionActor.user = null;
+    }
   });
 
   it("public route gating matrix: live serves with the exact cache header + content type; every other state 404s", async () => {
@@ -194,6 +286,22 @@ describe.skipIf(!hasDb)("Store catalogue PR 3 — serving routes", () => {
 
     // Unknown photo id -> 404
     expect((await publicFetch("no-such-photo")).status).toBe(404);
+  });
+
+  it("public route: removing one photo 404s it while the record's other photos keep serving (m3b)", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const p1 = await upload(record.id, admin, { altText: "one" });
+    const p2 = await upload(record.id, admin, { altText: "two" });
+    const published = await svc.explicitPublish(record.id, admin);
+    expect(published.published).toBe(true);
+    expect((await publicFetch(p1.id)).status).toBe(200);
+    expect((await publicFetch(p2.id)).status).toBe(200);
+    await deleteCataloguePhoto(record.id, p1.id, admin);
+    expect((await publicFetch(p1.id)).status).toBe(404);
+    const still = await publicFetch(p2.id);
+    expect(still.status).toBe(200);
+    expect(new Uint8Array(await still.arrayBuffer())).toEqual(PNG);
   });
 
   it("publish gate passes end to end once the uploaded photo + alt text land (draft -> upload -> publish)", async () => {

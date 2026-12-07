@@ -6,11 +6,27 @@
 import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { isPublicStorePhotoPath, proxy } from "@/proxy";
 import { checkCataloguePhotoUpload, isCatalogueRecordLive } from "@/lib/store-catalogue/photo-upload";
 import { isStorageKey, newStorageKey, saveFile } from "@/lib/business-docs/storage";
+import { serveStoredPhoto } from "@/lib/store-catalogue/photo-serve";
+
+// S-M3 seam: lets one test make fs open() fail AFTER stat() succeeded
+// (the file-unlinked-mid-serve race) while every other fs call in this
+// file keeps the real implementation.
+const fsGate = vi.hoisted(() => ({ failOpen: false }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...orig,
+    open: async (...args: Parameters<typeof orig.open>) => {
+      if (fsGate.failOpen) throw Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" });
+      return (orig.open as (...a: unknown[]) => unknown)(...args);
+    },
+  };
+});
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82]);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
@@ -87,6 +103,23 @@ describe("PR 3 proxy exemption — scoped to exactly /files/store-photo/", () =>
     expect(isPublicStorePhotoPath("/store-photo/abc")).toBe(false);
   });
 
+  it("encoded dot-segment / encoded-slash forms do NOT get the public exemption (S-M2)", () => {
+    // %2e%2e resolves as a dot segment, landing on the staff route's
+    // path; %2f never becomes a path separator, so the literal prefix
+    // never matches. Both fall to the session gate and fail closed.
+    for (const p of ["/files/store-photo/%2e%2e/catalogue-photo/abc123", "/files/store-photo%2fabc123", "/files%2fstore-photo%2fabc123"]) {
+      const req = new NextRequest(`http://localhost${p}`);
+      expect(isPublicStorePhotoPath(req.nextUrl.pathname), p).toBe(false);
+      const res = proxy(req);
+      // Fail closed at the session gate: the /files/ form answers 401;
+      // forms whose encoded slash keeps them outside /files/ get the
+      // login redirect. Either way they are NOT passed through.
+      if (res.status !== 401) {
+        expect(res.headers.get("location"), p).toContain("/login");
+      }
+    }
+  });
+
   it("a signed-out request passes the proxy only on the store-photo prefix", () => {
     const open = proxy(new NextRequest("http://localhost/files/store-photo/abc123"));
     expect(open.status).toBe(200);
@@ -94,6 +127,25 @@ describe("PR 3 proxy exemption — scoped to exactly /files/store-photo/", () =>
     for (const gated of ["/files/store-photo", "/files/store-photos/abc", "/files/catalogue-photo/abc", "/files/attachments/abc"]) {
       const res = proxy(new NextRequest(`http://localhost${gated}`));
       expect(res.status, gated).toBe(401);
+    }
+  });
+});
+
+describe("PR 3 photo serving — file vanishing between stat and open (S-M3)", () => {
+  it("answers 404, never throws, when open fails after stat succeeded", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "catalogue-photo-serve-"));
+    process.env.UPLOAD_DIR = dir;
+    const key = newStorageKey();
+    await saveFile(key, PNG, dir);
+    const ok = await serveStoredPhoto(key, "private, no-store");
+    expect(ok.status).toBe(200);
+    expect(new Uint8Array(await ok.arrayBuffer())).toEqual(PNG);
+    fsGate.failOpen = true;
+    try {
+      const res = await serveStoredPhoto(key, "private, no-store");
+      expect(res.status).toBe(404);
+    } finally {
+      fsGate.failOpen = false;
     }
   });
 });

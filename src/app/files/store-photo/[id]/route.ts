@@ -16,11 +16,10 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { isCatalogueRecordLive, loadCataloguePhoto } from "@/lib/store-catalogue/photo-upload";
-import { serveStoredPhoto } from "@/lib/store-catalogue/photo-serve";
+import { PUBLIC_STORE_PHOTO_CACHE_CONTROL, serveStoredPhoto } from "@/lib/store-catalogue/photo-serve";
 
 export const dynamic = "force-dynamic";
 
-export const PUBLIC_STORE_PHOTO_CACHE_CONTROL = "public, max-age=300, must-revalidate";
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;

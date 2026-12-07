@@ -9,6 +9,11 @@ import { NextResponse } from "next/server";
 import { isStorageKey, storagePath } from "@/lib/business-docs/storage";
 import { sniffLogoMime } from "@/lib/print/logo-sniff";
 
+/** Public cache posture for served catalogue photos (plan §3.6):
+ * public, max-age=300, must-revalidate. Lives here, not in the route
+ * module — route files export handlers, not shared constants. */
+export const PUBLIC_STORE_PHOTO_CACHE_CONTROL = "public, max-age=300, must-revalidate";
+
 export async function serveStoredPhoto(storageKey: string | null, cacheControl: string): Promise<NextResponse> {
   if (!storageKey || !isStorageKey(storageKey)) return new NextResponse("Not found", { status: 404 });
   const path = storagePath(storageKey);
@@ -18,7 +23,11 @@ export async function serveStoredPhoto(storageKey: string | null, cacheControl: 
   } catch {
     return new NextResponse("Not found", { status: 404 });
   }
-  const fh = await open(path, "r");
+  // The file can be unlinked between the stat above and this open
+  // (a photo deleted concurrently): a missing file at open time is
+  // the same 404 as at stat time, never a 500 (fix S-M3).
+  const fh = await open(path, "r").catch(() => null);
+  if (!fh) return new NextResponse("Not found", { status: 404 });
   let mime: ReturnType<typeof sniffLogoMime>;
   try {
     const head = Buffer.alloc(16);

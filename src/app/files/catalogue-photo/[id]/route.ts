@@ -25,5 +25,5 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   const { id } = await ctx.params;
   const photo = await loadCataloguePhoto(id);
   if (!photo) return new NextResponse("Not found", { status: 404 });
-  return serveStoredPhoto(photo.storageKey, "private, max-age=300");
+  return serveStoredPhoto(photo.storageKey, "private, no-store");
 }
