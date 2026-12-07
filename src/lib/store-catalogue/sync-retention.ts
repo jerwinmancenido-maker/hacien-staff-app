@@ -46,33 +46,33 @@ export async function pruneStoreCatalogueChangeHistory(
     return { boundarySeq: null, deletedRows: 0, floorSeq: counter?.floorSeq ?? 0n };
   }
 
+  // The carried row per entry: the newest row at or below the
+  // boundary. It survives the prune so membership at the boundary
+  // stays exactly answerable.
+  const carrierEntries = await db.storeCatalogueChange.findMany({
+    where: { syncSeq: { lte: boundary } },
+    select: { catalogueItemId: true },
+    distinct: ["catalogueItemId"],
+  });
+  const carriedIds = new Set<string>();
+  for (const { catalogueItemId } of carrierEntries) {
+    const carried = await db.storeCatalogueChange.findFirst({
+      where: { catalogueItemId, syncSeq: { lte: boundary } },
+      orderBy: { syncSeq: "desc" },
+      select: { id: true },
+    });
+    if (carried) carriedIds.add(carried.id);
+  }
+  const doomed = await db.storeCatalogueChange.findMany({
+    where: { syncSeq: { lt: boundary }, id: { notIn: [...carriedIds] } },
+    select: { id: true },
+  });
+
   return db.$transaction(async (tx) => {
     await lockSyncCounter(tx);
     const counter = await tx.storeCatalogueSyncCounter.findUnique({ where: { id: COUNTER_ID } });
     if (!counter) throw new Error("The store catalogue sync counter row is missing — the catalogue migration seeds it.");
 
-    // The carried row per entry: the newest row at or below the
-    // boundary. It survives the prune so membership at the boundary
-    // stays exactly answerable.
-    const carrierEntries = await tx.storeCatalogueChange.findMany({
-      where: { syncSeq: { lte: boundary } },
-      select: { catalogueItemId: true },
-      distinct: ["catalogueItemId"],
-    });
-    const carriedIds = new Set<string>();
-    for (const { catalogueItemId } of carrierEntries) {
-      const carried = await tx.storeCatalogueChange.findFirst({
-        where: { catalogueItemId, syncSeq: { lte: boundary } },
-        orderBy: { syncSeq: "desc" },
-        select: { id: true },
-      });
-      if (carried) carriedIds.add(carried.id);
-    }
-
-    const doomed = await tx.storeCatalogueChange.findMany({
-      where: { syncSeq: { lt: boundary }, id: { notIn: [...carriedIds] } },
-      select: { id: true },
-    });
     let deletedRows = 0;
     if (doomed.length > 0) {
       await withDeleteAllowance(CHANGE_HISTORY_MODELS, async () => {

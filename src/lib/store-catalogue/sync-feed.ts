@@ -216,7 +216,9 @@ export function projectRemovedRecord(record: FeedSourceRecord, changedAt: Date):
 // ---------------------------------------------------------------------------
 
 export function canonicalFeedJson(records: readonly LiveFeedRecord[]): string {
-  const sorted = [...records].sort((a, b) => (a.sku < b.sku ? -1 : a.sku > b.sku ? 1 : 0));
+  const sorted = [...records].sort((a, b) =>
+    a.sku < b.sku ? -1 : a.sku > b.sku ? 1 : a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0,
+  );
   return JSON.stringify(
     sorted.map((record) => {
       const content: Record<string, unknown> = {};
@@ -329,6 +331,13 @@ export async function getStoreCatalogFeed(input: {
       rowsByEntry.set(row.catalogueItemId, list);
     }
   }
+  if (pull.mode === "inc") {
+    const recheck = await db.storeCatalogueSyncCounter.findUnique({ where: { id: COUNTER_ID } });
+    if (!recheck || recheck.epoch !== dbEpoch || recheck.floorSeq > pull.start) {
+      return { type: "cursor_expired" };
+    }
+  }
+
   const changeAt = (entry: FeedSourceRecord): Date => {
     const rows = rowsByEntry.get(entry.id) ?? [];
     const own = rows.find((r) => r.syncSeq === entry.syncSeq);
@@ -363,10 +372,14 @@ export async function getStoreCatalogFeed(input: {
     if (!entry || !entry.item) continue;
     let record: FeedRecord | null = null;
     if (pull.mode === "full") {
-      // Full sync serves exactly the served set. A candidate whose
-      // latest stamp is inside the window but which is not currently
-      // served was never the website's to hold (a fresh cache starts
-      // empty) — full syncs serve no tombstones.
+      // Full sync serves the served set as of the pull's pinned window
+      // (§3.2: no snapshot isolation — a change stamped mid-sync moves
+      // its entry past the pin, so that sync does not serve it; the
+      // stored cursor's position guarantees the next incremental
+      // delivers it exactly once — the plan's honoured leg). A
+      // candidate whose latest stamp is inside the window but which is
+      // not currently served was never the website's to hold (a fresh
+      // cache starts empty) — full syncs serve no tombstones.
       if (isServed(entry, entry.item)) record = projectLiveRecord(entry, changeAt(entry));
     } else if (isServed(entry, entry.item)) {
       record = projectLiveRecord(entry, changeAt(entry));
@@ -406,19 +419,16 @@ export async function getStoreCatalogFeed(input: {
       done: false,
     });
   } else {
-    let finalEpoch = dbEpoch;
     if (pull.mode === "full") {
       // A full sync served to completion re-baselines the witness with
       // the pair the database holds at completion (§3.2). A skipped or
       // failed update never blocks the response.
+      const observedAt = new Date().toISOString();
       const fresh = await db.storeCatalogueSyncCounter.findUnique({ where: { id: COUNTER_ID } });
-      if (fresh) {
-        finalEpoch = fresh.epoch;
-        if (dir !== null) await recordWitnessBaseline(dir, fresh.epoch, fresh.value);
-      }
+      if (fresh && dir !== null) await recordWitnessBaseline(dir, fresh.epoch, fresh.value, observedAt);
     }
     responseCursor = encodeSyncCursor({
-      epoch: finalEpoch,
+      epoch: dbEpoch,
       mode: "inc",
       start: nextPos,
       head: nextPos,
