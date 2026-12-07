@@ -25,7 +25,7 @@ const env = vi.hoisted(() => {
 });
 
 import { db } from "@/lib/db";
-import { CatalogueRuleError, isDivergenceConfirmed, storeCatalogueService as svc } from "@/lib/store-catalogue";
+import { CatalogueRuleError, isDivergenceConfirmed, slugify, storeCatalogueService as svc } from "@/lib/store-catalogue";
 import { lockSyncCounter } from "@/lib/store-catalogue/stamp";
 import { createQuote, type DocActor } from "@/lib/services/quotes";
 import { freshYear, makeCustomer, makeUser, quoteInput, tag } from "./fixtures";
@@ -43,28 +43,34 @@ const FULL = {
   sellingPrice: "1500.00",
 };
 
-/** Two Items with IDENTICAL name/brand/model (so they mint the same base
- * slug) but distinct SKUs. */
-async function makeTwinItem() {
+/** A twin pair: two Items with IDENTICAL name/brand/model (so they mint
+ * the same base slug) but distinct SKUs. The shared name carries a
+ * per-pair token so the pair's base slug is unique to this test — the
+ * suites never clean up, and a fixed name would collide across tests
+ * and across runs. */
+function makeTwinPair() {
   const t = tag();
-  return db.item.create({
-    data: {
-      name: "Twin Widget",
-      brand: "Acme",
-      model: "TW-1",
-      category: "Tools",
-      sku: `TWIN-${t}`,
-      unit: "pc",
-      kind: "GOODS",
-      active: true,
-    },
-  });
+  const name = `Twin Widget ${t}`;
+  const baseSlug = slugify(`Acme TW-1 ${name}`);
+  async function makeTwinItem() {
+    return db.item.create({
+      data: {
+        name,
+        brand: "Acme",
+        model: "TW-1",
+        category: "Tools",
+        sku: `TWIN-${tag()}`,
+        unit: "pc",
+        kind: "GOODS",
+        active: true,
+      },
+    });
+  }
+  return { makeTwinItem, baseSlug };
 }
 
-const TWIN_BASE_SLUG = "acme-tw-1-twin-widget";
-
-async function twinRecord(actor: DocActor, publishable = false) {
-  const item = await makeTwinItem();
+async function twinRecord(actor: DocActor, pair: ReturnType<typeof makeTwinPair>, publishable = false) {
+  const item = await pair.makeTwinItem();
   const record = await svc.createRecord({ itemId: item.id, ...FULL } as never, actor);
   if (publishable) {
     await svc.upsertPhoto(record.id, { storageKey: `c${tag()}${tag()}${tag()}${tag()}`, altText: "The widget on a bench", mime: "image/jpeg" }, actor);
@@ -109,8 +115,9 @@ async function holdCounter() {
 describe.skipIf(!hasDb)("Review round 2 — Major: concurrent slug minting never surfaces a raw P2002", () => {
   it("two concurrent intent-ONs on slug-less twin records both land — slugs are base and base-2", async () => {
     const admin = await makeUser("costs");
-    const a = await twinRecord(admin);
-    const b = await twinRecord(admin);
+    const pair = makeTwinPair();
+    const a = await twinRecord(admin, pair);
+    const b = await twinRecord(admin, pair);
     expect(a.record.productSlug).toBeNull();
     expect(b.record.productSlug).toBeNull();
     const [ra, rb] = await Promise.all([
@@ -118,13 +125,14 @@ describe.skipIf(!hasDb)("Review round 2 — Major: concurrent slug minting never
       svc.setIntentOn(b.record.id, admin, { surface: "list" }),
     ]);
     const slugs = [ra.record.productSlug, rb.record.productSlug].sort();
-    expect(slugs).toEqual([TWIN_BASE_SLUG, `${TWIN_BASE_SLUG}-2`]);
+    expect(slugs).toEqual([pair.baseSlug, `${pair.baseSlug}-2`]);
   });
 
   it("two concurrent completion saves on slug-less twin records both land — slugs distinct, both publish", async () => {
     const admin = await makeUser("costs");
-    const a = await twinRecord(admin, true);
-    const b = await twinRecord(admin, true);
+    const pair = makeTwinPair();
+    const a = await twinRecord(admin, pair, true);
+    const b = await twinRecord(admin, pair, true);
     const [ra, rb] = await Promise.all([
       svc.saveWebsiteRecord(a.record.id, { publicShortDescription: "First twin polish." }, admin),
       svc.saveWebsiteRecord(b.record.id, { publicShortDescription: "Second twin polish." }, admin),
@@ -133,15 +141,16 @@ describe.skipIf(!hasDb)("Review round 2 — Major: concurrent slug minting never
     expect(rb.published).toBe(true);
     const fa = await svc.getRecord(a.record.id);
     const fb = await svc.getRecord(b.record.id);
-    expect([fa!.productSlug, fb!.productSlug].sort()).toEqual([TWIN_BASE_SLUG, `${TWIN_BASE_SLUG}-2`]);
+    expect([fa!.productSlug, fb!.productSlug].sort()).toEqual([pair.baseSlug, `${pair.baseSlug}-2`]);
     expect(fa!.publishedAt).not.toBeNull();
     expect(fb!.publishedAt).not.toBeNull();
   });
 
   it("two concurrent hand-set saves with the SAME slug — one lands, the loser gets the plain-words slug-taken refusal, never a raw P2002", async () => {
     const admin = await makeUser("costs");
-    const a = await twinRecord(admin);
-    const b = await twinRecord(admin);
+    const pair = makeTwinPair();
+    const a = await twinRecord(admin, pair);
+    const b = await twinRecord(admin, pair);
     const slug = `hand-picked-${tag()}`;
     const results = await Promise.allSettled([
       svc.updateRecord(a.record.id, { productSlug: slug }, admin),
