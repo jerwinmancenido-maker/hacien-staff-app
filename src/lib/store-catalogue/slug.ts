@@ -4,6 +4,7 @@
 // OWN retired slug — its own history rows never block it.
 
 import type { Tx } from "../db";
+import { CatalogueRuleError } from "./errors";
 
 export function slugify(text: string): string {
   return text
@@ -50,6 +51,33 @@ export function nextSlugCandidate(slug: string): string {
   }
   const suffix = "-2";
   return `${slug.slice(0, 140 - suffix.length)}${suffix}`;
+}
+
+/** The checked step (review round 3): starting from the start candidate, step the
+ * suffix (nextSlugCandidate) until the candidate is FREE — every stepped
+ * candidate passes slugTaken (live slugs + unconsumed retired slugs) in
+ * the current transaction, and no candidate already tried (attempted
+ * in this ensureSlug call) is ever reselected. Stepped-over candidates
+ * are added to the tried set. Bounded at 1000 steps; beyond that a plain-words
+ * CatalogueRuleError, never a raw index error. nextSlugCandidate keeps
+ * every candidate within the 140-char cap. */
+export async function stepToFreeSlug(
+  tx: Tx,
+  start: string,
+  selfId: string | null,
+  tried: ReadonlySet<string>,
+): Promise<string> {
+  const dead = new Set(tried);
+  let candidate = start;
+  for (let step = 0; step < 1000; step++) {
+    if (!dead.has(candidate) && !(await slugTaken(tx, candidate, selfId))) return candidate;
+    dead.add(candidate);
+    candidate = nextSlugCandidate(candidate);
+  }
+  throw new CatalogueRuleError(
+    "We couldn't set this listing's web address — several listings with the same name were saved at the same time. Save again and the address will be set.",
+    "productSlug",
+  );
 }
 
 export async function generateProductSlug(

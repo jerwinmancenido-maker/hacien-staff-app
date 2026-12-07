@@ -32,7 +32,7 @@ import { CatalogueRuleError, PublishRefusal } from "./errors";
 import { toAuditPlain } from "./record-plain";
 import { SellingPrice } from "./selling-price";
 import { loadSupplierNames, publicCopyFields, scrubFields } from "./scrub";
-import { generateProductSlug, isWellFormedSlug, nextSlugCandidate, slugHeldByAnother } from "./slug";
+import { generateProductSlug, isWellFormedSlug, slugHeldByAnother, stepToFreeSlug } from "./slug";
 import { isServed, lockCatalogueEntry, lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "./stamp";
 
 const withDeleteAllowance = deleteAllowanceGate[DELETE_ALLOWANCE_KEY];
@@ -858,8 +858,13 @@ export class StoreCatalogueService {
     if (record.productSlug || !record.item) return record;
     const parts = [record.item.brand, record.item.model, record.item.name];
     let slug = await generateProductSlug(tx, parts, record.id);
+    // Candidates already attempted in THIS call: never reselected, even
+    // when a snapshot-isolated re-read still cannot see why they failed
+    // (review round 3 — this also closes the round-2 oscillation minor).
+    const tried = new Set<string>();
     for (let attempt = 1; ; attempt++) {
       try {
+        tried.add(slug);
         return await tx.storeCatalogueItem.update({ where: { id: record.id }, data: { productSlug: slug } });
       } catch (e) {
         if (!isUniqueViolation(e)) throw e;
@@ -872,9 +877,12 @@ export class StoreCatalogueService {
         const regenerated = await generateProductSlug(tx, parts, record.id);
         // A snapshot-isolated re-read can still miss the winner's
         // just-committed slug and hand back the candidate that just
-        // failed; step to the next suffix directly instead of retrying
-        // a known-dead slug.
-        slug = regenerated !== slug ? regenerated : nextSlugCandidate(slug);
+        // failed. NEVER step blind (round 2 did, and the stepped
+        // candidate could be a retired slug or another product's base
+        // slug): stepToFreeSlug passes every stepped candidate through
+        // the taken-check (live + unconsumed retired) in this
+        // transaction and skips anything already tried above.
+        slug = await stepToFreeSlug(tx, regenerated, record.id, tried);
       }
     }
   }
