@@ -119,6 +119,33 @@ describe("Idempotency-Key", () => {
     expect(hashRequestBody([1, 2], paths)).toBe(hashRequestBody([1, 2]));
   });
 
+  it("excludes only the volatile values, not the blocks carrying them", () => {
+    const paths = ["turnstileToken", "antiSpamVerification.verifiedAt", "submitterContext.ip", "payload.submittedAt"];
+    const base = {
+      antiSpamVerification: { passed: true, source: "website-server-action", verifiedAt: "2026-12-07T01:00:00.000Z" },
+      submitterContext: { ip: "203.0.113.9", formType: "Quick RFQ" },
+    };
+    const volatileOnly = {
+      antiSpamVerification: { passed: true, source: "website-server-action", verifiedAt: "2026-12-07T01:00:07.000Z" },
+      submitterContext: { ip: "198.51.100.7", formType: "Quick RFQ" },
+    };
+    expect(hashRequestBody(volatileOnly, paths)).toBe(hashRequestBody(base, paths));
+    // The anti-spam outcome and the form type are stable facts: they count.
+    const passedFlipped = { ...volatileOnly, antiSpamVerification: { ...volatileOnly.antiSpamVerification, passed: false } };
+    expect(hashRequestBody(passedFlipped, paths)).not.toBe(hashRequestBody(base, paths));
+    const formChanged = { ...volatileOnly, submitterContext: { ...volatileOnly.submitterContext, formType: "Callback Request" } };
+    expect(hashRequestBody(formChanged, paths)).not.toBe(hashRequestBody(base, paths));
+  });
+
+  it("counts a __proto__ key under the projection, as the whole-body hash does", () => {
+    const a = JSON.parse('{"payload":{"email":"a@example.com","__proto__":{"x":1}}}') as unknown;
+    const b = JSON.parse('{"payload":{"email":"a@example.com","__proto__":{"x":2}}}') as unknown;
+    expect(hashRequestBody(a)).not.toBe(hashRequestBody(b));
+    expect(hashRequestBody(a, ["payload.submittedAt"])).not.toBe(hashRequestBody(b, ["payload.submittedAt"]));
+    // And nothing leaked onto Object.prototype along the way.
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+  });
+
   it("replays the same request and conflicts when the body differs", () => {
     const now = Date.now();
     const stored = {

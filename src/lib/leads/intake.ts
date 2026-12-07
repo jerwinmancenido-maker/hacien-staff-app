@@ -40,15 +40,17 @@ import { getSettingsSnapshot } from "../settings";
  * (guard opt-in, passed by the submissions route). The website derives
  * its Idempotency-Key from the submission's stable content but rebuilds
  * the envelope per attempt: a Turnstile token is single-use, the
- * anti-spam block is re-minted (verifiedAt), the submitter ip can change
- * between networks, and the payload carries a fresh submittedAt stamp.
- * Excluding exactly those paths makes a volatile-only retry replay
- * instead of conflicting; every other field still counts.
+ * anti-spam block is re-minted (its verifiedAt stamp), the submitter ip
+ * can change between networks, and the payload carries a fresh
+ * submittedAt stamp. Excluding exactly those paths — the volatile values
+ * themselves, not the blocks carrying them, so the anti-spam outcome
+ * (passed/source) and the form type still count — makes a volatile-only
+ * retry replay instead of conflicting; every other field still counts.
  */
 export const LEAD_IDEMPOTENCY_EXCLUDE_PATHS = [
   "turnstileToken",
-  "antiSpamVerification",
-  "submitterContext",
+  "antiSpamVerification.verifiedAt",
+  "submitterContext.ip",
   "payload.submittedAt",
 ] as const;
 

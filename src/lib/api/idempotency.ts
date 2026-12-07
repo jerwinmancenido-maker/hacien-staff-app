@@ -47,7 +47,12 @@ function cloneJson(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(cloneJson);
   if (isPlainRecord(value)) {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = cloneJson(v);
+    for (const [k, v] of Object.entries(value)) {
+      // defineProperty, not assignment: a "__proto__" key must stay an own
+      // property of the clone (assignment would set its prototype and the
+      // key would vanish from the hash, unlike the whole-body comparison).
+      Object.defineProperty(out, k, { value: cloneJson(v), enumerable: true, writable: true, configurable: true });
+    }
     return out;
   }
   return value;

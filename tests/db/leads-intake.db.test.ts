@@ -478,6 +478,43 @@ describe("leads intake", () => {
     expect(await db.lead.count({ where: { email: `other-${t}@example.com` } })).toBe(0);
   });
 
+  it("still conflicts when a retry flips antiSpamVerification.passed", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const antiSpam = (passed: boolean) => ({
+      antiSpamVerification: { passed, source: "website-server-action", verifiedAt: "2026-12-07T01:00:00.000Z" },
+    });
+    const first = await postLead(request(key.token, { body: envelope(chatQuotePayload(t), antiSpam(true)), idem }));
+    expect(first.status).toBe(201);
+    // Only verifiedAt is volatile; the verification outcome is a stable
+    // fact, so flipping it under the same key is a different request.
+    const conflict = await postLead(request(key.token, { body: envelope(chatQuotePayload(t), antiSpam(false)), idem }));
+    expect(conflict.status).toBe(409);
+    expect((await conflict.json()).error.code).toBe("idempotency_conflict");
+  });
+
+  it("still conflicts when a retry changes submitterContext.formType", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const first = await postLead(request(key.token, { body: envelope(chatQuotePayload(t)), idem }));
+    expect(first.status).toBe(201);
+    // Only the ip is volatile; the form type is stable content.
+    const conflict = await postLead(
+      request(key.token, {
+        body: envelope(chatQuotePayload(t), { submitterContext: { ip: "203.0.113.9", formType: "support-form" } }),
+        idem,
+      }),
+    );
+    expect(conflict.status).toBe(409);
+    expect((await conflict.json()).error.code).toBe("idempotency_conflict");
+  });
+
   it("answers 409 while the same key is still in progress", async () => {
     if (!env.hasDb) return;
     const admin = await makeUser("costs");
