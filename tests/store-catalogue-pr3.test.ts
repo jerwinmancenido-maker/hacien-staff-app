@@ -16,13 +16,13 @@ import { serveStoredPhoto } from "@/lib/store-catalogue/photo-serve";
 // S-M3 seam: lets one test make fs open() fail AFTER stat() succeeded
 // (the file-unlinked-mid-serve race) while every other fs call in this
 // file keeps the real implementation.
-const fsGate = vi.hoisted(() => ({ failOpen: false }));
+const fsGate = vi.hoisted(() => ({ failOpen: false, failCode: "ENOENT" }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const orig = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...orig,
     open: async (...args: Parameters<typeof orig.open>) => {
-      if (fsGate.failOpen) throw Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" });
+      if (fsGate.failOpen) throw Object.assign(new Error(`${fsGate.failCode}: simulated open failure`), { code: fsGate.failCode });
       return (orig.open as (...a: unknown[]) => unknown)(...args);
     },
   };
@@ -146,6 +146,29 @@ describe("PR 3 photo serving — file vanishing between stat and open (S-M3)", (
       expect(res.status).toBe(404);
     } finally {
       fsGate.failOpen = false;
+    }
+  });
+
+  it("a non-ENOENT open failure is still a 404 but is logged, not silently swallowed (m-A2)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "catalogue-photo-serve-"));
+    process.env.UPLOAD_DIR = dir;
+    const key = newStorageKey();
+    await saveFile(key, PNG, dir);
+    const logged: unknown[][] = [];
+    const origError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args);
+    };
+    fsGate.failOpen = true;
+    fsGate.failCode = "EACCES";
+    try {
+      const res = await serveStoredPhoto(key, "private, no-store");
+      expect(res.status).toBe(404);
+      expect(logged.length).toBeGreaterThan(0);
+    } finally {
+      fsGate.failOpen = false;
+      fsGate.failCode = "ENOENT";
+      console.error = origError;
     }
   });
 });

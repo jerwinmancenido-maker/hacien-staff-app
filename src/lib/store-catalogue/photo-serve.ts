@@ -2,7 +2,6 @@
 // file with its SNIFFED content type (never the stored name/extension).
 // Callers decide who may see the photo; this helper only serves bytes.
 
-import { createReadStream } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
@@ -26,18 +25,38 @@ export async function serveStoredPhoto(storageKey: string | null, cacheControl: 
   // The file can be unlinked between the stat above and this open
   // (a photo deleted concurrently): a missing file at open time is
   // the same 404 as at stat time, never a 500 (fix S-M3).
-  const fh = await open(path, "r").catch(() => null);
-  if (!fh) return new NextResponse("Not found", { status: 404 });
+  // Fix m-A2: this ONE guarded open is also the stream source — the
+  // body used to be served by a second, unguarded createReadStream
+  // on the path, so a file unlinked after the sniff still errored the
+  // response; and every open failure (EACCES/EMFILE/EIO included) was
+  // silently mapped to 404. Now ENOENT stays a plain 404 and any
+  // other failure is logged before the 404.
+  let fh: Awaited<ReturnType<typeof open>>;
+  try {
+    fh = await open(path, "r");
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code !== "ENOENT") {
+      console.error("[store-photo] failed to open a catalogue photo file.", err);
+    }
+    return new NextResponse("Not found", { status: 404 });
+  }
   let mime: ReturnType<typeof sniffLogoMime>;
   try {
     const head = Buffer.alloc(16);
     const { bytesRead } = await fh.read(head, 0, 16, 0);
     mime = sniffLogoMime(head.subarray(0, bytesRead));
-  } finally {
+  } catch (err) {
     await fh.close().catch(() => undefined);
+    if ((err as { code?: unknown } | null)?.code !== "ENOENT") {
+      console.error("[store-photo] failed to read a catalogue photo file.", err);
+    }
+    return new NextResponse("Not found", { status: 404 });
   }
-  if (!mime) return new NextResponse("Not found", { status: 404 });
-  const stream = Readable.toWeb(createReadStream(path)) as ReadableStream;
+  if (!mime) {
+    await fh.close().catch(() => undefined);
+    return new NextResponse("Not found", { status: 404 });
+  }
+  const stream = Readable.toWeb(fh.createReadStream({ start: 0 })) as ReadableStream;
   return new NextResponse(stream, {
     headers: {
       "Content-Type": mime,

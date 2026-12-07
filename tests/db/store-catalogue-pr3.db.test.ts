@@ -40,6 +40,7 @@ vi.mock("@/lib/auth/current-user", () => ({
 
 import { db } from "@/lib/db";
 import { storeCatalogueService as svc } from "@/lib/store-catalogue";
+import { CatalogueRuleError } from "@/lib/store-catalogue/errors";
 import { deleteCataloguePhoto, uploadCataloguePhoto } from "@/lib/store-catalogue/photo-upload";
 import { GET as publicGET } from "@/app/files/store-photo/[id]/route";
 import { GET as staffGET } from "@/app/files/catalogue-photo/[id]/route";
@@ -219,6 +220,64 @@ describe.skipIf(!hasDb)("Store catalogue PR 3 — atomic photo reorder (M1) + al
     // Exactly 300 chars is at the cap and saves.
     const ok = await svc.upsertPhoto(record.id, { id: photo.id, altText: "b".repeat(300) }, admin);
     expect(ok.altText).toHaveLength(300);
+  });
+});
+
+describe.skipIf(!hasDb)("Store catalogue PR 3 — duplicate sortOrder wedge (M-A) + missing record (m-B)", () => {
+  const auditCount = (recordId: string) => db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: recordId } });
+
+  it("delete-middle-then-upload mints max+1: sortOrders stay strictly increasing and unique (M-A root cause)", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const p1 = await upload(record.id, admin, { altText: "one" });
+    const p2 = await upload(record.id, admin, { altText: "two" });
+    const p3 = await upload(record.id, admin, { altText: "three" });
+    await svc.deletePhoto(record.id, p2.id, admin);
+    // Survivors hold 0 and 2 with length 2 — the old length-based
+    // default would mint another 2, duplicating p3's sortOrder.
+    const p4 = await upload(record.id, admin, { altText: "four" });
+    expect(p4.sortOrder).toBe(3);
+    const fresh = (await svc.getRecord(record.id))!;
+    const orders = fresh.photos.map((p) => p.sortOrder);
+    expect(orders).toEqual([0, 2, 3]);
+    expect(new Set(orders).size).toBe(orders.length);
+    expect(fresh.photos.map((p) => p.id)).toEqual([p1.id, p3.id, p4.id]);
+  });
+
+  it("a swap on a deliberately duplicated pair actually inverts the displayed order: true, one audit row, syncSeq +1 (M-A)", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const p1 = await upload(record.id, admin, { altText: "one" });
+    const p2 = await upload(record.id, admin, { altText: "two" });
+    const p3 = await upload(record.id, admin, { altText: "three" });
+    // Force the wedged state directly: p2 and p3 share sortOrder 1.
+    await db.storeCataloguePhoto.update({ where: { id: p2.id }, data: { sortOrder: 1 } });
+    await db.storeCataloguePhoto.update({ where: { id: p3.id }, data: { sortOrder: 1 } });
+    // Displayed order for the duplicate pair is the (sortOrder, id) order.
+    const dupPair = [p2, p3].sort((a, b) => a.id.localeCompare(b.id));
+    const firstDup = dupPair[0]!;
+    const secondDup = dupPair[1]!;
+    const before = (await svc.getRecord(record.id))!;
+    expect(before.photos.map((p) => p.id)).toEqual([p1.id, firstDup.id, secondDup.id]);
+    const auditsBefore = await auditCount(record.id);
+
+    const moved = await svc.swapPhotoOrder(record.id, secondDup.id, "up", admin);
+    expect(moved).toBe(true);
+
+    const after = (await svc.getRecord(record.id))!;
+    // The pair really inverted and every sortOrder is sequential/unique.
+    expect(after.photos.map((p) => p.id)).toEqual([p1.id, secondDup.id, firstDup.id]);
+    expect(after.photos.map((p) => p.sortOrder)).toEqual([0, 1, 2]);
+    expect(after.syncSeq).toBe(before.syncSeq + 1n);
+    expect(await auditCount(record.id)).toBe(auditsBefore + 1);
+  });
+
+  it("swap on a nonexistent record id throws the plain-words rule error, not a raw Prisma P2025 (m-B)", async () => {
+    const admin = await makeUser("costs");
+    const err = await svc.swapPhotoOrder("no-such-record-id", "any-photo", "up", admin).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CatalogueRuleError);
+    expect((err as Error).message).toBe("That catalogue record no longer exists.");
+    expect((err as { code?: unknown }).code).not.toBe("P2025");
   });
 });
 
