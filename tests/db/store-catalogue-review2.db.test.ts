@@ -25,6 +25,7 @@ const env = vi.hoisted(() => {
 });
 
 import { db } from "@/lib/db";
+import { getSettingsSnapshot } from "@/lib/settings";
 import { CatalogueRuleError, isDivergenceConfirmed, slugify, storeCatalogueService as svc } from "@/lib/store-catalogue";
 import { lockSyncCounter } from "@/lib/store-catalogue/stamp";
 import { createQuote, type DocActor } from "@/lib/services/quotes";
@@ -145,6 +146,15 @@ describe.skipIf(!hasDb)("Review round 2 — Major: concurrent slug minting never
     const pair = makeTwinPair();
     const a = await twinRecord(admin, pair, true);
     const b = await twinRecord(admin, pair, true);
+    // Warm the settings snapshot first: on a completely empty test DB the
+    // two concurrent saves would otherwise race getSettingsSnapshot's
+    // create-version-1-if-empty, and one save would die with a raw P2002
+    // on SettingsVersion_version_key — a settings bootstrap race unrelated
+    // to slug minting (any DB that already holds version 1 never hits it,
+    // which is why this only ever fired on the first scoped run after a
+    // full DB reset). One sequential call here leaves the concurrent saves
+    // racing on slug minting only — the thing this test pins.
+    await getSettingsSnapshot();
     const [ra, rb] = await Promise.all([
       svc.saveWebsiteRecord(a.record.id, { publicShortDescription: "First twin polish." }, admin),
       svc.saveWebsiteRecord(b.record.id, { publicShortDescription: "Second twin polish." }, admin),
