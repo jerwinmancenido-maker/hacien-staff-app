@@ -21,7 +21,7 @@ import type {
 } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "../audit";
-import { db, type Tx } from "../db";
+import { db, isUniqueViolation, type Tx } from "../db";
 import { DELETE_ALLOWANCE_KEY } from "../delete-allowance-key";
 import { DocRuleError, requireMatchingUpdatedAt } from "../documents/common";
 import { deleteAllowanceGate } from "../no-delete";
@@ -32,7 +32,7 @@ import { CatalogueRuleError, PublishRefusal } from "./errors";
 import { toAuditPlain } from "./record-plain";
 import { SellingPrice } from "./selling-price";
 import { loadSupplierNames, publicCopyFields, scrubFields } from "./scrub";
-import { generateProductSlug, isWellFormedSlug, slugHeldByAnother } from "./slug";
+import { generateProductSlug, isWellFormedSlug, nextSlugCandidate, slugHeldByAnother } from "./slug";
 import { isServed, lockCatalogueEntry, lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "./stamp";
 
 const withDeleteAllowance = deleteAllowanceGate[DELETE_ALLOWANCE_KEY];
@@ -332,6 +332,24 @@ export class StoreCatalogueService {
     );
   }
 
+  /** A unique violation on a save that SETS the slug (review round 2):
+   * the unlocked slug-held check above raced a concurrent save of the
+   * same slug and the productSlug unique index caught it. Report the
+   * same plain-words slug-taken refusal the check produces — a
+   * human-chosen slug is never silently suffixed, and a raw Prisma
+   * P2002 never surfaces. A violation on any OTHER index (e.g. the
+   * itemId unique) is not a slug problem and is rethrown untouched. */
+  private slugWriteError(e: unknown, slugBeingSet: boolean, slug: string | null): unknown {
+    if (!isUniqueViolation(e) || !slugBeingSet || !slug) return e;
+    const target = (e as { meta?: { target?: unknown } }).meta?.target;
+    const targetText = Array.isArray(target) ? target.join(" ") : String(target ?? "");
+    if (targetText && !targetText.includes("productSlug")) return e;
+    return new CatalogueRuleError(
+      `The slug "${slug}" is already used or retired by another listing. Pick a different slug.`,
+      "productSlug",
+    );
+  }
+
   /** The shared write path. Runs inside the caller's transaction. */
   async writeRecord(
     tx: Tx,
@@ -425,6 +443,11 @@ export class StoreCatalogueService {
         throw new CatalogueRuleError(`The slug "${merged.productSlug}" is already used or retired by another listing. Pick a different slug.`, "productSlug");
       }
     }
+    // Whether THIS save sets or changes the slug (rather than merely
+    // keeping the stored one): decides whether a unique-index hit on the
+    // write below is reported as the slug-taken refusal (round 2).
+    const slugBeingSet =
+      input.productSlug !== undefined && merged.productSlug !== (existing?.productSlug ?? null);
     // Published-record edit scrub (§5.3): the post-save public-copy set is
     // checked whole; a hit refuses the save — no write, no stamp.
     if (existing?.publishedAt) {
@@ -472,7 +495,12 @@ export class StoreCatalogueService {
     };
 
     if (!existing) {
-      const created = await tx.storeCatalogueItem.create({ data });
+      let created: StoreCatalogueItem;
+      try {
+        created = await tx.storeCatalogueItem.create({ data });
+      } catch (e) {
+        throw this.slugWriteError(e, slugBeingSet, merged.productSlug);
+      }
       await writeAudit(tx, {
         userId: actor.id,
         entityType: "StoreCatalogueItem",
@@ -501,15 +529,19 @@ export class StoreCatalogueService {
     // token-carrying save that read the same updatedAt cannot silently
     // overwrite the first — its update matches no row and is refused.
     let updated: StoreCatalogueItem;
-    if (input.expectedUpdatedAt) {
-      const res = await tx.storeCatalogueItem.updateMany({
-        where: { id: existing.id, updatedAt: new Date(input.expectedUpdatedAt) },
-        data,
-      });
-      if (res.count === 0) throw new DocRuleError(STALE_EDIT_MESSAGE_CATALOGUE);
-      updated = await tx.storeCatalogueItem.findUniqueOrThrow({ where: { id: existing.id } });
-    } else {
-      updated = await tx.storeCatalogueItem.update({ where: { id: existing.id }, data });
+    try {
+      if (input.expectedUpdatedAt) {
+        const res = await tx.storeCatalogueItem.updateMany({
+          where: { id: existing.id, updatedAt: new Date(input.expectedUpdatedAt) },
+          data,
+        });
+        if (res.count === 0) throw new DocRuleError(STALE_EDIT_MESSAGE_CATALOGUE);
+        updated = await tx.storeCatalogueItem.findUniqueOrThrow({ where: { id: existing.id } });
+      } else {
+        updated = await tx.storeCatalogueItem.update({ where: { id: existing.id }, data });
+      }
+    } catch (e) {
+      throw this.slugWriteError(e, slugBeingSet, merged.productSlug);
     }
     await writeAudit(tx, {
       userId: actor.id,
@@ -591,6 +623,7 @@ export class StoreCatalogueService {
       };
     }
     let intentCommitted = false;
+    const publishProgress = { entryWriteLanded: false };
     try {
       const outcome = await db.$transaction(
         async (tx) => {
@@ -601,18 +634,25 @@ export class StoreCatalogueService {
             fresh = await loadRecord(tx, id);
           }
           try {
-            const record = await this.publishWithinTx(tx, fresh, actor);
+            const record = await this.publishWithinTx(tx, fresh, actor, publishProgress);
             return { refused: null as string | null, record };
           } catch (e) {
             if (opts.intentOnFirst && e instanceof PublishRefusal) {
               // T11 landing: undo ONLY the publish's own entry write (the
               // audit row and slug consumption are written after the final
               // phase, so a refusal never produced them) and let the
-              // transaction commit the intent write.
-              await tx.storeCatalogueItem.update({
-                where: { id },
-                data: { publishedAt: fresh.publishedAt, everPublished: fresh.everPublished },
-              });
+              // transaction commit the intent write. The revert runs ONLY
+              // when the publish write actually landed (round 2, minor
+              // a): a refusal raised BEFORE the entry write needs no
+              // revert, and the unconditional value-identical UPDATE
+              // would still bump updatedAt — spuriously invalidating
+              // another editor's expectedUpdatedAt token.
+              if (publishProgress.entryWriteLanded) {
+                await tx.storeCatalogueItem.update({
+                  where: { id },
+                  data: { publishedAt: fresh.publishedAt, everPublished: fresh.everPublished },
+                });
+              }
               return { refused: e.message, record: null };
             }
             throw e;
@@ -636,7 +676,12 @@ export class StoreCatalogueService {
    * the counter lock is taken — entry first, counter last), and the audit
    * row + slug-history consumption only AFTER every final-phase check has
    * passed, immediately before the stamp. */
-  private async publishWithinTx(tx: Tx, fresh: RecordWithChildren, actor: CatalogueActor): Promise<StoreCatalogueItem> {
+  private async publishWithinTx(
+    tx: Tx,
+    fresh: RecordWithChildren,
+    actor: CatalogueActor,
+    progress?: { entryWriteLanded: boolean },
+  ): Promise<StoreCatalogueItem> {
     const id = fresh.id;
     if (fresh.itemId) {
       if (!fresh.item) throw new PublishRefusal("This record has no linked Item.");
@@ -659,6 +704,7 @@ export class StoreCatalogueService {
       where: { id },
       data: { publishedAt: now, everPublished: true },
     });
+    if (progress) progress.entryWriteLanded = true;
     // Final phase: counter locked last; everything is re-verified against
     // the locked re-read (§5.2 commit-time re-verification).
     await lockSyncCounter(tx);
@@ -753,10 +799,12 @@ export class StoreCatalogueService {
 
   /** The final phase shared by unpublish and the OFF path: with the entry
    * row already locked and the unpublish writes done, lock the counter
-   * LAST and decide the stamp from a fresh read — the record's own fields
-   * are stable under the entry lock, and the Item's active flag is re-read
-   * now, under the counter lock, so a racing publish / deactivation /
-   * reactivation resolves deterministically (fix 5). */
+   * LAST and decide the stamp from the pre-unpublish, entry-locked
+   * snapshot (the `locked` record — its publishedAt / availability are
+   * exactly the served state being unpublished, which the post-unpublish
+   * row no longer shows) plus a fresh Item read taken now, under the
+   * counter lock, so a racing publish / deactivation / reactivation
+   * resolves deterministically (fix 5). */
   private async stampIfServedLocked(tx: Tx, locked: RecordWithChildren): Promise<void> {
     await lockSyncCounter(tx);
     const itemNow = locked.itemId
@@ -796,11 +844,39 @@ export class StoreCatalogueService {
   // Intent flips never stamp.
   // ---------------------------------------------------------------------
 
-  /** Slug generation at first intent-ON / first publish attempt (§6.2). */
+  /** Slug generation at first intent-ON / first publish attempt (§6.2).
+   * Concurrent minting (review round 2): two DIFFERENT records whose
+   * Items share name/brand/model, saved at the same time, both generate
+   * the identical base slug from unlocked reads, and the loser's write
+   * hits the productSlug unique index. On that violation, re-run
+   * generateProductSlug — the winner's slug is now committed, so the
+   * retry mints the -2 suffix — and retry the write, bounded at 3
+   * attempts; after that a plain-words CatalogueRuleError. A raw Prisma
+   * P2002 never surfaces from this path, so every caller (intent-ON,
+   * explicit Publish, saveWebsiteRecord completion) inherits the fix. */
   async ensureSlug(tx: Tx, record: RecordWithChildren): Promise<StoreCatalogueItem> {
     if (record.productSlug || !record.item) return record;
-    const slug = await generateProductSlug(tx, [record.item.brand, record.item.model, record.item.name], record.id);
-    return tx.storeCatalogueItem.update({ where: { id: record.id }, data: { productSlug: slug } });
+    const parts = [record.item.brand, record.item.model, record.item.name];
+    let slug = await generateProductSlug(tx, parts, record.id);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await tx.storeCatalogueItem.update({ where: { id: record.id }, data: { productSlug: slug } });
+      } catch (e) {
+        if (!isUniqueViolation(e)) throw e;
+        if (attempt >= 3) {
+          throw new CatalogueRuleError(
+            "We couldn't set this listing's web address — several listings with the same name were saved at the same time. Save again and the address will be set.",
+            "productSlug",
+          );
+        }
+        const regenerated = await generateProductSlug(tx, parts, record.id);
+        // A snapshot-isolated re-read can still miss the winner's
+        // just-committed slug and hand back the candidate that just
+        // failed; step to the next suffix directly instead of retrying
+        // a known-dead slug.
+        slug = regenerated !== slug ? regenerated : nextSlugCandidate(slug);
+      }
+    }
   }
 
   /** The intent-ON write alone (its own transaction): intent ON, an ignored

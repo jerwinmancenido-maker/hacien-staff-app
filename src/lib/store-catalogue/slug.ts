@@ -38,6 +38,20 @@ export async function slugHeldByAnother(tx: Tx, slug: string, selfId: string): P
   return slugTaken(tx, slug, selfId);
 }
 
+/** The next dedupe candidate after `slug`: bump a trailing -N suffix,
+ * or append -2. Used by a mint retry that cannot yet see the winner's
+ * just-committed slug (a snapshot read can miss it) and must not retry
+ * the candidate that just hit the unique index. */
+export function nextSlugCandidate(slug: string): string {
+  const match = /^(.*)-(\d+)$/.exec(slug);
+  if (match) {
+    const suffix = `-${Number(match[2]) + 1}`;
+    return `${match[1]!.slice(0, 140 - suffix.length)}${suffix}`;
+  }
+  const suffix = "-2";
+  return `${slug.slice(0, 140 - suffix.length)}${suffix}`;
+}
+
 export async function generateProductSlug(
   tx: Tx,
   parts: readonly (string | null | undefined)[],
