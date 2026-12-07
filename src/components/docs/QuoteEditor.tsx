@@ -318,13 +318,19 @@ function toEditorCustomer(c: EditorCustomer | (Omit<EditorCustomer, "defaultWith
   };
 }
 
-/** SKUs (as first written) of new-product line groups whose Item-defining
- * fields diverge — the echo list the divergence gate confirms against. */
-function divergingSkusFromLines(
+/** Item-defining field names, in the same order as the field-value array
+ * below (mirrors ITEM_DEFINING_FIELDS in the divergence module). */
+const EDITOR_DIVERGENCE_FIELDS = ["name", "brand", "model", "category", "unit", "kind", "details"] as const;
+
+/** Diverging new-product line groups: each SKU (as first written) with the
+ * differing-field set — the echo the divergence gate confirms against. The
+ * confirmation is bound to this field set: if the lines later diverge on a
+ * NEW field, the server withholds again (review round 1, fix 7). */
+function divergingGroupsFromLines(
   lines: readonly { description: string; unit: string; kind: string; itemId?: string | null; newCatalog?: { brand: string; model: string; category: string; sku: string; details: string } | null | undefined }[],
-): string[] {
+): { sku: string; fields: string[] }[] {
   const norm = (v: string | null | undefined) => (v ?? "").trim() || null;
-  const groups = new Map<string, { sku: string; first: (string | null)[]; diverged: boolean }>();
+  const groups = new Map<string, { sku: string; first: (string | null)[]; fields: Set<string> }>();
   for (const line of lines) {
     if (line.itemId || !line.newCatalog) continue;
     const sku = norm(line.newCatalog.sku);
@@ -340,12 +346,14 @@ function divergingSkusFromLines(
     ];
     const group = groups.get(sku.toLowerCase());
     if (!group) {
-      groups.set(sku.toLowerCase(), { sku, first: fields, diverged: false });
+      groups.set(sku.toLowerCase(), { sku, first: fields, fields: new Set() });
       continue;
     }
-    if (fields.some((f, i) => f !== group.first[i])) group.diverged = true;
+    fields.forEach((f, i) => {
+      if (f !== group.first[i]) group.fields.add(EDITOR_DIVERGENCE_FIELDS[i]!);
+    });
   }
-  return [...groups.values()].filter((g) => g.diverged).map((g) => g.sku);
+  return [...groups.values()].filter((g) => g.fields.size > 0).map((g) => ({ sku: g.sku, fields: [...g.fields] }));
 }
 
 export function QuoteEditor({
@@ -404,6 +412,14 @@ export function QuoteEditor({
   /** Catalogue PR 1: SKU-divergence gate confirm + the echoed SKU list. */
   const confirmSkuDivergenceRef = useRef<HTMLInputElement>(null);
   const confirmSkuDivergenceSkusRef = useRef<HTMLInputElement>(null);
+  /** Review round 1 (fix 7): the divergence echo is FROZEN when a warning
+   * is displayed — the {sku, fields} set the staff member actually saw.
+   * Editing lines afterwards must not widen the confirmation: the confirm
+   * click sends this snapshot, and if the lines now diverge on a new field
+   * the server withholds again. (The freeze effect sits below, after the
+   * items state it reads.) */
+  const displayedDivergencesRef = useRef<string>("[]");
+  const lastWarningRef = useRef<string | null>(null);
   const [dismissedDupeWarning, setDismissedDupeWarning] = useState<string | null>(null);
   /** F5: the Approver confirmed the approval prompt for this send. */
   const approvalConfirmedRef = useRef(false);
@@ -501,6 +517,16 @@ export function QuoteEditor({
         }))
       : [blankItem(initialPickSnaps, "init-0")],
   );
+  // Fix 7 freeze: snapshot the displayed divergence set the moment a NEW
+  // warning text arrives; line edits after that (warning unchanged) never
+  // re-freeze, so the confirm echo can only ever carry what was displayed.
+  useEffect(() => {
+    if (state.warning && state.warning !== lastWarningRef.current) {
+      lastWarningRef.current = state.warning;
+      displayedDivergencesRef.current = JSON.stringify(divergingGroupsFromLines(items));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.warning]);
   const [reapplyWithholding, setReapplyWithholding] = useState(false);
   const [whPctErrors, setWhPctErrors] = useState<Record<string, string>>({});
   const [whPctDrafts, setWhPctDrafts] = useState<Record<string, string>>({});
@@ -1565,7 +1591,9 @@ export function QuoteEditor({
                   if (confirmDuplicateRef.current) confirmDuplicateRef.current.value = "1";
                   if (confirmSkuDivergenceRef.current) confirmSkuDivergenceRef.current.value = "1";
                   if (confirmSkuDivergenceSkusRef.current) {
-                    confirmSkuDivergenceSkusRef.current.value = JSON.stringify(divergingSkusFromLines(items));
+                    // The set frozen when the warning was displayed — NOT a
+                    // recompute from the current lines (fix 7).
+                    confirmSkuDivergenceSkusRef.current.value = displayedDivergencesRef.current;
                   }
                   formRef.current?.requestSubmit();
                 }}

@@ -6,6 +6,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { auditChangedFields } from "@/lib/audit-log";
+import type { PermissionUser } from "@/lib/permissions";
 import {
   computeSkuDivergences,
   divergenceWarningLine,
@@ -30,6 +32,12 @@ describe("SellingPrice", () => {
   it("refuses values over ₱1,000,000.00 unless the write carries priceConfirmed", () => {
     expect(() => SellingPrice.parse("1000000.01")).toThrow(/price-confirmed/);
     expect(SellingPrice.parse("1000000.01", { priceConfirmed: true }).pesos).toBe("1000000.01");
+  });
+  it("refuses magnitudes beyond the Decimal(15,2) column even when priceConfirmed (review round 1, minor 9a)", () => {
+    // Decimal(15,2) tops out at 9,999,999,999,999.99 — at the cap is fine.
+    expect(SellingPrice.parse("9999999999999.99", { priceConfirmed: true }).pesos).toBe("9999999999999.99");
+    expect(() => SellingPrice.parse("10000000000000.00", { priceConfirmed: true })).toThrow(/too large/);
+    expect(() => SellingPrice.parse("99999999999999999999.99", { priceConfirmed: true })).toThrow(/too large/);
   });
 });
 
@@ -80,10 +88,56 @@ describe("SKU divergence detection (pure)", () => {
 
   it("a group is confirmed only when its SKU is in the echoed list (case-insensitive echo matching)", () => {
     const [d] = computeSkuDivergences([line("ABC-3"), line("ABC-3", { brand: "Other" })]);
-    expect(isDivergenceConfirmed(d!, ["abc-3"])).toBe(true);
-    expect(isDivergenceConfirmed(d!, ["ABC-3"])).toBe(true);
-    expect(isDivergenceConfirmed(d!, ["OTHER-9"])).toBe(false);
+    expect(isDivergenceConfirmed(d!, [{ sku: "abc-3", fields: ["brand"] }])).toBe(true);
+    expect(isDivergenceConfirmed(d!, [{ sku: "ABC-3", fields: ["brand"] }])).toBe(true);
+    expect(isDivergenceConfirmed(d!, [{ sku: "OTHER-9", fields: ["brand"] }])).toBe(false);
     expect(isDivergenceConfirmed(d!, [])).toBe(false);
+  });
+
+  it("the confirmation is bound to the DISPLAYED field set: a new differing field is not covered (review round 1, fix 7)", () => {
+    const [brandOnly] = computeSkuDivergences([line("ABC-4"), line("ABC-4", { brand: "Other" })]);
+    const [brandAndCategory] = computeSkuDivergences([
+      line("ABC-4"),
+      line("ABC-4", { brand: "Other", category: "Garden" }),
+    ]);
+    const echo = [{ sku: "ABC-4", fields: ["brand"] }];
+    expect(isDivergenceConfirmed(brandOnly!, echo)).toBe(true);
+    // Same SKU, but it now diverges on category too — the old echo must
+    // NOT cover it; the warning is displayed again.
+    expect(isDivergenceConfirmed(brandAndCategory!, echo)).toBe(false);
+    // Field-set comparison is order-insensitive.
+    expect(isDivergenceConfirmed(brandAndCategory!, [{ sku: "abc-4", fields: ["category", "brand"] }])).toBe(true);
+  });
+});
+
+describe("specSource redaction in the shared audit layer (review round 1, fix 3)", () => {
+  const flags = { active: true, canSeeCosts: false, isAdmin: false, isApprover: false, isStaff: false, isViewer: false };
+  const viewerOnly: PermissionUser = { ...flags, isViewer: true };
+  const staff: PermissionUser = { ...flags, isStaff: true };
+  const row = {
+    entityType: "StoreCatalogueItem",
+    entityId: "rec-1",
+    action: "update" as const,
+    before: { specSource: "supplier list A", publicShortDescription: "One." },
+    after: { specSource: "supplier list B", publicShortDescription: "Two." },
+  };
+
+  it("a view-only rendering never carries specSource", () => {
+    expect(auditChangedFields(row, viewerOnly)).not.toContain("spec source");
+    expect(auditChangedFields(row, viewerOnly)).toContain("public short description");
+  });
+
+  it("the strip applies even when NO viewer is passed", () => {
+    expect(auditChangedFields(row, null)).not.toContain("spec source");
+  });
+
+  it("an edit_data rendering does carry specSource", () => {
+    expect(auditChangedFields(row, staff)).toContain("spec source");
+  });
+
+  it("the Activity component applies the same strip (source pin)", () => {
+    const src = readFileSync(path.join(path.resolve(__dirname, ".."), "src/components/Activity.tsx"), "utf8");
+    expect(src).toContain("stripSpecSource");
   });
 });
 

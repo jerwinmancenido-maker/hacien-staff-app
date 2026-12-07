@@ -8,7 +8,7 @@ import { writeAudit } from "../audit";
 import { duplicateConfirmNote, type NameMatch } from "../duplicates";
 import { resolveBusinessForWrite } from "./businesses";
 import { ensureAutoDraft } from "../store-catalogue/auto-draft";
-import { computeSkuDivergences, skuLineFields } from "../store-catalogue/divergence";
+import { computeSkuDivergences, sameFieldSet, skuLineFields } from "../store-catalogue/divergence";
 import { addDays, manilaToday } from "../format";
 import { assertCan, assertCanApprove, assertCanVoid, can, canSeeCosts, type PermissionUser } from "../permissions";
 import { getSettingsSnapshot, getSettingsVersion } from "../settings";
@@ -261,7 +261,12 @@ async function resolveNewCatalogItems(
     }));
   const divergences = computeSkuDivergences(divergenceLines);
   for (const d of divergences) {
-    if (!opts?.confirmedSkuDivergences?.has(d.skuKey)) {
+    // The confirmation is bound to the field set that was DISPLAYED for
+    // this SKU (review round 1, fix 7): a SKU that now diverges on a new
+    // field is not covered by the old confirmation and is refused here —
+    // the warning must be shown again.
+    const confirmedFields = opts?.confirmedSkuDivergences?.get(d.skuKey);
+    if (!confirmedFields || !sameFieldSet(confirmedFields, d.fields)) {
       throw new DocRuleError(
         `SKU ${d.sku}: the new-product lines with this SKU differ on ${d.fields.join(", ")}. Confirm the difference to save — the first line's details will be used for the new Item.`,
         "items",
@@ -327,7 +332,9 @@ async function resolveNewCatalogItems(
     // unconfirmed paths never reach here — both layers refuse first).
     const confirmed = opts?.confirmedItemDuplicates?.get(index);
     const divergence = skuKey ? divergenceByKey.get(skuKey) : undefined;
-    const divergenceConfirmed = divergence && opts?.confirmedSkuDivergences?.has(divergence.skuKey) ? divergence : undefined;
+    const confirmedFields = divergence ? opts?.confirmedSkuDivergences?.get(divergence.skuKey) : undefined;
+    const divergenceConfirmed =
+      divergence && confirmedFields && sameFieldSet(confirmedFields, divergence.fields) ? divergence : undefined;
     if (opts?.actorId && (confirmed || divergenceConfirmed)) {
       await writeAudit(tx, {
         userId: opts.actorId,

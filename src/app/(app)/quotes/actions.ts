@@ -97,17 +97,30 @@ export async function saveQuoteAction(id: string | null, _prev: FormState, form:
           }),
         })),
     );
-    let echoedSkus: string[] = [];
+    // The echo carries, per SKU, the differing-field set that was
+    // DISPLAYED (frozen by the editor at warning-display time). A group is
+    // confirmed only when the recomputed field set equals the echoed set
+    // for that SKU — a new differing field means the warning shows again
+    // (review round 1, fix 7).
+    let echoedConfirmations: { sku: string; fields: string[] }[] = [];
     try {
       const rawEcho = JSON.parse(str(form, "confirmSkuDivergenceSkus") || "[]") as unknown;
-      if (Array.isArray(rawEcho)) echoedSkus = rawEcho.filter((v): v is string => typeof v === "string");
+      if (Array.isArray(rawEcho)) {
+        echoedConfirmations = rawEcho.flatMap((v) => {
+          if (!v || typeof v !== "object") return [];
+          const sku = (v as { sku?: unknown }).sku;
+          const fields = (v as { fields?: unknown }).fields;
+          if (typeof sku !== "string" || !Array.isArray(fields)) return [];
+          return [{ sku, fields: fields.filter((f): f is string => typeof f === "string") }];
+        });
+      }
     } catch {
-      echoedSkus = [];
+      echoedConfirmations = [];
     }
     const divergenceFlag = str(form, "confirmSkuDivergence") === "1";
     const confirmedSkuDivergences = new Map<string, readonly string[]>();
     const unconfirmedDivergences = divergences.filter((d) => {
-      const confirmed = divergenceFlag && isDivergenceConfirmed(d, echoedSkus);
+      const confirmed = divergenceFlag && isDivergenceConfirmed(d, echoedConfirmations);
       if (confirmed) confirmedSkuDivergences.set(d.skuKey, d.fields);
       return !confirmed;
     });

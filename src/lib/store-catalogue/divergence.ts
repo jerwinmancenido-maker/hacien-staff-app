@@ -76,12 +76,28 @@ export function divergenceWarningLine(d: SkuDivergence): string {
   return `SKU ${d.sku}: the new-product lines with this SKU differ on ${d.fields.join(", ")}. The first line's details will be used for the new Item, and every line keeps its own quoted price.`;
 }
 
+/** One echoed confirmation: the SKU whose warning was displayed, plus the
+ * differing-field set that was displayed for it (review round 1, fix 7 —
+ * the settled delta-7 rule: a newly-appearing divergence is withheld and
+ * displayed again, so a confirmation covers exactly the field set that was
+ * shown, never a later, larger one). */
+export type DivergenceConfirmation = { sku: string; fields: readonly string[] };
+
+/** Order-insensitive field-set equality. */
+export function sameFieldSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((f) => set.has(f));
+}
+
 /**
- * A group is confirmed only when its SKU is in the echoed list of SKUs whose
- * warnings were displayed (detail plan / catalogue plan delta round 7, and
- * noted Minor m2's pinned rule: echo matching uses the group's
- * case-insensitive comparison).
+ * A group is confirmed only when the echo carries its SKU (case-insensitive
+ * matching, noted Minor m2's pinned rule) AND the echoed field set equals
+ * the group's recomputed differing-field set. If the same SKU now diverges
+ * on a NEW field since display, the old confirmation does not cover it.
  */
-export function isDivergenceConfirmed(d: SkuDivergence, echoedSkus: readonly string[]): boolean {
-  return echoedSkus.some((s) => s.trim().toLowerCase() === d.skuKey);
+export function isDivergenceConfirmed(d: SkuDivergence, echoed: readonly DivergenceConfirmation[]): boolean {
+  return echoed.some(
+    (e) => e.sku.trim().toLowerCase() === d.skuKey && sameFieldSet(e.fields, d.fields),
+  );
 }
