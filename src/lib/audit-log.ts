@@ -5,7 +5,7 @@
 
 import type { AuditAction } from "@prisma/client";
 import { db } from "./db";
-import { stripCosts, type PermissionUser } from "./permissions";
+import { stripCosts, stripSpecSource, type PermissionUser } from "./permissions";
 
 export const AUDIT_ENTITIES = [
   "Quote",
@@ -272,10 +272,12 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-/** Changed field names in plain words (cost fields hidden without permission). */
+/** Changed field names in plain words (cost fields hidden without permission;
+ * specSource hidden without edit_data — stripped here in the shared layer
+ * whether or not the caller passes a viewer, catalogue plan §3.7). */
 export function auditChangedFields(row: AuditRow, viewer: PermissionUser | null): string[] {
-  const before = asRecord(stripCosts(row.before, viewer));
-  const after = asRecord(stripCosts(row.after, viewer));
+  const before = asRecord(stripSpecSource(stripCosts(row.before, viewer), viewer));
+  const after = asRecord(stripSpecSource(stripCosts(row.after, viewer), viewer));
   if (!before && !after) return [];
   const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
   return [...keys].filter((k) => JSON.stringify((before ?? {})[k]) !== JSON.stringify((after ?? {})[k])).map(humanField);
