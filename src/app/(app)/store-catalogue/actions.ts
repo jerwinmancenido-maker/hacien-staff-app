@@ -1,0 +1,254 @@
+"use server";
+
+// Store Catalogue actions (catalogue plan §4.5 permission split, enforced
+// HERE at the action layer, not just hidden in the UI):
+//   view = view · edit = edit_data · publish / unpublish / firm-price /
+//   vocabulary edit = approve (the service also enforces publish and
+//   keep-firm; the vocabulary helper enforces approve because the
+//   settings store is generic).
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireActionPermission } from "@/lib/auth/current-user";
+import { runAction } from "@/lib/actions";
+import { db } from "@/lib/db";
+import { storeCatalogueService as svc, type CatalogueRecordInput } from "@/lib/store-catalogue";
+import { parseVocabularyText, saveVocabulary } from "@/lib/store-catalogue/vocabulary";
+import { formValues, str, type FormState } from "@/lib/validation/forms";
+
+function revalidateCatalogue(id?: string) {
+  revalidatePath("/store-catalogue");
+  if (id) revalidatePath(`/store-catalogue/${id}`);
+  revalidatePath("/items");
+}
+
+const blankToNull = (v: string) => {
+  const t = v.trim();
+  return t === "" ? null : t;
+};
+const intOrNull = (v: string) => {
+  const t = v.trim();
+  if (t === "") return null;
+  const n = Number.parseInt(t, 10);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** The catalogue editor's save: a Website-panel save (detail plan T4/T5)
+ * through saveWebsiteRecord — the service's write-rule matrix decides,
+ * and an Approver's gate-empty save publishes in the same action. */
+export async function saveCatalogueRecordAction(id: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const priceState = str(form, "priceState");
+    const termOptionsText = str(form, "termOptions").trim();
+    const input: CatalogueRecordInput = {
+      shelf: (str(form, "shelf") || undefined) as CatalogueRecordInput["shelf"],
+      sellingPrice: blankToNull(str(form, "sellingPrice")),
+      priceState: (priceState || undefined) as CatalogueRecordInput["priceState"],
+      priceConfirmed: str(form, "priceConfirmed") === "1",
+      availability: (str(form, "availability") || undefined) as CatalogueRecordInput["availability"],
+      specSource: form.get("specSource") == null ? undefined : blankToNull(str(form, "specSource")),
+      publicShortDescription: blankToNull(str(form, "publicShortDescription")),
+      publicLongDescription: blankToNull(str(form, "publicLongDescription")),
+      storeCategorySlug: blankToNull(str(form, "storeCategorySlug")),
+      seoTitle: blankToNull(str(form, "seoTitle")),
+      seoDescription: blankToNull(str(form, "seoDescription")),
+      productSlug: blankToNull(str(form, "productSlug")),
+      searchTerms: blankToNull(str(form, "searchTerms")),
+      planName: blankToNull(str(form, "planName")),
+      publisher: blankToNull(str(form, "publisher")),
+      termOptions: termOptionsText === "" ? null : termOptionsText.split(",").map((t) => t.trim()).filter(Boolean),
+      seatsMin: intOrNull(str(form, "seatsMin")),
+      seatsMax: intOrNull(str(form, "seatsMax")),
+      seatsStep: intOrNull(str(form, "seatsStep")),
+      billingShape: blankToNull(str(form, "billingShape")),
+      renewalBehaviour: blankToNull(str(form, "renewalBehaviour")),
+      expectedUpdatedAt: str(form, "updatedAt") || undefined,
+    };
+    const result = await svc.saveWebsiteRecord(id, input, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: result.message };
+  }, values);
+}
+
+/** Start a catalogue entry for an Item (§4.2 "not yet catalogued" +
+ * §4.1 Items cross-links): creates the draft record defaulted to
+ * on-quotation / quote-only and lands on its edit screen. */
+export async function startCatalogueEntryAction(itemId: string): Promise<FormState> {
+  let goTo: string | null = null;
+  const result = await runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const existing = await db.storeCatalogueItem.findUnique({ where: { itemId }, select: { id: true } });
+    if (existing) {
+      goTo = `/store-catalogue/${existing.id}`;
+      return { ok: true };
+    }
+    const record = await svc.createRecord({ itemId }, user);
+    revalidateCatalogue(record.id);
+    goTo = `/store-catalogue/${record.id}`;
+    return { ok: true };
+  });
+  if (goTo) redirect(goTo);
+  return result;
+}
+
+/** Explicit Publish (T11): approve-only. A refusal returns the named
+ * blocking issues in plain words — it is a readiness state, not an
+ * error: pre-PR-3 every record is refused on the missing photo. */
+export async function publishCatalogueAction(id: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("approve");
+    const issues = await svc.publishIssues(id);
+    const result = await svc.explicitPublish(id, user);
+    revalidateCatalogue(id);
+    if (!result.published) {
+      const blocking = issues.blocking.map((i) => i.message).join(" ");
+      return {
+        ok: false,
+        message: blocking
+          ? `Not published yet — still needed: ${blocking}`
+          : `Not published: ${result.reason}`,
+      };
+    }
+    const warnings = issues.warnings.map((i) => i.message).join(" ");
+    return { ok: true, message: warnings ? `Now live on the website. Note: ${warnings}` : "Now live on the website." };
+  });
+}
+
+/** Explicit Unpublish (T11): approve-only, through the service's one
+ * not-served path so the switch surfaces never diverge. */
+export async function unpublishCatalogueAction(id: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("approve");
+    await svc.unpublish(id, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Unpublished — the listing is off the website." };
+  });
+}
+
+/** Hide: a served-set exit through an availability edit (edit_data). */
+export async function hideCatalogueAction(id: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const record = await svc.getRecord(id);
+    if (!record) return { message: "That catalogue record no longer exists." };
+    await svc.updateRecord(id, { availability: "HIDDEN", expectedUpdatedAt: record.updatedAt.toISOString() }, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Hidden — the store no longer shows this listing." };
+  });
+}
+
+/** Unhide: back into the served set at quote-only (the safe middle);
+ * the service re-runs the served-set SKU check on entry. */
+export async function unhideCatalogueAction(id: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const record = await svc.getRecord(id);
+    if (!record) return { message: "That catalogue record no longer exists." };
+    await svc.updateRecord(id, { availability: "QUOTE_ONLY", expectedUpdatedAt: record.updatedAt.toISOString() }, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Unhidden — the listing is back on the store as quote-only." };
+  });
+}
+
+/** The intent switch (detail plan §5.2): the catalogue-editor surface —
+ * ON runs the completion evaluation, OFF takes the one not-served path. */
+export async function setCatalogueIntentAction(id: string, on: boolean): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    // Shelf-2 defence in depth (review round 1): the editor renders no
+    // switch for itemId = null records, the service refuses intent writes
+    // on them too, and this action refuses before either is reached — a
+    // forged form cannot unpublish a Shelf-2 record through the switch.
+    const existingRecord = await svc.getRecord(id);
+    if (!existingRecord) return { message: "That catalogue record no longer exists." };
+    if (existingRecord.itemId == null) {
+      return {
+        message:
+          "This is a subscription (Shelf-2) record — it has no Show-on-website switch in this version. Use Publish and Unpublish to control whether it is live.",
+      };
+    }
+    if (on) {
+      const result = await svc.setIntentOn(id, user, { surface: "panel" });
+      revalidateCatalogue(id);
+      return { ok: true, message: result.message };
+    }
+    await svc.setIntentOff(id, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Show on website is off." };
+  });
+}
+
+/** Worklist disposition: ignore one draft with a reason, or un-ignore. */
+export async function setCatalogueDispositionAction(id: string, ignored: boolean, reason: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    await svc.setDisposition(id, { ignored, reason }, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: ignored ? "Draft ignored — it leaves the default worklist view." : "Draft is back in preparation." };
+  });
+}
+
+/** Bulk dismiss: ignore many drafts with one reason (detail plan §4). */
+export async function bulkDismissCatalogueAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const ids = form.getAll("ids").map((v) => String(v)).filter(Boolean);
+    const reason = str(form, "reason");
+    if (ids.length === 0) return { values, message: "Tick at least one draft to dismiss." };
+    const count = await svc.bulkDismiss(ids, reason, user);
+    revalidateCatalogue();
+    return { ok: true, message: count === 1 ? "1 draft ignored." : `${count} drafts ignored.` };
+  }, values);
+}
+
+/** Category vocabulary save (§4.5): approve at this action layer (and in
+ * the helper), baseVersionId threaded from the rendered snapshot; a
+ * SettingsConflictError surfaces as the reload-and-retry message. */
+export async function saveVocabularyAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  return runAction(async () => {
+    const user = await requireActionPermission("approve");
+    const parsed = parseVocabularyText(str(form, "vocabulary"));
+    if ("error" in parsed) return { values, fieldErrors: { vocabulary: parsed.error }, message: parsed.error };
+    const result = await saveVocabulary(user, parsed.slugs, str(form, "baseVersionId"));
+    revalidatePath("/store-catalogue/settings");
+    revalidatePath("/store-catalogue");
+    return {
+      ok: true,
+      message: result.changed
+        ? `Category list saved as settings version ${result.version}. The publication gate now reads this list.`
+        : "Nothing changed — the category list already matches.",
+    };
+  }, values);
+}
+
+/** Form-shaped variant of startCatalogueEntryAction for plain
+ * <form action> Start buttons (the FormState variant above is for
+ * useFormAction callers). Redirects to the record either way. */
+export async function startCatalogueEntryFormAction(itemId: string, _form: FormData): Promise<void> {
+  void _form;
+  // Routed through runAction like its sibling (review round 1): rule
+  // refusals (a SERVICES Item, a vanished Item) become a plain-words
+  // message carried back to the by-item page instead of a raw 500, and
+  // the service's createRecord lands a racing duplicate Start on the
+  // existing record.
+  let goTo: string | null = null;
+  const result = await runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const existing = await db.storeCatalogueItem.findUnique({ where: { itemId }, select: { id: true } });
+    if (existing) {
+      goTo = `/store-catalogue/${existing.id}`;
+      return { ok: true };
+    }
+    const record = await svc.createRecord({ itemId }, user);
+    revalidateCatalogue(record.id);
+    goTo = `/store-catalogue/${record.id}`;
+    return { ok: true };
+  });
+  if (goTo) redirect(goTo);
+  const failure = result.message ?? "That catalogue entry could not be started.";
+  redirect(`/store-catalogue/by-item/${itemId}?startError=${encodeURIComponent(failure)}`);
+}

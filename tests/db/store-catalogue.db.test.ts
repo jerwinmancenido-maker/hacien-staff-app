@@ -228,7 +228,10 @@ describe.skipIf(!hasDb)("Store catalogue PR 1 — publishIssues per shelf", () =
 
   it("a SERVICES-linked record is refused by the kind issue even with everything else satisfied", async () => {
     const admin = await makeUser("costs");
-    const { record } = await publishableRecord(admin, {}, { kind: "SERVICES" });
+    // A SERVICES-linked record arises by a kind flip after creation —
+    // createRecord itself refuses a SERVICES Item (PR 2 review round 1).
+    const { item, record } = await publishableRecord(admin);
+    await db.item.update({ where: { id: item.id }, data: { kind: "SERVICES" } });
     const issues = await svc.publishIssues(record.id);
     expect(issues.blocking.map((i) => i.code)).toContain("item_kind");
     const pub = await svc.explicitPublish(record.id, admin);

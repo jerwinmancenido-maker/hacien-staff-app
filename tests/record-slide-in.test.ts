@@ -106,7 +106,7 @@ describe("record routes — census against the app router", () => {
   // — registers sit on the plan's never-animate list, so the matcher
   // must keep returning false for it. Any OTHER future param-last page
   // fails this census until it is classified here or in the matcher.
-  const NOT_RECORDS = new Set(["/books/[register]"]);
+  const NOT_RECORDS = new Set(["/books/[register]", "/store-catalogue/by-item/[itemId]"]);
 
   it("every [id] record page is in the set; nothing else is", () => {
     for (const file of pageFiles) {

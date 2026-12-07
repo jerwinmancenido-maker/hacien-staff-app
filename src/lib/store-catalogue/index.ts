@@ -8,3 +8,5 @@ export * from "./auto-draft";
 export * from "./record-plain";
 export { StoreCatalogueService, storeCatalogueService } from "./service";
 export type { CatalogueActor, CatalogueRecordInput, PublishIssue, PublishIssues, PublishResult, SwitchResult } from "./service";
+export * from "./chip";
+export * from "./vocabulary";

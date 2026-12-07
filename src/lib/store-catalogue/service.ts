@@ -21,7 +21,7 @@ import type {
 } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "../audit";
-import { db, isUniqueViolation, type Tx } from "../db";
+import { db, isForeignKeyViolation, isUniqueViolation, type Tx } from "../db";
 import { DELETE_ALLOWANCE_KEY } from "../delete-allowance-key";
 import { DocRuleError, requireMatchingUpdatedAt } from "../documents/common";
 import { deleteAllowanceGate } from "../no-delete";
@@ -110,6 +110,7 @@ function cap(value: string | null | undefined, max: number, label: string): void
 function validateLengths(input: CatalogueRecordInput): void {
   cap(input.specSource, 120, "The committed source code");
   cap(input.publicShortDescription, 600, "The short description");
+  cap(input.publicLongDescription, 4000, "The long description");
   cap(input.storeCategorySlug, 120, "The store category slug");
   cap(input.seoTitle, 191, "The SEO title");
   cap(input.seoDescription, 320, "The SEO description");
@@ -317,9 +318,28 @@ export class StoreCatalogueService {
   // ---------------------------------------------------------------------
 
   async createRecord(input: CatalogueRecordInput, actor: CatalogueActor): Promise<StoreCatalogueItem> {
-    return db.$transaction(async (tx) => this.writeRecord(tx, null, input, actor), {
-      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-    });
+    try {
+      return await db.$transaction(async (tx) => this.writeRecord(tx, null, input, actor), {
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      });
+    } catch (e) {
+      // Start race (review round 1): two Starts for the same Item — the
+      // loser hits the itemId unique index. The loser lands on the
+      // existing record instead of a raw 500: re-read and return it.
+      if (input.itemId && isUniqueViolation(e)) {
+        const existing = await db.storeCatalogueItem.findUnique({ where: { itemId: input.itemId } });
+        if (existing) return existing;
+      }
+      // The Item disappeared between render and click: a plain-words
+      // not-found outcome, never a raw FK error.
+      if (input.itemId && isForeignKeyViolation(e)) {
+        throw new CatalogueRuleError(
+          "That product no longer exists — it may have been removed. Reload the list and try again.",
+          "itemId",
+        );
+      }
+      throw e;
+    }
   }
 
   async updateRecord(id: string, input: CatalogueRecordInput, actor: CatalogueActor): Promise<StoreCatalogueItem> {
@@ -368,6 +388,22 @@ export class StoreCatalogueService {
     }
     if (shelf === "SUBSCRIPTIONS" && itemId) {
       throw new CatalogueRuleError("A subscription record has no linked Item — its plan fields carry its identity.", "itemId");
+    }
+    if (!existing && itemId) {
+      // Start guards (review round 1): a missing Item is a plain-words
+      // not-found, and a SERVICES Item never gets a catalogue record —
+      // PR 1's settled rule (auto-draft.ts): SERVICES Items never draft,
+      // and a SERVICES record can never publish (item_kind blocking).
+      const linkedItem = await tx.item.findUnique({ where: { id: itemId }, select: { kind: true } });
+      if (!linkedItem) {
+        throw new CatalogueRuleError(
+          "That product no longer exists — it may have been removed. Reload the list and try again.",
+          "itemId",
+        );
+      }
+      if (linkedItem.kind === "SERVICES") {
+        throw new CatalogueRuleError("Services are not store products — a Services item can't have a catalogue entry.", "itemId");
+      }
     }
     if (existing && input.expectedUpdatedAt) {
       requireMatchingUpdatedAt(existing.updatedAt, input.expectedUpdatedAt, STALE_EDIT_MESSAGE_CATALOGUE);
@@ -918,6 +954,19 @@ export class StoreCatalogueService {
    * runs the completion evaluation: an approve actor with an empty gate
    * and an active Item publishes in the same action.
    */
+  /** Shelf-2 guard (detail plan §5.2, review round 1): a Shelf-2 record
+   * (itemId = null) renders NO intent switch in v1 and no §5.2 transition
+   * fires for it — its showOnWebsite is inert and its publication is
+   * publish()/unpublish() alone (approve). Every intent entry point
+   * refuses it in plain words, so a forged form cannot fire one either. */
+  private assertIntentSwitchApplies(record: { itemId: string | null }): void {
+    if (record.itemId == null) {
+      throw new CatalogueRuleError(
+        "This is a subscription (Shelf-2) record — it has no Show-on-website switch in this version. Use Publish and Unpublish to control whether it is live.",
+      );
+    }
+  }
+
   async setIntentOn(
     id: string,
     actor: CatalogueActor,
@@ -925,6 +974,7 @@ export class StoreCatalogueService {
   ): Promise<SwitchResult> {
     const record = await db.$transaction(async (tx) => {
       const fresh = await loadRecord(tx, id);
+      this.assertIntentSwitchApplies(fresh);
       return this.applyIntentOn(tx, fresh, actor);
     });
     if (opts.surface === "list" || record.itemId == null) {
@@ -1028,6 +1078,7 @@ export class StoreCatalogueService {
       // unpublished → intent OFF only) — never a pre-lock snapshot.
       await lockCatalogueEntry(tx, id);
       const locked = await loadRecord(tx, id);
+      this.assertIntentSwitchApplies(locked);
       if (locked.publishedAt) {
         await this.applyUnpublish(tx, locked, actor, { intentOff: true });
         await this.stampIfServedLocked(tx, locked);
@@ -1106,7 +1157,17 @@ export class StoreCatalogueService {
       throw new CatalogueRuleError("Give a reason for ignoring this draft — it is what the worklist shows.", "ignoreReason");
     }
     return db.$transaction(async (tx) => {
+      // Serialised on the record's entry lock (review round 1), and a
+      // PUBLISHED record refuses ignore — disposition is a draft-worklist
+      // tool, never a way to shelve a live listing.
+      await lockCatalogueEntry(tx, id);
       const record = await loadRecord(tx, id);
+      if (input.ignored && record.publishedAt) {
+        throw new CatalogueRuleError(
+          "This listing is published — unpublish it before ignoring it. Ignoring is a tool for drafts on the worklist.",
+          "ignoreReason",
+        );
+      }
       const updated = await tx.storeCatalogueItem.update({
         where: { id },
         data: input.ignored
@@ -1131,7 +1192,14 @@ export class StoreCatalogueService {
     let count = 0;
     await db.$transaction(async (tx) => {
       for (const id of ids) {
+        await lockCatalogueEntry(tx, id);
         const record = await loadRecord(tx, id);
+        if (record.publishedAt) {
+          throw new CatalogueRuleError(
+            "One of the picked records is published — unpublish it before dismissing it. Dismissing is a tool for drafts on the worklist.",
+            "ignoreReason",
+          );
+        }
         if (record.draftDisposition === "ignored") continue;
         const updated = await tx.storeCatalogueItem.update({
           where: { id },
