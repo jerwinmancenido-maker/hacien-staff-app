@@ -9,6 +9,7 @@ import { Chip, PageHeader } from "@/components/ui";
 import { RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { CatalogueEditForm, type CatalogueFormRecord } from "@/components/store-catalogue/CatalogueEditForm";
 import { CatalogueRecordActions } from "@/components/store-catalogue/CatalogueRecordActions";
+import { CataloguePhotos } from "@/components/store-catalogue/CataloguePhotos";
 import { saveCatalogueRecordAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +20,9 @@ export const dynamic = "force-dynamic";
  * state in the settled texts, publish / unpublish / hide / unhide with
  * the service's refusals shown as named issues, and the readiness
  * checklist — publishIssues rendered as blocking vs warnings. Until
- * PR 3 (photos) lands, NO record can publish: the missing photo is a
- * blocking issue, shown honestly in the checklist — expected, not an
- * error state. Specs/photos/preview/history editing are PR 3–4.
+ * PR 3 lands the Photos card below (uploads, caption/alt, primary,
+ * order, delete) plus the staff + public photo routes, so the photo
+ * publish gate can now pass. Specs/preview/history editing are PR 4.
  */
 export default async function StoreCatalogueEditPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePagePermission("view");
@@ -139,12 +140,6 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
             ))}
           </ul>
         )}
-        {issues.blocking.some((i) => i.code === "photo_missing") && (
-          <p className="small faint">
-            Photos arrive in the next build step (PR 3) — until then every listing shows the photo as still needed.
-            That is expected, not an error.
-          </p>
-        )}
         {issues.warnings.length > 0 && (
           <>
             <h3>Advisory — never blocks publishing</h3>
@@ -155,6 +150,14 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
             </ul>
           </>
         )}
+      </div>
+
+      <div className="card">
+        <CataloguePhotos
+          recordId={record.id}
+          canEdit={canEdit}
+          photos={record.photos.map((p) => ({ id: p.id, sortOrder: p.sortOrder, isPrimary: p.isPrimary, altText: p.altText, caption: p.caption, mime: p.mime }))}
+        />
       </div>
 
       <div className="card">

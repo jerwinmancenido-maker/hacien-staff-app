@@ -13,6 +13,7 @@ import { requireActionPermission } from "@/lib/auth/current-user";
 import { runAction } from "@/lib/actions";
 import { db } from "@/lib/db";
 import { storeCatalogueService as svc, type CatalogueRecordInput } from "@/lib/store-catalogue";
+import { deleteCataloguePhoto, uploadCataloguePhoto } from "@/lib/store-catalogue/photo-upload";
 import { parseVocabularyText, saveVocabulary } from "@/lib/store-catalogue/vocabulary";
 import { formValues, str, type FormState } from "@/lib/validation/forms";
 
@@ -251,4 +252,75 @@ export async function startCatalogueEntryFormAction(itemId: string, _form: FormD
   if (goTo) redirect(goTo);
   const failure = result.message ?? "That catalogue entry could not be started.";
   redirect(`/store-catalogue/by-item/${itemId}?startError=${encodeURIComponent(failure)}`);
+}
+
+// ---------------------------------------------------------------------------
+// Photos (PR 3): upload / text edit / set-primary / reorder / delete.
+// Every write goes through the PR 1 service via the photo-upload
+// plumbing (bytes sniffed server-side, storage via business-docs
+// storage, the service's published-record scrub applies); refusals
+// surface in plain words through runAction.
+// ---------------------------------------------------------------------------
+
+/** Upload one photo file onto the record. The file arrives as multipart
+ * form data; its bytes — never its name — decide whether it is a photo. */
+export async function uploadCataloguePhotoAction(id: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const file = form.get("photo");
+    if (!(file instanceof File)) return { values, message: "Pick a photo file to upload." };
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await uploadCataloguePhoto(id, { name: file.name, size: file.size, bytes }, { altText: blankToNull(str(form, "altText")), caption: blankToNull(str(form, "caption")) }, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Photo added." };
+  }, values);
+}
+
+/** Edit one photo's caption / alt text (the service's scrub refuses a
+ * guarded term on a published record — no write happens then). */
+export async function updateCataloguePhotoAction(id: string, photoId: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    await svc.upsertPhoto(id, { id: photoId, altText: blankToNull(str(form, "altText")), caption: blankToNull(str(form, "caption")) }, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Photo text saved." };
+  }, values);
+}
+
+/** Set one photo as the record's main photo (exactly one primary — the
+ * service clears the others in the same transaction). */
+export async function setPrimaryCataloguePhotoAction(id: string, photoId: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    await svc.upsertPhoto(id, { id: photoId, isPrimary: true }, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Main photo set." };
+  });
+}
+
+/** Move one photo one step up or down by swapping sortOrder with its
+ * neighbour. Reordering never moves the primary flag (detail plan 5.4). */
+export async function moveCataloguePhotoAction(id: string, photoId: string, direction: "up" | "down"): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    // One atomic service mutation (fix M1): the swap is a single
+    // transaction — one lock, one audit row, one sync stamp.
+    const moved = await svc.swapPhotoOrder(id, photoId, direction, user);
+    if (!moved) return { ok: true, message: "Already at the end of the order." };
+    revalidateCatalogue(id);
+    return { ok: true, message: "Photo order updated." };
+  });
+}
+
+/** Delete one photo: the service promotes the next photo by sortOrder
+ * when the main photo goes; the stored file is discarded after commit. */
+export async function deleteCataloguePhotoAction(id: string, photoId: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    await deleteCataloguePhoto(id, photoId, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Photo deleted." };
+  });
 }

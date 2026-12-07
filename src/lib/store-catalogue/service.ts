@@ -1388,6 +1388,7 @@ export class StoreCatalogueService {
       );
     }
     cap(input.caption, 200, "The photo caption");
+    cap(input.altText, 300, "The photo alt text");
     return db.$transaction(async (tx) => {
       await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
@@ -1442,7 +1443,9 @@ export class StoreCatalogueService {
               sizeBytes: input.sizeBytes ?? null,
               altText: input.altText ?? null,
               caption: input.caption ?? null,
-              sortOrder: input.sortOrder ?? record.photos.length,
+              sortOrder:
+                input.sortOrder ??
+                (record.photos.length > 0 ? Math.max(...record.photos.map((p) => p.sortOrder)) + 1 : 0),
               isPrimary: wantPrimary,
               createdById: actor.id,
             },
@@ -1451,6 +1454,74 @@ export class StoreCatalogueService {
       await this.auditChildChange(tx, actor.id, recordId, "photos", Object.keys(before).length ? before : null, after);
       await stampCatalogueChange(tx, recordId);
       return saved;
+    });
+  }
+
+  /**
+   * Move one photo one step up/down by exchanging its POSITION with
+   * its neighbour's and renumbering sequentially (fixes M1 + M-A) —
+   * ONE transaction for the whole swap: the entry
+   * lock serialises the pair, one audit row carries both affected
+   * photos, and stampCatalogueChange runs once, so the record's syncSeq
+   * advances by exactly 1. Returns false when the photo is already at
+   * that end (no neighbour): no write, no audit, no stamp. Reordering
+   * never moves the primary flag (detail plan 5.4).
+   */
+  async swapPhotoOrder(
+    recordId: string,
+    photoId: string,
+    direction: "up" | "down",
+    actor: CatalogueActor,
+  ): Promise<boolean> {
+    return db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
+      // Fix m-B: a missing record is a plain-words rule error here, not
+      // loadRecord's raw Prisma P2025 — the move action's runAction only
+      // turns CatalogueRuleError into "That catalogue record no longer
+      // exists."; a P2025 would escape as a raw 500.
+      const record = await tx.storeCatalogueItem.findUnique({
+        where: { id: recordId },
+        include: { specs: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, photos: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, faqs: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, item: true },
+      });
+      if (!record) throw new CatalogueRuleError("That catalogue record no longer exists.");
+      const ordered = [...record.photos].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+      const idx = ordered.findIndex((p) => p.id === photoId);
+      if (idx < 0) throw new CatalogueRuleError("That photo no longer exists. Reload and try again.");
+      const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= ordered.length) return false;
+      const repr = (p: StoreCataloguePhoto) => ({
+        sourceType: p.storageKey ? "upload" : "externalUrl",
+        sortOrder: p.sortOrder,
+        isPrimary: p.isPrimary,
+        altText: p.altText,
+        caption: p.caption,
+      });
+      // Fix M-A: renumber by POSITION instead of exchanging the two
+      // stored values. Exchanging wedges permanently when the pair
+      // holds duplicate sortOrder values (reachable via delete-without-
+      // renumber + the old length-based create default, and via legacy
+      // half-swaps): the exchange writes identical values, the order
+      // never changes, yet the swap reported success. Here the two
+      // photos' positions are exchanged and every photo is rewritten
+      // to its sequential position 0..n-1, so duplicates are healed by
+      // the swap itself. Still ONE transaction: one lock, one audit
+      // row (carrying every photo whose sortOrder actually changed),
+      // one stamp.
+      const reordered = [...ordered];
+      const tmp = reordered[idx]!;
+      reordered[idx] = reordered[swapIdx]!;
+      reordered[swapIdx] = tmp;
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      for (const [position, photo] of reordered.entries()) {
+        if (photo.sortOrder === position) continue;
+        before[photo.id] = repr(photo);
+        const updated = await tx.storeCataloguePhoto.update({ where: { id: photo.id }, data: { sortOrder: position } });
+        after[updated.id] = repr(updated);
+      }
+      await this.auditChildChange(tx, actor.id, recordId, "photos", before, after);
+      await stampCatalogueChange(tx, recordId);
+      return true;
     });
   }
 
