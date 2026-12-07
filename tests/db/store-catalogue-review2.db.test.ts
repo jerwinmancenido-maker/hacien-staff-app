@@ -49,7 +49,19 @@ const FULL = {
  * suites never clean up, and a fixed name would collide across tests
  * and across runs. */
 function makeTwinPair() {
-  const t = tag();
+  // Letters-only per-pair token: tag() is random HEX, so the token (and
+  // therefore the base slug, which ends with it) can end in an all-digit
+  // group. When the race loser's snapshot misses the winner, the mint
+  // retry steps via nextSlugCandidate, which BUMPS a trailing digit
+  // group (e.g. ...123 -> ...124) instead of appending -2 — a safe,
+  // taken-checked slug, but not the exact [base, base-2] pair asserted
+  // below, so these twin tests flaked in scoped runs. Mapping each hex
+  // digit to a letter (a bijective map, so uniqueness is preserved)
+  // makes the base slug end in letters: both race resolutions then
+  // deterministically produce [base, base-2] — generateProductSlug
+  // appends -2 on a snapshot hit, and nextSlugCandidate appends -2
+  // from a letter-ending base on a snapshot miss.
+  const t = tag().replace(/[0-9]/g, (d) => "abcdefghij"[Number(d)]);
   const name = `Twin Widget ${t}`;
   const baseSlug = slugify(`Acme TW-1 ${name}`);
   async function makeTwinItem() {
