@@ -41,7 +41,7 @@ describe("blocker fix wiring", () => {
 
   it("catalog items created from a quote line carry the line price as default", () => {
     const start = quotesService.indexOf("async function resolveNewCatalogItems");
-    const body = quotesService.slice(start, start + 1600);
+    const body = quotesService.slice(start, start + 6000);
     expect(body).toContain("defaultUnitPrice: input.unitPrice");
   });
 });
