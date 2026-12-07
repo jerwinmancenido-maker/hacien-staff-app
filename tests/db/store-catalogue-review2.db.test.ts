@@ -57,12 +57,14 @@ function makeTwinPair() {
   // group (e.g. ...123 -> ...124) instead of appending -2 — a safe,
   // taken-checked slug, but not the exact [base, base-2] pair asserted
   // below, so these twin tests flaked in scoped runs. Mapping each hex
-  // digit to a letter (a bijective map, so uniqueness is preserved)
-  // makes the base slug end in letters: both race resolutions then
+  // digit to a letter in g-p — disjoint from the hex letters a-f, so all
+  // 16 hex characters map to 16 distinct letters a-p (a truly bijective
+  // map, so uniqueness is preserved) — makes the base slug end in
+  // letters: both race resolutions then
   // deterministically produce [base, base-2] — generateProductSlug
   // appends -2 on a snapshot hit, and nextSlugCandidate appends -2
   // from a letter-ending base on a snapshot miss.
-  const t = tag().replace(/[0-9]/g, (d) => "abcdefghij".charAt(Number(d)));
+  const t = tag().replace(/[0-9]/g, (d) => "ghijklmnop".charAt(Number(d)));
   const name = `Twin Widget ${t}`;
   const baseSlug = slugify(`Acme TW-1 ${name}`);
   async function makeTwinItem() {
