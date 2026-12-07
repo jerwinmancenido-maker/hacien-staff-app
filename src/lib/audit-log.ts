@@ -73,6 +73,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   StatementReminder: "Statement reminder",
   StoreOrder: "Store order",
   Lead: "Lead",
+  StoreCatalogueItem: "Store catalogue item",
 };
 
 const PAST: Record<AuditAction, string> = {
@@ -90,6 +91,9 @@ const PAST: Record<AuditAction, string> = {
   delete: "Deleted",
   send_email: "Sent email",
   import: "Imported",
+  catalogue_auto_draft: "Catalogue draft created",
+  seed_create: "Seeded",
+  seed_publish_attempt: "Seed publish attempted",
 };
 
 /** Number stored on a delete snapshot, so the log can name a row that is gone. */

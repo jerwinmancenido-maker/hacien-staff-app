@@ -511,6 +511,17 @@ export const settingsSections = {
     /** The 25 in point 7's "25% attorney's fees" (also inside termsPoint7). */
     termsAttorneysFeesPct: z.coerce.number().min(0, "0 or more.").max(100, "100 or less."),
   }),
+  // Store catalogue (catalogue plan §3.4/§3.8): the governed category
+  // vocabulary the publication gate reads. An empty list means no
+  // vocabulary has been supplied yet — the gate then checks presence +
+  // slug format only. Edited only through the Category vocabulary editor
+  // (approve); the generic settings form has no case for this key.
+  storeCatalogue: z.object({
+    categoryVocabulary: z
+      .array(z.string().trim().min(1).max(120))
+      .default([])
+      .refine((items) => new Set(items.map((i) => i.toLowerCase())).size === items.length, "Category slugs must be unique."),
+  }),
   // Print / PDF letterhead, paper size, and payment instructions.
   print: z.object({
     paperSize: z.enum(["A4", "Letter"]),
@@ -554,6 +565,7 @@ export const SETTINGS_LABELS: Record<SettingsKey, string> = {
   print: "print & company details",
   identity: "app identity",
   wording: "print wording",
+  storeCatalogue: "store catalogue",
 };
 
 export function isSettingsKey(key: string): key is SettingsKey {

@@ -318,6 +318,36 @@ function toEditorCustomer(c: EditorCustomer | (Omit<EditorCustomer, "defaultWith
   };
 }
 
+/** SKUs (as first written) of new-product line groups whose Item-defining
+ * fields diverge — the echo list the divergence gate confirms against. */
+function divergingSkusFromLines(
+  lines: readonly { description: string; unit: string; kind: string; itemId?: string | null; newCatalog?: { brand: string; model: string; category: string; sku: string; details: string } | null | undefined }[],
+): string[] {
+  const norm = (v: string | null | undefined) => (v ?? "").trim() || null;
+  const groups = new Map<string, { sku: string; first: (string | null)[]; diverged: boolean }>();
+  for (const line of lines) {
+    if (line.itemId || !line.newCatalog) continue;
+    const sku = norm(line.newCatalog.sku);
+    if (!sku) continue;
+    const fields = [
+      norm(line.description),
+      norm(line.newCatalog.brand),
+      norm(line.newCatalog.model),
+      norm(line.newCatalog.category),
+      norm(line.unit),
+      norm(line.kind),
+      norm(line.newCatalog.details),
+    ];
+    const group = groups.get(sku.toLowerCase());
+    if (!group) {
+      groups.set(sku.toLowerCase(), { sku, first: fields, diverged: false });
+      continue;
+    }
+    if (fields.some((f, i) => f !== group.first[i])) group.diverged = true;
+  }
+  return [...groups.values()].filter((g) => g.diverged).map((g) => g.sku);
+}
+
 export function QuoteEditor({
   isNew,
   quoteId,
@@ -371,6 +401,9 @@ export function QuoteEditor({
   const alsoMarkSentConfirmedRef = useRef<HTMLInputElement>(null);
   /** Finding 1364: near-duplicate "Add to Items" warning confirm. */
   const confirmDuplicateRef = useRef<HTMLInputElement>(null);
+  /** Catalogue PR 1: SKU-divergence gate confirm + the echoed SKU list. */
+  const confirmSkuDivergenceRef = useRef<HTMLInputElement>(null);
+  const confirmSkuDivergenceSkusRef = useRef<HTMLInputElement>(null);
   const [dismissedDupeWarning, setDismissedDupeWarning] = useState<string | null>(null);
   /** F5: the Approver confirmed the approval prompt for this send. */
   const approvalConfirmedRef = useRef(false);
@@ -1517,15 +1550,23 @@ export function QuoteEditor({
           <div className="alert warn" role="alert">
             <p>{state.warning}</p>
             <input ref={confirmDuplicateRef} type="hidden" name="confirmDuplicateName" defaultValue="" data-dirty-exempt="true" />
+            <input ref={confirmSkuDivergenceRef} type="hidden" name="confirmSkuDivergence" defaultValue="" data-dirty-exempt="true" />
+            <input ref={confirmSkuDivergenceSkusRef} type="hidden" name="confirmSkuDivergenceSkus" defaultValue="" data-dirty-exempt="true" />
             <div className="form-actions">
               <button
                 className="btn"
                 type="button"
                 disabled={pending}
                 onClick={() => {
-                  // Only this button confirms the duplicate (F38 pattern):
-                  // the plain Save submits with the flag blank and re-warns.
+                  // Only this button confirms the warnings (F38 pattern):
+                  // the plain Save submits with the flags blank and re-warns.
+                  // Each fired gate gets its flag; the divergence gate also
+                  // echoes the SKUs whose warnings were displayed.
                   if (confirmDuplicateRef.current) confirmDuplicateRef.current.value = "1";
+                  if (confirmSkuDivergenceRef.current) confirmSkuDivergenceRef.current.value = "1";
+                  if (confirmSkuDivergenceSkusRef.current) {
+                    confirmSkuDivergenceSkusRef.current.value = JSON.stringify(divergingSkusFromLines(items));
+                  }
                   formRef.current?.requestSubmit();
                 }}
               >

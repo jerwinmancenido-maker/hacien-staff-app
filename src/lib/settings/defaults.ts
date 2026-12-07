@@ -124,6 +124,7 @@ export const DEFAULT_SETTINGS: Settings = {
       isNonVat: true,
     },
   },
+  storeCatalogue: { categoryVocabulary: [] },
   collections: { overdueGraceDays: 0 },
   features: {
     payablesEnabled: false,

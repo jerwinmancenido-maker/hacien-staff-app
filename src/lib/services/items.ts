@@ -1,7 +1,11 @@
+import { Prisma, type Item } from "@prisma/client";
 import { writeAudit } from "../audit";
 import { db, type Tx } from "../db";
 import { duplicateConfirmNote, type NameMatch } from "../duplicates";
 import { requireMatchingUpdatedAt, STALE_EDIT_MESSAGE_ITEM } from "../documents/common";
+import { ensureAutoDraft } from "../store-catalogue/auto-draft";
+import { toAuditPlain } from "../store-catalogue/record-plain";
+import { lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "../store-catalogue/stamp";
 import type { ItemInput } from "../validation/items";
 
 export class ItemRuleError extends Error {
@@ -86,20 +90,77 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
         action: "create",
         after: dupeNote ? { ...created, duplicateNameWarningConfirmed: dupeNote } : created,
       });
+      // Detail plan §4: a GOODS create on the form also creates the item's
+      // unpublished catalogue draft in the same save (SERVICES never does;
+      // CSV import is the named exception and does not call saveItem).
+      await ensureAutoDraft(tx, created, actorId);
       return created;
     }
     const before = await tx.item.findUniqueOrThrow({ where: { id } });
     // F21: stale-edit guard — only when the editor sent its loaded token.
     if (expectedUpdatedAt) requireMatchingUpdatedAt(before.updatedAt, expectedUpdatedAt, STALE_EDIT_MESSAGE_ITEM);
+    const catalogue = await tx.storeCatalogueItem.findUnique({ where: { itemId: id } });
+    // SKU immutability while published (catalogue plan §3.4, C-M1): the
+    // website keys its cache on the SKU, so a change or clear is refused
+    // while the record is published. The correction path is named.
+    if (catalogue?.publishedAt && (data.sku ?? null) !== (before.sku ?? null)) {
+      throw new ItemRuleError(
+        "This product's SKU is locked while its store listing is published. Unpublish the listing first, then change the SKU, then publish again.",
+        "sku",
+      );
+    }
+    // Kind-edit rule (detail plan §4): GOODS -> SERVICES while the record
+    // is published refuses the WHOLE save; with an unpublished record the
+    // same audited action retires the draft (below). SERVICES -> GOODS
+    // mints nothing.
+    const kindChangeToServices = before.kind === "GOODS" && data.kind === "SERVICES";
+    if (kindChangeToServices && catalogue?.publishedAt) {
+      throw new ItemRuleError(
+        "This product's store listing is published, so its kind can't change to Services yet. Unpublish the listing first, then change the kind.",
+        "kind",
+      );
+    }
     const after = await tx.item.update({ where: { id }, data });
     await writeAudit(tx, { userId: actorId, entityType: "Item", entityId: id, action: "update", before, after });
+    if (catalogue) {
+      if (kindChangeToServices) {
+        const retired = await tx.storeCatalogueItem.update({
+          where: { id: catalogue.id },
+          data: { draftDisposition: "ignored", ignoreReason: "kind changed to SERVICES", showOnWebsite: false },
+        });
+        await writeAudit(tx, {
+          userId: actorId,
+          entityType: "StoreCatalogueItem",
+          entityId: catalogue.id,
+          action: "update",
+          before: toAuditPlain({ ...catalogue }),
+          after: toAuditPlain({ ...retired }),
+        });
+      }
+      // Served-field edits stamp through the funnel (catalogue plan §3.4):
+      // name, brand, model, SKU, unit — and category, which stamps though
+      // the category value itself is never served.
+      const servedChanged = (["name", "brand", "model", "category", "sku", "unit"] as const).some(
+        (f) => (data[f] ?? null) !== (before[f] ?? null),
+      );
+      if (servedChanged) await stampCatalogueChange(tx, catalogue.id);
+    }
     return after;
   });
 }
 
+export type SetItemActiveResult = {
+  item: Item;
+  /** Set when reactivation force-unpublished the item's catalogue record
+   * because another served record had taken its SKU (catalogue plan §3.4,
+   * the reactivation gate). The action reports this to the actor. */
+  forcedUnpublish: { catalogueItemId: string; holderCatalogueItemId: string; sku: string } | null;
+};
+
 /** Items are never deleted: inactive hides them from the picker (Step 3). History stays. */
-export async function setItemActive(id: string, active: boolean, actorId: string) {
-  return db.$transaction(async (tx) => {
+export async function setItemActiveWithReport(id: string, active: boolean, actorId: string): Promise<SetItemActiveResult> {
+  return db.$transaction(
+    async (tx) => {
     const before = await tx.item.findUniqueOrThrow({ where: { id } });
     const after = await tx.item.update({ where: { id }, data: { active } });
     await writeAudit(tx, {
@@ -110,6 +171,55 @@ export async function setItemActive(id: string, active: boolean, actorId: string
       before,
       after,
     });
-    return after;
-  });
+    const catalogue = await tx.storeCatalogueItem.findUnique({ where: { itemId: id } });
+    let forcedUnpublish: SetItemActiveResult["forcedUnpublish"] = null;
+    if (catalogue && before.active !== active) {
+      if (active && catalogue.publishedAt && catalogue.availability !== "HIDDEN" && after.sku) {
+        // Reactivation gate (§3.4): served-set entry, decided in the final
+        // phase under the counter lock. Trading is never held hostage: on
+        // a collision the reactivation proceeds and the record is
+        // force-unpublished in the same transaction instead.
+        await lockSyncCounter(tx);
+        const holderId = await servedSkuHolderIdLocked(tx, after.sku, catalogue.id);
+        const holder = holderId ? { id: holderId } : null;
+        if (holder) {
+          if (catalogue.productSlug) {
+            const existingRow = await tx.storeCatalogueSlugHistory.findFirst({
+              where: { catalogueItemId: catalogue.id, slug: catalogue.productSlug, consumedAt: null },
+            });
+            if (!existingRow) {
+              await tx.storeCatalogueSlugHistory.create({
+                data: { catalogueItemId: catalogue.id, slug: catalogue.productSlug, wasPublished: true },
+              });
+            }
+          }
+          const unpublished = await tx.storeCatalogueItem.update({
+            where: { id: catalogue.id },
+            data: { publishedAt: null },
+          });
+          await writeAudit(tx, {
+            userId: actorId,
+            entityType: "StoreCatalogueItem",
+            entityId: catalogue.id,
+            action: "update",
+            diff: false,
+            before: { publishedAt: catalogue.publishedAt ? catalogue.publishedAt.toISOString() : null },
+            after: { publishedAt: null, unpublishReason: "sku-collision", skuCollisionHolderId: holder.id },
+          });
+          void unpublished;
+          forcedUnpublish = { catalogueItemId: catalogue.id, holderCatalogueItemId: holder.id, sku: after.sku };
+        }
+      }
+      // Active transitions on Items with catalogue records stamp (§3.4).
+      await stampCatalogueChange(tx, catalogue.id);
+    }
+      return { item: after, forcedUnpublish };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+  );
+}
+
+export async function setItemActive(id: string, active: boolean, actorId: string) {
+  const { item } = await setItemActiveWithReport(id, active, actorId);
+  return item;
 }

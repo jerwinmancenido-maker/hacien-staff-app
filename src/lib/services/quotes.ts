@@ -7,6 +7,8 @@ import { db, type Tx } from "../db";
 import { writeAudit } from "../audit";
 import { duplicateConfirmNote, type NameMatch } from "../duplicates";
 import { resolveBusinessForWrite } from "./businesses";
+import { ensureAutoDraft } from "../store-catalogue/auto-draft";
+import { computeSkuDivergences, skuLineFields } from "../store-catalogue/divergence";
 import { addDays, manilaToday } from "../format";
 import { assertCan, assertCanApprove, assertCanVoid, can, canSeeCosts, type PermissionUser } from "../permissions";
 import { getSettingsSnapshot, getSettingsVersion } from "../settings";
@@ -231,9 +233,46 @@ export async function checkItems(items: readonly Pick<ItemInput, "itemId">[]) {
 async function resolveNewCatalogItems(
   tx: Tx,
   inputs: readonly ItemInput[],
-  opts?: { actorId?: string; confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]> },
+  opts?: {
+    actorId?: string;
+    confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]>;
+    /** SKU-keyed (lowercase) confirmed divergences from the action layer's
+     * gate: skuKey -> the differing Item-defining fields that were shown. */
+    confirmedSkuDivergences?: ReadonlyMap<string, readonly string[]>;
+  },
 ): Promise<(string | null)[]> {
+  const blankToNull = (v: string | null | undefined) => (v == null || v === "" ? null : v);
+  // Catalogue plan §3.4 (G1 + the intra-save and divergence rules): the
+  // service re-verifies divergence inside the transaction — an unconfirmed
+  // divergence that reaches here is refused, never minted.
+  const divergenceLines = inputs
+    .filter((i) => !i.itemId && i.newCatalog)
+    .map((i) => ({
+      sku: blankToNull(i.newCatalog!.sku),
+      fields: skuLineFields({
+        name: i.description,
+        brand: i.newCatalog!.brand,
+        model: i.newCatalog!.model,
+        category: i.newCatalog!.category,
+        unit: i.unit,
+        kind: i.kind,
+        details: i.newCatalog!.details,
+      }),
+    }));
+  const divergences = computeSkuDivergences(divergenceLines);
+  for (const d of divergences) {
+    if (!opts?.confirmedSkuDivergences?.has(d.skuKey)) {
+      throw new DocRuleError(
+        `SKU ${d.sku}: the new-product lines with this SKU differ on ${d.fields.join(", ")}. Confirm the difference to save — the first line's details will be used for the new Item.`,
+        "items",
+      );
+    }
+  }
+  const divergenceByKey = new Map(divergences.map((d) => [d.skuKey, d]));
+
   const out: (string | null)[] = [];
+  const groupItemBySku = new Map<string, string>();
+  const createdThisSave = new Set<string>();
   for (const [index, input] of inputs.entries()) {
     if (input.itemId) {
       out.push(input.itemId);
@@ -244,15 +283,35 @@ async function resolveNewCatalogItems(
       continue;
     }
     const nc = input.newCatalog!;
-    // Blank drawer fields store as NULL (not set), never as empty strings.
-    const blankToNull = (v: string | null | undefined) => (v == null || v === "" ? null : v);
+    const sku = blankToNull(nc.sku);
+    const skuKey = sku ? sku.toLowerCase() : null;
+    // Intra-save grouping: later lines of a SKU group resolve to the Item
+    // the first line created — one product, not a collision.
+    if (skuKey && groupItemBySku.has(skuKey)) {
+      out.push(groupItemBySku.get(skuKey)!);
+      continue;
+    }
+    if (sku) {
+      // The assertion judges against Items that existed before this save
+      // began (ids minted by this save are excluded).
+      const holder = await tx.item.findFirst({
+        where: {
+          sku: { equals: sku },
+          ...(createdThisSave.size ? { NOT: { id: { in: [...createdThisSave] } } } : {}),
+        },
+        select: { name: true },
+      });
+      if (holder) {
+        throw new DocRuleError(`SKU ${sku} is already used by ${holder.name}. Pick a different SKU, or use that product instead.`, "items");
+      }
+    }
     const created = await tx.item.create({
       data: {
         name: input.description.trim(),
         brand: blankToNull(nc.brand),
         model: blankToNull(nc.model),
         category: blankToNull(nc.category),
-        sku: blankToNull(nc.sku),
+        sku,
         unit: input.unit.trim(),
         kind: input.kind,
         details: blankToNull(nc.details),
@@ -261,20 +320,32 @@ async function resolveNewCatalogItems(
         defaultUnitPrice: input.unitPrice,
       },
     });
-    // Finding 1364: when the save was confirmed past the duplicate-name
-    // warning for this line, the auto-created item gets a create audit row
-    // recording the matches (the unconfirmed path never reaches here — the
-    // save action refuses first).
+    createdThisSave.add(created.id);
+    if (skuKey) groupItemBySku.set(skuKey, created.id);
+    // Finding 1364 + the divergence gate: a save confirmed past either
+    // warning records it on the created Item's create audit row (the
+    // unconfirmed paths never reach here — both layers refuse first).
     const confirmed = opts?.confirmedItemDuplicates?.get(index);
-    if (confirmed && opts?.actorId) {
+    const divergence = skuKey ? divergenceByKey.get(skuKey) : undefined;
+    const divergenceConfirmed = divergence && opts?.confirmedSkuDivergences?.has(divergence.skuKey) ? divergence : undefined;
+    if (opts?.actorId && (confirmed || divergenceConfirmed)) {
       await writeAudit(tx, {
         userId: opts.actorId,
         entityType: "Item",
         entityId: created.id,
         action: "create",
-        after: { ...created, duplicateNameWarningConfirmed: duplicateConfirmNote(confirmed) },
+        after: {
+          ...created,
+          ...(confirmed ? { duplicateNameWarningConfirmed: duplicateConfirmNote(confirmed) } : {}),
+          ...(divergenceConfirmed
+            ? { skuDivergenceWarningConfirmed: { sku: divergenceConfirmed.sku, fields: divergenceConfirmed.fields } }
+            : {}),
+        },
       });
     }
+    // Detail plan §4: a quote-created GOODS Item also gets its unpublished
+    // catalogue draft in the same transaction (SERVICES never does).
+    if (opts?.actorId) await ensureAutoDraft(tx, created, opts.actorId);
     out.push(created.id);
   }
   return out;
@@ -317,7 +388,7 @@ async function resolveDeliveryPick(customerId: string, addressId: string) {
 export async function createQuote(
   input: QuoteInput,
   actor: DocActor,
-  opts?: { confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]> },
+  opts?: { confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]>; confirmedSkuDivergences?: ReadonlyMap<string, readonly string[]> },
 ): Promise<QuoteWithItems> {
   assertCan(actor, "edit_data");
   const withCosts = canSeeCosts(actor);
@@ -384,6 +455,7 @@ export async function createQuote(
       const catalogIds = await resolveNewCatalogItems(tx, input.items, {
         actorId: actor.id,
         confirmedItemDuplicates: opts?.confirmedItemDuplicates,
+        confirmedSkuDivergences: opts?.confirmedSkuDivergences,
       });
       const quote = await tx.quote.create({
         data: {
@@ -565,7 +637,7 @@ export async function updateQuote(
   id: string,
   input: QuoteInput,
   actor: DocActor,
-  opts?: { confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]> },
+  opts?: { confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]>; confirmedSkuDivergences?: ReadonlyMap<string, readonly string[]> },
 ): Promise<QuoteWithItems> {
   assertCan(actor, "edit_data");
   const withCosts = canSeeCosts(actor);
@@ -642,6 +714,7 @@ export async function updateQuote(
       const catalogIds = await resolveNewCatalogItems(tx, input.items, {
         actorId: actor.id,
         confirmedItemDuplicates: opts?.confirmedItemDuplicates,
+        confirmedSkuDivergences: opts?.confirmedSkuDivergences,
       });
       const inputsWithCatalog = input.items.map((inp, idx) => ({ ...inp, itemId: catalogIds[idx] ?? inp.itemId ?? null }));
       const existingPick = parseWithholdingPick(before.withholdingPick);
