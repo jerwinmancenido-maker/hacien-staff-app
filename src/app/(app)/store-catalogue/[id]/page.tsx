@@ -78,7 +78,7 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
         subtitle={item ? [item.brand, item.model, item.sku ? `SKU ${item.sku}` : null].filter(Boolean).join(" · ") || "Store listing" : "Subscription plan record"}
         actions={
           <>
-            <Chip tone={state.key === "live" ? "green" : state.key === "deactivated" ? "red" : state.key === "in_preparation" ? "amber" : "grey"}>
+            <Chip tone={state.key === "live" || state.key === "published" ? "green" : state.key === "deactivated" ? "red" : state.key === "in_preparation" || state.key === "published_hidden" ? "amber" : "grey"}>
               {stateNote}
             </Chip>
             {item && (
@@ -127,6 +127,7 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
           intentOn={record.showOnWebsite}
           canEdit={canEdit}
           canApprove={canApprove}
+          showIntentSwitch={record.itemId != null}
         />
         <h3>Readiness — what publishing still needs</h3>
         {issues.blocking.length === 0 ? (

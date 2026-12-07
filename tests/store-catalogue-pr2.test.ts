@@ -108,3 +108,86 @@ describe("nav (§4.1)", () => {
     expect(between.match(/label:/g)).toHaveLength(1);
   });
 });
+// ---------------------------------------------------------------------------
+// Review round 1 (PR #523) — unit + source pins for the fix round.
+// ---------------------------------------------------------------------------
+
+import { listingState } from "@/lib/store-catalogue/views";
+import { runAction } from "@/lib/actions";
+import { CatalogueRuleError } from "@/lib/store-catalogue/errors";
+
+describe("listingState — Shelf-2 wording + hidden-published (review round 1)", () => {
+  const base = { availability: "QUOTE_ONLY" as const, showOnWebsite: false };
+
+  it("a Shelf-2 draft reads Draft and a published Shelf-2 record reads Published — never the Shelf-1 texts", () => {
+    expect(listingState({ ...base, publishedAt: null, itemId: null }, null).label).toBe("Draft");
+    expect(listingState({ ...base, publishedAt: new Date(), itemId: null }, null).label).toBe("Published");
+  });
+
+  it("a published record with availability HIDDEN does not read Live", () => {
+    const state = listingState(
+      { publishedAt: new Date(), showOnWebsite: true, itemId: "item-1", availability: "HIDDEN" as const },
+      { active: true },
+    );
+    expect(state.label).not.toBe("Live");
+    expect(state.label).toMatch(/hidden|not currently served/i);
+  });
+
+  it("a published, served Shelf-1 record still reads Live", () => {
+    expect(
+      listingState({ publishedAt: new Date(), showOnWebsite: true, itemId: "item-1", availability: "QUOTE_ONLY" as const }, { active: true }).label,
+    ).toBe("Live");
+  });
+});
+
+describe("runAction converts a CatalogueRuleError into a form message (review round 1)", () => {
+  it("a thrown CatalogueRuleError comes back as a plain-words form message, not a throw", async () => {
+    const state = await runAction(async () => {
+      throw new CatalogueRuleError("A plain-words refusal.", "someField");
+    });
+    expect(state.ok).toBeFalsy();
+    expect(state.message).toBe("A plain-words refusal.");
+  });
+});
+
+describe("review round 1 source pins", () => {
+  it("the intent switch is not rendered for Shelf-2 (itemId = null) records", () => {
+    const actionsUi = readFileSync("src/components/store-catalogue/CatalogueRecordActions.tsx", "utf8");
+    expect(actionsUi).toContain("showIntentSwitch");
+    const editPage = readFileSync("src/app/(app)/store-catalogue/[id]/page.tsx", "utf8");
+    expect(editPage).toContain("showIntentSwitch={record.itemId != null}");
+  });
+
+  it("the form Start action routes through runAction and the Start buttons carry a pending state", () => {
+    const actions = readFileSync("src/app/(app)/store-catalogue/actions.ts", "utf8");
+    const start = actions.indexOf("export async function startCatalogueEntryFormAction");
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(actions.slice(start)).toContain("runAction");
+    const button = readFileSync("src/components/store-catalogue/StartCatalogueEntryButton.tsx", "utf8");
+    expect(button).toContain("useFormStatus");
+    expect(button).toContain("disabled={pending}");
+  });
+
+  it("saveVocabulary refuses with CatalogueRuleError, never a plain Error", () => {
+    const vocab = readFileSync("src/lib/store-catalogue/vocabulary.ts", "utf8");
+    expect(vocab).toContain("CatalogueRuleError");
+    expect(vocab).not.toContain("throw new Error(");
+  });
+
+  it("the by-item page explains instead of offering Start for SERVICES / inactive Items", () => {
+    const byItem = readFileSync("src/app/(app)/store-catalogue/by-item/[itemId]/page.tsx", "utf8");
+    expect(byItem).toContain("Services are not store products");
+    expect(byItem).toContain("deactivated");
+  });
+
+  it("the long-description editor caps at 4,000 characters", () => {
+    const form = readFileSync("src/components/store-catalogue/CatalogueEditForm.tsx", "utf8");
+    const idx = form.indexOf('id="publicLongDescription"');
+    expect(idx).toBeGreaterThanOrEqual(0);
+    expect(form.slice(idx, idx + 200)).toContain("maxLength={4000}");
+  });
+
+  it("the visual-proof seed script is gone from the PR", () => {
+    expect(() => readFileSync("scripts/pr2-shots-seed.mjs", "utf8")).toThrow();
+  });
+});

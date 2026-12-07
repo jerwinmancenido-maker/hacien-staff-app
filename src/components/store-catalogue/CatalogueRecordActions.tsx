@@ -69,6 +69,7 @@ export function CatalogueRecordActions({
   intentOn,
   canEdit,
   canApprove,
+  showIntentSwitch = true,
 }: {
   id: string;
   published: boolean;
@@ -76,10 +77,13 @@ export function CatalogueRecordActions({
   intentOn: boolean;
   canEdit: boolean;
   canApprove: boolean;
+  /** Shelf-2 records (itemId = null) render NO intent switch in v1
+   * (detail plan §5.2) — Publish/Unpublish alone controls them. */
+  showIntentSwitch?: boolean;
 }) {
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-start" }}>
-      {canEdit && (
+      {canEdit && showIntentSwitch && (
         <ActionButton
           id={id}
           action={(rid) => setCatalogueIntentAction(rid, !intentOn)}

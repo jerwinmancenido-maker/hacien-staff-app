@@ -12,6 +12,13 @@
 // no exit and supersedes nothing. A served-set ENTRY is the mirror
 // transition (publish, or unhide while published).
 //
+// Item-active is deliberately NOT tracked here (review round 1, item 7):
+// the one audit-row entry that could bypass it — an unhide while the Item
+// is deactivated — is unreachable, because writeRecord's served-set-entry
+// phase re-runs the FULL publishIssues list (item_inactive blocks) and
+// rolls the unhide back, so no entry row is ever written for it. Pinned
+// by the "chip edge evidence" DB test in store-catalogue-pr2.db.test.ts.
+//
 // The chip shows iff the most recent exit was a collision-unpublish (its
 // `after` carries the `unpublishReason: "sku-collision"` discriminator)
 // AND no served-set entry has occurred since it — so an ordinary field

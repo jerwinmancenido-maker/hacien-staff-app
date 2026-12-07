@@ -157,6 +157,18 @@ export async function unhideCatalogueAction(id: string): Promise<FormState> {
 export async function setCatalogueIntentAction(id: string, on: boolean): Promise<FormState> {
   return runAction(async () => {
     const user = await requireActionPermission("edit_data");
+    // Shelf-2 defence in depth (review round 1): the editor renders no
+    // switch for itemId = null records, the service refuses intent writes
+    // on them too, and this action refuses before either is reached — a
+    // forged form cannot unpublish a Shelf-2 record through the switch.
+    const existingRecord = await svc.getRecord(id);
+    if (!existingRecord) return { message: "That catalogue record no longer exists." };
+    if (existingRecord.itemId == null) {
+      return {
+        message:
+          "This is a subscription (Shelf-2) record — it has no Show-on-website switch in this version. Use Publish and Unpublish to control whether it is live.",
+      };
+    }
     if (on) {
       const result = await svc.setIntentOn(id, user, { surface: "panel" });
       revalidateCatalogue(id);
@@ -218,10 +230,25 @@ export async function saveVocabularyAction(_prev: FormState, form: FormData): Pr
  * useFormAction callers). Redirects to the record either way. */
 export async function startCatalogueEntryFormAction(itemId: string, _form: FormData): Promise<void> {
   void _form;
-  const user = await requireActionPermission("edit_data");
-  const existing = await db.storeCatalogueItem.findUnique({ where: { itemId }, select: { id: true } });
-  if (existing) redirect(`/store-catalogue/${existing.id}`);
-  const record = await svc.createRecord({ itemId }, user);
-  revalidateCatalogue(record.id);
-  redirect(`/store-catalogue/${record.id}`);
+  // Routed through runAction like its sibling (review round 1): rule
+  // refusals (a SERVICES Item, a vanished Item) become a plain-words
+  // message carried back to the by-item page instead of a raw 500, and
+  // the service's createRecord lands a racing duplicate Start on the
+  // existing record.
+  let goTo: string | null = null;
+  const result = await runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const existing = await db.storeCatalogueItem.findUnique({ where: { itemId }, select: { id: true } });
+    if (existing) {
+      goTo = `/store-catalogue/${existing.id}`;
+      return { ok: true };
+    }
+    const record = await svc.createRecord({ itemId }, user);
+    revalidateCatalogue(record.id);
+    goTo = `/store-catalogue/${record.id}`;
+    return { ok: true };
+  });
+  if (goTo) redirect(goTo);
+  const failure = result.message ?? "That catalogue entry could not be started.";
+  redirect(`/store-catalogue/by-item/${itemId}?startError=${encodeURIComponent(failure)}`);
 }

@@ -17,6 +17,7 @@ import { db } from "../db";
 import { can, type PermissionUser } from "../permissions";
 import { getSettingsSnapshot, saveSettings } from "../settings";
 import { SettingsConflictError } from "../settings/service";
+import { CatalogueRuleError } from "./errors";
 import { isWellFormedSlug } from "./slug";
 
 export { SettingsConflictError };
@@ -113,7 +114,7 @@ export async function saveVocabulary(
   baseVersionId: string,
 ): Promise<{ changed: boolean; version: number }> {
   if (!can(actor, "approve")) {
-    throw new Error("Only an Approver can edit the category list. Ask an Approver to make this change.");
+    throw new CatalogueRuleError("Only an Approver can edit the category list. Ask an Approver to make this change.");
   }
   const result = await saveSettings({
     key: "storeCatalogue",
@@ -123,7 +124,7 @@ export async function saveVocabulary(
   });
   if (!result.ok) {
     const first = Object.values(result.fieldErrors)[0];
-    throw new Error(first ?? "The category list could not be saved.");
+    throw new CatalogueRuleError(first ?? "The category list could not be saved.");
   }
   return { changed: result.changed, version: result.version.version };
 }

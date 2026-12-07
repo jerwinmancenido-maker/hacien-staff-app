@@ -223,7 +223,7 @@ export function CatalogueEditForm({
             <textarea id="publicShortDescription" name="publicShortDescription" defaultValue={v("publicShortDescription")} rows={2} maxLength={600} />
           </Field>
           <Field label="Long description" name="publicLongDescription" error={e.publicLongDescription} full>
-            <textarea id="publicLongDescription" name="publicLongDescription" defaultValue={v("publicLongDescription")} rows={5} />
+            <textarea id="publicLongDescription" name="publicLongDescription" defaultValue={v("publicLongDescription")} rows={5} maxLength={4000} />
           </Field>
         </div>
 

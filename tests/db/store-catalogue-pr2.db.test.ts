@@ -363,3 +363,178 @@ afterAll(async () => {
   }
   await db.$disconnect();
 });
+
+// ---------------------------------------------------------------------------
+// Review round 1 (PR #523) — DB pins for the fix round.
+// ---------------------------------------------------------------------------
+
+import { listNotYetCatalogued, listingState } from "@/lib/store-catalogue/views";
+
+describe.skipIf(!hasDb)("Store catalogue PR 2 — review round 1: Shelf-2 intent switch", () => {
+  it("intent writes on a Shelf-2 (itemId = null) record are refused in plain words, and a Staff user cannot unpublish it through any path", async () => {
+    const admin = await makeUser("costs");
+    const staff = await makeUser("staff");
+    const plan = await svc.createRecord(
+      { shelf: "SUBSCRIPTIONS", itemId: null, planName: `Plan ${tag()}`, publisher: "Publisher Co", billingShape: "FIXED", termOptions: ["monthly"], priceState: "INDICATIVE", sellingPrice: "500.00" } as never,
+      admin,
+    );
+    await expect(svc.setIntentOn(plan.id, admin, { surface: "panel" })).rejects.toThrow(/switch|Shelf-2|subscription/i);
+    await expect(svc.setIntentOff(plan.id, admin)).rejects.toThrow(/switch|Shelf-2|subscription/i);
+
+    expect((await svc.publish(plan.id, admin)).published).toBe(true);
+    // Staff through the intent path: refused (no switch exists for Shelf-2).
+    await expect(svc.setIntentOff(plan.id, staff)).rejects.toThrow(/switch|Shelf-2|subscription/i);
+    // Staff through the deliberate unpublish path: approve-only.
+    await expect(svc.unpublish(plan.id, staff)).rejects.toThrow(/Approver/);
+    const fresh = await svc.getRecord(plan.id);
+    expect(fresh?.publishedAt).not.toBeNull();
+    // An Approver CAN unpublish a Shelf-2 record through publish/unpublish alone.
+    expect((await svc.unpublish(plan.id, admin)).changed).toBe(true);
+  });
+
+  it("listingState for a Shelf-2 record uses published / draft wording", async () => {
+    const admin = await makeUser("costs");
+    const plan = await svc.createRecord(
+      { shelf: "SUBSCRIPTIONS", itemId: null, planName: `Plan ${tag()}`, publisher: "Publisher Co", billingShape: "FIXED", termOptions: ["monthly"], priceState: "INDICATIVE", sellingPrice: "500.00" } as never,
+      admin,
+    );
+    expect(listingState(plan, null).label).toBe("Draft");
+    await svc.publish(plan.id, admin);
+    const published = await svc.getRecord(plan.id);
+    expect(listingState(published!, null).label).toBe("Published");
+  });
+});
+
+describe.skipIf(!hasDb)("Store catalogue PR 2 — review round 1: Start race + SERVICES/inactive", () => {
+  it("duplicate Start (concurrent + sequential) yields exactly one record and a graceful outcome for the loser", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const [a, b] = await Promise.all([
+      svc.createRecord({ itemId: item.id }, admin),
+      svc.createRecord({ itemId: item.id }, admin),
+    ]);
+    expect(a.id).toBe(b.id);
+    const again = await svc.createRecord({ itemId: item.id }, admin);
+    expect(again.id).toBe(a.id);
+    expect(await db.storeCatalogueItem.count({ where: { itemId: item.id } })).toBe(1);
+  });
+
+  it("starting an entry for a missing Item is a plain-words refusal, not a raw FK error", async () => {
+    const admin = await makeUser("costs");
+    await expect(svc.createRecord({ itemId: "no-such-item-id" }, admin)).rejects.toThrow(/no longer exists|not found/i);
+  });
+
+  it("createRecord refuses a SERVICES Item, and the not-yet-catalogued list offers neither SERVICES nor inactive Items", async () => {
+    const admin = await makeUser("costs");
+    const serviceItem = await makeItem({ kind: "SERVICES" });
+    await expect(svc.createRecord({ itemId: serviceItem.id }, admin)).rejects.toThrow(/Services/);
+    const inactiveItem = await makeItem({ active: false });
+    const goodsItem = await makeItem();
+    const notYet = await listNotYetCatalogued();
+    const ids = notYet.map((i) => i.id);
+    expect(ids).not.toContain(serviceItem.id);
+    expect(ids).not.toContain(inactiveItem.id);
+    expect(ids).toContain(goodsItem.id);
+  });
+});
+
+describe.skipIf(!hasDb)("Store catalogue PR 2 — review round 1: disposition, long cap, unhide evidence", () => {
+  it("ignoring a PUBLISHED record is refused (disposition is a draft-worklist tool)", async () => {
+    const admin = await makeUser("costs");
+    const staff = await makeUser("staff");
+    const { record } = await publishableRecord(admin, `cat-${tag()}`);
+    expect((await svc.explicitPublish(record.id, admin)).published).toBe(true);
+    await expect(svc.setDisposition(record.id, { ignored: true, reason: "Not needed" }, staff)).rejects.toThrow(/published/i);
+    await expect(svc.bulkDismiss([record.id], "Not needed", staff)).rejects.toThrow(/published/i);
+    const fresh = await svc.getRecord(record.id);
+    expect(fresh?.draftDisposition).toBe("in_preparation");
+  });
+
+  it("publicLongDescription is capped at 4,000 characters: at the cap saves, over the cap is refused", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const atCap = await svc.createRecord({ itemId: item.id, publicLongDescription: "x".repeat(4000) }, admin);
+    expect(atCap.publicLongDescription).toHaveLength(4000);
+    const item2 = await makeItem();
+    await expect(svc.createRecord({ itemId: item2.id, publicLongDescription: "x".repeat(4001) }, admin)).rejects.toThrow(
+      /long description.*(too long|4,?000)/i,
+    );
+  });
+
+  it("chip edge evidence: an unhide while the Item is deactivated is refused by the full publishIssues re-check, so no served-set entry is recorded", async () => {
+    const admin = await makeUser("costs");
+    const { item, record } = await publishableRecord(admin, `cat-${tag()}`);
+    expect((await svc.explicitPublish(record.id, admin)).published).toBe(true);
+    const hidden = await svc.updateRecord(record.id, { availability: "HIDDEN" }, admin);
+    expect(hidden.availability).toBe("HIDDEN");
+    await db.item.update({ where: { id: item.id }, data: { active: false } });
+    await expect(svc.updateRecord(record.id, { availability: "QUOTE_ONLY" }, admin)).rejects.toThrow(/deactivated/i);
+    const fresh = await svc.getRecord(record.id);
+    expect(fresh?.availability).toBe("HIDDEN");
+    expect(fresh?.publishedAt).not.toBeNull();
+  });
+});
+
+describe.skipIf(!hasDb)("Store catalogue PR 2 — review round 1: revalidation filter + stale form", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it("a non-price edit does NOT reset the due clock; a price-bearing change does", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const record = await svc.createRecord(
+      { itemId: item.id, sellingPrice: "1500.00", priceState: "INDICATIVE" },
+      admin,
+    );
+    // Age every audit row (incl. the price-bearing create) by 40 days.
+    await db.auditLog.updateMany({
+      where: { entityType: "StoreCatalogueItem", entityId: record.id },
+      data: { at: new Date(Date.now() - 40 * DAY) },
+    });
+    await svc.updateRecord(record.id, { publicShortDescription: "A non-price edit." }, admin);
+    let rows = await listCatalogueRows({});
+    let row = rows.find((r) => r.record.id === record.id);
+    expect(row?.priceDueForRevalidation).toBe(true);
+    expect(row?.lastPriceChangeAt).not.toBeNull();
+    expect(Date.now() - row!.lastPriceChangeAt!.getTime()).toBeGreaterThan(39 * DAY);
+
+    await svc.updateRecord(record.id, { sellingPrice: "2000.00" }, admin);
+    rows = await listCatalogueRows({});
+    row = rows.find((r) => r.record.id === record.id);
+    expect(row?.priceDueForRevalidation).toBe(false);
+  });
+
+  it("createdAt fallback + the 30-day boundary: due at 31 days, not due at 29", async () => {
+    const mk = async (ageDays: number) => {
+      const item = await makeItem();
+      const at = new Date(Date.now() - ageDays * DAY);
+      return db.storeCatalogueItem.create({
+        data: {
+          itemId: item.id,
+          shelf: "PRODUCTS",
+          priceState: "INDICATIVE",
+          sellingPrice: "100.00",
+          availability: "QUOTE_ONLY",
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+    };
+    const old = await mk(31);
+    const young = await mk(29);
+    const rows = await listCatalogueRows({});
+    expect(rows.find((r) => r.record.id === old.id)?.priceDueForRevalidation).toBe(true);
+    expect(rows.find((r) => r.record.id === old.id)?.lastPriceChangeAt).toBeNull();
+    expect(rows.find((r) => r.record.id === young.id)?.priceDueForRevalidation).toBe(false);
+  });
+
+  it("the edit form's expectedUpdatedAt round-trip: a stale form submit is refused with the stale message", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const record = await svc.createRecord({ itemId: item.id }, admin);
+    const staleToken = record.updatedAt.toISOString();
+    await svc.updateRecord(record.id, { publicShortDescription: "Someone else saved first." }, admin);
+    await expect(
+      svc.updateRecord(record.id, { publicShortDescription: "Stale form save.", expectedUpdatedAt: staleToken }, admin),
+    ).rejects.toThrow(/changed by someone else/);
+  });
+});

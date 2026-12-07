@@ -8,6 +8,7 @@ import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 import { BulkDismissForm, DispositionButton } from "@/components/store-catalogue/WorklistControls";
 import { startCatalogueEntryFormAction } from "./actions";
+import { StartCatalogueEntryButton } from "@/components/store-catalogue/StartCatalogueEntryButton";
 
 export const dynamic = "force-dynamic";
 
@@ -148,7 +149,7 @@ export default async function StoreCataloguePage({
                 <th className="col-phone-hide">Shelf</th>
                 <th className="num">Price</th>
                 <th>State</th>
-                {!worklist && <th className="col-phone-hide">Issues</th>}
+                <th className="col-phone-hide">Issues</th>
                 {worklist && (
                   <>
                     <th className="num col-phone-hide">Times quoted</th>
@@ -195,13 +196,13 @@ export default async function StoreCataloguePage({
                       {record.sellingPrice != null ? formatPeso(record.sellingPrice) : "—"}
                     </td>
                     <td data-label="State">
-                      <Chip tone={state.key === "live" ? "green" : state.key === "deactivated" ? "red" : state.key === "in_preparation" ? "amber" : "grey"}>
+                      <Chip tone={state.key === "live" || state.key === "published" ? "green" : state.key === "deactivated" ? "red" : state.key === "in_preparation" || state.key === "published_hidden" ? "amber" : "grey"}>
                         {state.label}
                       </Chip>{" "}
                       <Chip tone={record.priceState === "FIRM" ? "dark" : "grey"}>{PRICE_STATE_LABELS[record.priceState]}</Chip>{" "}
                       <Chip>{AVAILABILITY_LABELS[record.availability]}</Chip>
                     </td>
-                    {!worklist && (
+                    {(
                       <td className="col-phone-hide" data-label="Issues">
                         {issues.blocking.slice(0, 3).map((issue) => (
                           <span key={issue.code} style={{ marginRight: 4, display: "inline-block" }}>
@@ -284,9 +285,7 @@ export default async function StoreCataloguePage({
                     <td data-label="Action">
                       {canEdit ? (
                         <form action={startCatalogueEntryFormAction.bind(null, item.id)}>
-                          <button className="btn btn-secondary btn-sm" type="submit">
-                            Start catalogue entry
-                          </button>
+                          <StartCatalogueEntryButton className="btn btn-secondary btn-sm" />
                         </form>
                       ) : (
                         <span className="small faint">Ask a staff member to start the entry.</span>

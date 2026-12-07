@@ -16,14 +16,29 @@ export const PRICE_REVALIDATION_DAYS = 30;
 
 const PRICE_BEARING_FIELDS = ["sellingPrice", "priceState", "specSource"] as const;
 
-export type ListingStateKey = "not_listed" | "in_preparation" | "live" | "deactivated";
+export type ListingStateKey = "not_listed" | "in_preparation" | "live" | "deactivated" | "published" | "draft" | "published_hidden";
 
 /** The settled state texts (detail plan §5.2): the display state derives
  * from intent + publishedAt + the Item's active flag — never a second
  * stored truth. */
-export function listingState(record: Pick<StoreCatalogueItem, "publishedAt" | "showOnWebsite">, item: Pick<Item, "active"> | null): { key: ListingStateKey; label: string } {
+export function listingState(
+  record: Pick<StoreCatalogueItem, "publishedAt" | "showOnWebsite" | "itemId" | "availability">,
+  item: Pick<Item, "active"> | null,
+): { key: ListingStateKey; label: string } {
+  // Shelf-2 records (itemId = null) use the settled plan's own wording —
+  // published / draft — never the Shelf-1 state-machine texts (§5.2).
+  if (record.itemId == null) {
+    if (record.publishedAt) {
+      if (record.availability === "HIDDEN") return { key: "published_hidden", label: "Published — hidden, not currently served" };
+      return { key: "published", label: "Published" };
+    }
+    return { key: "draft", label: "Draft" };
+  }
   if (record.publishedAt) {
     if (item && !item.active) return { key: "deactivated", label: "Not showing — product deactivated" };
+    // A published-but-hidden record is not Live: it is published but not
+    // currently served (review round 1).
+    if (record.availability === "HIDDEN") return { key: "published_hidden", label: "Published — hidden, not currently served" };
     return { key: "live", label: "Live" };
   }
   if (record.showOnWebsite) return { key: "in_preparation", label: "In preparation" };
@@ -156,7 +171,9 @@ export async function listCatalogueRows(filters: CatalogueListFilters = {}): Pro
 /** Active Items with no catalogue record yet (§4.2 gap view). */
 export async function listNotYetCatalogued() {
   return db.item.findMany({
-    where: { active: true, storeCatalogueItem: null },
+    // SERVICES Items are never offered Start (review round 1): they never
+    // get a catalogue draft (PR 1's settled rule) and can never publish.
+    where: { active: true, kind: "GOODS", storeCatalogueItem: null },
     orderBy: { name: "asc" },
     take: 200,
   });
