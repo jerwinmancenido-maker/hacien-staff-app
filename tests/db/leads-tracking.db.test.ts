@@ -163,7 +163,10 @@ describe("leads tracking reads", () => {
     expect((await afterSilent.json()).events).toHaveLength(1);
 
     // A service-layer event write shows up on re-read, dates only.
-    const when = new Date("2026-12-07T01:02:03.000Z");
+    // Run-relative, always after the lead creation event: the timeline
+    // orders by the event timestamp, so a hard-coded instant breaks the
+    // moment the wall clock passes it (it did, 2026-12-07 ~01:02 UTC).
+    const when = new Date(Date.now() + 60 * 60 * 1000);
     await db.leadStatusEvent.create({ data: { leadId: lead?.id as string, status: "QUOTED", at: when } });
     const after = await getTimeline(
       getRequest(readKey.token, `/api/v1/timeline/public/references/${referenceNumber}`),
@@ -171,7 +174,7 @@ describe("leads tracking reads", () => {
     );
     const afterJson = await after.json();
     expect(afterJson.events).toHaveLength(2);
-    expect(afterJson.events[1].occurredAt).toBe("2026-12-07T01:02:03.000Z");
+    expect(afterJson.events[1].occurredAt).toBe(when.toISOString());
     const raw = JSON.stringify(afterJson);
     expect(raw).not.toContain("QUOTED");
     expect(raw).not.toContain(payload.name);
