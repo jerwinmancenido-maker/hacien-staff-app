@@ -10,3 +10,4 @@ export { StoreCatalogueService, storeCatalogueService } from "./service";
 export type { CatalogueActor, CatalogueRecordInput, PublishIssue, PublishIssues, PublishResult, SwitchResult } from "./service";
 export * from "./chip";
 export * from "./vocabulary";
+export * from "./photo-upload";

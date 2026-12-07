@@ -1,0 +1,215 @@
+// Store Catalogue PR 3 — photos (MySQL): the upload path end to end
+// (validation, storage, service writes), primary semantics through the
+// upload/delete plumbing, the published-record scrub on upload, the
+// staff route's anonymous refusal, the public route's gating matrix,
+// and the publish gate passing once a photo with alt text has landed.
+
+import { readdir, stat } from "node:fs/promises";
+import path from "node:path";
+import { NextRequest } from "next/server";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
+
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+// Uploads for this suite land in a throwaway dir (the storage layer
+// reads UPLOAD_DIR at call time, so setting it here is early enough).
+const uploadDirForTest = mkdtempSync(path.join(tmpdir(), "catalogue-pr3-uploads-"));
+process.env.UPLOAD_DIR = uploadDirForTest;
+
+// No session cookie jar in this harness: the staff route's session
+// lookup reads an empty jar, so every request here is anonymous.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined, set: () => undefined, delete: () => undefined }),
+  headers: async () => new Headers(),
+}));
+
+import { db } from "@/lib/db";
+import { storeCatalogueService as svc } from "@/lib/store-catalogue";
+import { deleteCataloguePhoto, uploadCataloguePhoto } from "@/lib/store-catalogue/photo-upload";
+import { GET as publicGET } from "@/app/files/store-photo/[id]/route";
+import { GET as staffGET } from "@/app/files/catalogue-photo/[id]/route";
+import { makeUser, tag } from "./fixtures";
+import type { DocActor } from "@/lib/services/quotes";
+
+const hasDb = env.hasDb;
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 0, 73, 69, 78, 68]);
+const TEXT = new TextEncoder().encode("definitely not a photo");
+
+const FULL = {
+  publicShortDescription: "A sturdy widget for everyday work.",
+  publicLongDescription: "The long story of the widget.",
+  storeCategorySlug: "tools",
+  seoTitle: "Acme Widget — HACIEN",
+  seoDescription: "Buy the Acme widget from HACIEN.",
+  availability: "ORDERABLE" as const,
+  priceState: "INDICATIVE" as const,
+  sellingPrice: "1500.00",
+};
+
+async function makeRecord(actor: DocActor) {
+  const t = tag();
+  const item = await db.item.create({
+    data: { name: `PR3 Widget ${t}`, brand: "Acme", model: `W-${t}`, category: "Tools", sku: `SKU-${t}`, unit: "pc", kind: "GOODS", active: true },
+  });
+  const record = await svc.createRecord({ itemId: item.id, ...FULL, productSlug: `pr3-widget-${t}` } as never, actor);
+  return { item, record };
+}
+
+const upload = (recordId: string, actor: DocActor, over: Partial<{ name: string; bytes: Uint8Array; altText: string | null; caption: string | null }> = {}) =>
+  uploadCataloguePhoto(recordId, { name: over.name ?? "photo.png", size: (over.bytes ?? PNG).length, bytes: over.bytes ?? PNG }, { altText: over.altText ?? "The widget on a bench", caption: over.caption ?? null }, actor);
+
+async function publicFetch(photoId: string) {
+  return publicGET(new NextRequest(`http://localhost/files/store-photo/${photoId}`), { params: Promise.resolve({ id: photoId }) });
+}
+
+describe.skipIf(!hasDb)("Store catalogue PR 3 — upload path", () => {
+  it("a real PNG upload lands: key format, sniffed mime, file on disk mode 0600, first photo is primary", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const photo = await upload(record.id, admin);
+    expect(photo.storageKey).toMatch(/^c[0-9a-f]{32}$/);
+    expect(photo.mime).toBe("image/png");
+    expect(photo.sizeBytes).toBe(PNG.length);
+    expect(photo.isPrimary).toBe(true);
+    const info = await stat(path.join(uploadDirForTest, photo.storageKey!));
+    expect(info.mode & 0o777).toBe(0o600);
+  });
+
+  it("non-image bytes are refused — no row, no file left behind", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const filesBefore = (await readdir(uploadDirForTest)).length;
+    await expect(upload(record.id, admin, { bytes: TEXT, name: "photo.png" })).rejects.toThrow(/isn't a real PNG/);
+    const fresh = await svc.getRecord(record.id);
+    expect(fresh!.photos).toHaveLength(0);
+    expect((await readdir(uploadDirForTest)).length).toBe(filesBefore);
+  });
+
+  it("a spoofed extension is refused and an honest photo under a wrong name still lands (extension never trusted)", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    await expect(upload(record.id, admin, { bytes: TEXT, name: "photo.jpg" })).rejects.toThrow(/isn't a real PNG/);
+    const ok = await upload(record.id, admin, { name: "photo.txt" });
+    expect(ok.mime).toBe("image/png");
+  });
+
+  it("oversize is refused — no row", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const big = new Uint8Array(10 * 1024 * 1024 + 1);
+    big.set(PNG.subarray(0, 8), 0);
+    await expect(uploadCataloguePhoto(record.id, { name: "big.png", size: big.length, bytes: big }, { altText: "big" }, admin)).rejects.toThrow(/too big/);
+    expect((await svc.getRecord(record.id))!.photos).toHaveLength(0);
+  });
+});
+
+describe.skipIf(!hasDb)("Store catalogue PR 3 — primary semantics through the plumbing", () => {
+  it("exactly one primary; deleting the primary promotes the next by sortOrder and discards its file", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const p1 = await upload(record.id, admin, { altText: "one" });
+    const p2 = await upload(record.id, admin, { altText: "two" });
+    const p3 = await upload(record.id, admin, { altText: "three" });
+    await svc.upsertPhoto(record.id, { id: p3.id, isPrimary: true }, admin);
+    let fresh = await svc.getRecord(record.id);
+    expect(fresh!.photos.filter((p) => p.isPrimary).map((p) => p.id)).toEqual([p3.id]);
+    await deleteCataloguePhoto(record.id, p3.id, admin);
+    fresh = await svc.getRecord(record.id);
+    expect(fresh!.photos).toHaveLength(2);
+    expect(fresh!.photos.filter((p) => p.isPrimary).map((p) => p.id)).toEqual([p1.id]);
+    // The deleted photo's stored file was discarded after commit.
+    await expect(stat(path.join(uploadDirForTest, p3.storageKey!))).rejects.toThrow();
+    expect(p2.id).not.toBe(p1.id);
+  });
+});
+
+describe.skipIf(!hasDb)("Store catalogue PR 3 — scrub on upload to a published record", () => {
+  it("a guarded term in the caption is refused — no row, no file, no stamp change", async () => {
+    const admin = await makeUser("costs");
+    const supplier = await db.supplier.create({ data: { name: `Pr3plant ${tag()} Supply`, taxType: "VAT" } });
+    const { record } = await makeRecord(admin);
+    await upload(record.id, admin);
+    const published = await svc.explicitPublish(record.id, admin);
+    expect(published.published).toBe(true);
+    const before = await svc.getRecord(record.id);
+    const filesBefore = (await readdir(uploadDirForTest)).length;
+    await expect(upload(record.id, admin, { caption: `Via ${supplier.name}` })).rejects.toThrow(/refused/);
+    const after = await svc.getRecord(record.id);
+    expect(after!.photos).toHaveLength(before!.photos.length);
+    expect(after!.syncSeq).toBe(before!.syncSeq);
+    expect((await readdir(uploadDirForTest)).length).toBe(filesBefore);
+  });
+});
+
+describe.skipIf(!hasDb)("Store catalogue PR 3 — serving routes", () => {
+  it("staff route refuses an anonymous request", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const photo = await upload(record.id, admin);
+    const res = await staffGET(new NextRequest(`http://localhost/files/catalogue-photo/${photo.id}`), { params: Promise.resolve({ id: photo.id }) });
+    expect(res.status).toBe(401);
+  });
+
+  it("public route gating matrix: live serves with the exact cache header + content type; every other state 404s", async () => {
+    const admin = await makeUser("costs");
+    const { item, record } = await makeRecord(admin);
+    const photo = await upload(record.id, admin);
+
+    // Draft (never published) -> 404
+    expect((await publicFetch(photo.id)).status).toBe(404);
+
+    // Publish -> live: 200, exact cache header, sniffed content type, bytes round-trip
+    const published = await svc.explicitPublish(record.id, admin);
+    expect(published.published).toBe(true);
+    const live = await publicFetch(photo.id);
+    expect(live.status).toBe(200);
+    expect(live.headers.get("cache-control")).toBe("public, max-age=300, must-revalidate");
+    expect(live.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await live.arrayBuffer())).toEqual(PNG);
+
+    // Hidden -> 404
+    const rec = (await svc.getRecord(record.id))!;
+    await svc.updateRecord(record.id, { availability: "HIDDEN", expectedUpdatedAt: rec.updatedAt.toISOString() }, admin);
+    expect((await publicFetch(photo.id)).status).toBe(404);
+    const rec2 = (await svc.getRecord(record.id))!;
+    await svc.updateRecord(record.id, { availability: "ORDERABLE", expectedUpdatedAt: rec2.updatedAt.toISOString() }, admin);
+    expect((await publicFetch(photo.id)).status).toBe(200);
+
+    // Deactivated Item -> 404
+    await db.item.update({ where: { id: item.id }, data: { active: false } });
+    expect((await publicFetch(photo.id)).status).toBe(404);
+    await db.item.update({ where: { id: item.id }, data: { active: true } });
+    expect((await publicFetch(photo.id)).status).toBe(200);
+
+    // After unpublish -> 404
+    await svc.unpublish(record.id, admin);
+    expect((await publicFetch(photo.id)).status).toBe(404);
+
+    // Unknown photo id -> 404
+    expect((await publicFetch("no-such-photo")).status).toBe(404);
+  });
+
+  it("publish gate passes end to end once the uploaded photo + alt text land (draft -> upload -> publish)", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeRecord(admin);
+    const blocked = await svc.publishIssues(record.id);
+    expect(blocked.blocking.map((i) => i.code)).toContain("photo_missing");
+    await upload(record.id, admin, { altText: "The widget, front view" });
+    const issues = await svc.publishIssues(record.id);
+    expect(issues.blocking.map((i) => i.code)).not.toContain("photo_missing");
+    expect(issues.blocking.map((i) => i.code)).not.toContain("primary_photo_alt_missing");
+    const result = await svc.explicitPublish(record.id, admin);
+    expect(result.published).toBe(true);
+  });
+});
+
+afterAll(async () => {
+  await db.$disconnect().catch(() => undefined);
+});
