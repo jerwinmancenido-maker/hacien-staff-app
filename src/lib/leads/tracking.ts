@@ -7,8 +7,13 @@
 
 import { db } from "../db";
 
-/** LEAD-<year>-<serial>; serial width is the series padding (6 today). */
-const REFERENCE_SHAPE = /^LEAD-\d{4}-\d+$/;
+/**
+ * <PREFIX>-<year>-<serial>; serial width is the series padding (6 today).
+ * The prefix is deliberately not pinned here: the lookup below is an exact
+ * match on the unique Lead.number, so any issued reference stays trackable
+ * even if a stored setting ever diverged from the pinned LEAD prefix.
+ */
+const REFERENCE_SHAPE = /^[A-Z0-9]+-\d{4}-\d+$/;
 
 export function isLeadReference(value: string): boolean {
   return REFERENCE_SHAPE.test(value);

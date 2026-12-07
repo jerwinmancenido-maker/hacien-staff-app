@@ -902,3 +902,34 @@ describe("legacy stored duplicate holidays — finding 1650 read tolerance", () 
     ]);
   });
 });
+
+describe("numbering — lead prefix is pinned (scenario-hunt M1)", () => {
+  const numberingWith = (patch: Partial<Settings["numbering"]>) => ({
+    ...structuredClone(DEFAULT_SETTINGS.numbering),
+    ...patch,
+  });
+
+  it("refuses a lead prefix other than LEAD", () => {
+    const res = settingsSections.numbering.safeParse(
+      numberingWith({ lead: { prefix: "ENQ", padding: 6, resetYearly: true } }),
+    );
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(JSON.stringify(res.error.issues)).toContain("LEAD");
+    }
+  });
+
+  it("accepts LEAD with different padding and resetYearly", () => {
+    const res = settingsSections.numbering.safeParse(
+      numberingWith({ lead: { prefix: "LEAD", padding: 4, resetYearly: false } }),
+    );
+    expect(res.success).toBe(true);
+  });
+
+  it("still lets another document's prefix change", () => {
+    const res = settingsSections.numbering.safeParse(
+      numberingWith({ quote: { prefix: "QUO", padding: 4, resetYearly: true } }),
+    );
+    expect(res.success).toBe(true);
+  });
+});
