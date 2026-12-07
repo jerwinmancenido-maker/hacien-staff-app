@@ -1321,7 +1321,9 @@ export class StoreCatalogueService {
               catalogueItemId: recordId,
               label: input.label,
               value: input.value,
-              sortOrder: input.sortOrder ?? record.specs.length,
+              sortOrder:
+                input.sortOrder ??
+                (record.specs.length > 0 ? Math.max(...record.specs.map((sp) => sp.sortOrder)) + 1 : 0),
               isHighlight: resultingHighlight,
             },
           });
@@ -1361,6 +1363,56 @@ export class StoreCatalogueService {
         null,
       );
       await stampCatalogueChange(tx, recordId);
+    });
+  }
+
+  /**
+   * Move one spec one step up/down — the photo swap's twin
+   * (swapPhotoOrder): positions are exchanged and every spec is
+   * renumbered to its sequential position in ONE transaction, so the
+   * swap takes one entry lock, writes one audit row carrying every
+   * spec whose sortOrder actually changed, and stamps once. Returns
+   * false when the spec is already at that end: no write, no audit,
+   * no stamp.
+   */
+  async swapSpecOrder(
+    recordId: string,
+    specId: string,
+    direction: "up" | "down",
+    actor: CatalogueActor,
+  ): Promise<boolean> {
+    return db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
+      const record = await tx.storeCatalogueItem.findUnique({
+        where: { id: recordId },
+        include: { specs: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, photos: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, faqs: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, item: true },
+      });
+      if (!record) throw new CatalogueRuleError("That catalogue record no longer exists.");
+      const ordered = [...record.specs].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+      const idx = ordered.findIndex((s) => s.id === specId);
+      if (idx < 0) throw new CatalogueRuleError("That spec no longer exists. Reload and try again.");
+      const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= ordered.length) return false;
+      const repr = (s: StoreCatalogueSpec) => ({ label: s.label, value: s.value, sortOrder: s.sortOrder, isHighlight: s.isHighlight });
+      const reordered = [...ordered];
+      const tmp = reordered[idx]!;
+      reordered[idx] = reordered[swapIdx]!;
+      reordered[swapIdx] = tmp;
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      for (const [position, spec] of reordered.entries()) {
+        if (spec.sortOrder === position) continue;
+        before[spec.id] = repr(spec);
+        const updated = await tx.storeCatalogueSpec.update({ where: { id: spec.id }, data: { sortOrder: position } });
+        after[updated.id] = repr(updated);
+      }
+      // A swap whose renumber changes nothing (a crossed duplicate
+      // pair can already sit at its target positions) is a no-op:
+      // no audit row, no stamp, reported as not moved.
+      if (Object.keys(after).length === 0) return false;
+      await this.auditChildChange(tx, actor.id, recordId, "specs", before, after);
+      await stampCatalogueChange(tx, recordId);
+      return true;
     });
   }
 
@@ -1584,7 +1636,7 @@ export class StoreCatalogueService {
             data: { question: input.question, answer: input.answer, sortOrder: input.sortOrder ?? existing.sortOrder },
           })
         : await tx.storeCatalogueFaq.create({
-            data: { catalogueItemId: recordId, question: input.question, answer: input.answer, sortOrder: input.sortOrder ?? record.faqs.length },
+            data: { catalogueItemId: recordId, question: input.question, answer: input.answer, sortOrder: input.sortOrder ?? (record.faqs.length > 0 ? Math.max(...record.faqs.map((f) => f.sortOrder)) + 1 : 0) },
           });
       await this.auditChildChange(tx, actor.id, recordId, "faqs", existing ? { [existing.id]: repr(existing) } : null, { [saved.id]: repr(saved) });
       await stampCatalogueChange(tx, recordId);

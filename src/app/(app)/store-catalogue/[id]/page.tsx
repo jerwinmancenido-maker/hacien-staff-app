@@ -10,6 +10,11 @@ import { RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { CatalogueEditForm, type CatalogueFormRecord } from "@/components/store-catalogue/CatalogueEditForm";
 import { CatalogueRecordActions } from "@/components/store-catalogue/CatalogueRecordActions";
 import { CataloguePhotos } from "@/components/store-catalogue/CataloguePhotos";
+import { CatalogueSpecs } from "@/components/store-catalogue/CatalogueSpecs";
+import { CataloguePreview } from "@/components/store-catalogue/CataloguePreview";
+import { CatalogueHistory } from "@/components/store-catalogue/CatalogueHistory";
+import { cataloguePreview } from "@/lib/store-catalogue/preview";
+import { getCatalogueHistory } from "@/lib/store-catalogue/history";
 import { saveCatalogueRecordAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +27,10 @@ export const dynamic = "force-dynamic";
  * checklist — publishIssues rendered as blocking vs warnings. Until
  * PR 3 lands the Photos card below (uploads, caption/alt, primary,
  * order, delete) plus the staff + public photo routes, so the photo
- * publish gate can now pass. Specs/preview/history editing are PR 4.
+ * publish gate can now pass. PR 4 adds the Specs card (ordered rows
+ * + highlight flags), the Store preview panel (the allowlist
+ * projection only) and the Change history panel (the shared
+ * audit-render layer's strip applied at the data level).
  */
 export default async function StoreCatalogueEditPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePagePermission("view");
@@ -36,6 +44,8 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
   const state = listingState(record, item);
   const snapshot = await getSettingsSnapshot();
   const vocabulary = snapshot.settings.storeCatalogue.categoryVocabulary;
+  const preview = cataloguePreview(record);
+  const history = await getCatalogueHistory(id, user);
 
   const formRecord: CatalogueFormRecord = {
     id: record.id,
@@ -161,6 +171,14 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
       </div>
 
       <div className="card">
+        <CatalogueSpecs
+          recordId={record.id}
+          canEdit={canEdit}
+          specs={record.specs.map((sp) => ({ id: sp.id, label: sp.label, value: sp.value, sortOrder: sp.sortOrder, isHighlight: sp.isHighlight }))}
+        />
+      </div>
+
+      <div className="card">
         <CatalogueEditForm
           record={formRecord}
           action={saveCatalogueRecordAction.bind(null, record.id)}
@@ -169,6 +187,14 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
           vocabulary={[...vocabulary]}
           itemDefaultPrice={canEdit && item?.defaultUnitPrice != null ? formatPeso(item.defaultUnitPrice) : null}
         />
+      </div>
+
+      <div className="card">
+        <CataloguePreview preview={preview} photos={record.photos.map((ph) => ({ id: ph.id, altText: ph.altText }))} published={!!record.publishedAt} />
+      </div>
+
+      <div className="card">
+        <CatalogueHistory rows={history.rows} truncated={history.truncated} />
       </div>
 
       {item && (

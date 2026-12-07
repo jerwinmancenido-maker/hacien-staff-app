@@ -324,3 +324,71 @@ export async function deleteCataloguePhotoAction(id: string, photoId: string): P
     return { ok: true, message: "Photo deleted." };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Specs (PR 4): add / edit / reorder / delete the ordered key/value
+// rows. Every write goes through the PR 1 service (the highlight cap,
+// the published-record scrub and the child-row audit representation
+// all live there); refusals surface in plain words through runAction.
+// ---------------------------------------------------------------------------
+
+/** Add a spec row, or save an existing row's label / value / highlight
+ * flag. At most 4 rows per record may be highlights — the service
+ * refuses a fifth. */
+export async function saveCatalogueSpecAction(id: string, specId: string | null, _prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const label = str(form, "label").trim();
+    const value = str(form, "value").trim();
+    if (!label || !value) return { values, message: "Give the spec a label and a value." };
+    await svc.upsertSpec(id, { id: specId ?? undefined, label, value, isHighlight: str(form, "isHighlight") === "1" }, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: specId ? "Spec saved." : "Spec added." };
+  }, values);
+}
+
+/** Move one spec one step up or down by swapping its position with
+ * its neighbour's (one atomic service mutation — one audit row, one
+ * sync stamp). */
+export async function moveCatalogueSpecAction(id: string, specId: string, direction: "up" | "down"): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const moved = await svc.swapSpecOrder(id, specId, direction, user);
+    if (!moved) return { ok: true, message: "Already at the end of the order." };
+    revalidateCatalogue(id);
+    return { ok: true, message: "Spec order updated." };
+  });
+}
+
+/** Delete one spec row (the service writes the child-row audit row
+ * and stamps the parent in the same transaction). */
+export async function deleteCatalogueSpecAction(id: string, specId: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    await svc.deleteSpec(id, specId, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "Spec deleted." };
+  });
+}
+
+/** Create a Shelf-2 subscription plan record (PR 4): a draft carrying
+ * only its plan name; every other plan field is edited on the
+ * record's own screen, where the Shelf-2 publish gate reads them.
+ * Form-shaped (plain <form action> on the list page); redirects to
+ * the new record either way. */
+export async function createCataloguePlanFormAction(form: FormData): Promise<void> {
+  let goTo: string | null = null;
+  const result = await runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const planName = str(form, "planName").trim();
+    if (!planName) return { message: "Give the plan a name first." };
+    const record = await svc.createRecord({ shelf: "SUBSCRIPTIONS", planName }, user);
+    revalidateCatalogue(record.id);
+    goTo = `/store-catalogue/${record.id}`;
+    return { ok: true };
+  });
+  if (goTo) redirect(goTo);
+  const failure = result.message ?? "That plan could not be created.";
+  redirect(`/store-catalogue?planError=${encodeURIComponent(failure)}`);
+}
