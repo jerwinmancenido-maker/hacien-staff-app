@@ -466,6 +466,65 @@ describe.skipIf(!hasDb)("store catalogue seed (PR 5)", () => {
     expect(await db.storeCatalogueItem.count({ where: { planName: sub.name } })).toBe(1);
   });
 
+  it("a record with NO audit rows at all is treated as human-owned — unknown provenance is never attempted (scenario hunt M1)", async () => {
+    const item = await makeItem();
+    const created = await svc.createRecord(
+      { shelf: "PRODUCTS", itemId: item.id, priceState: "ON_QUOTATION", publicShortDescription: "Out-of-band record." },
+      admin as never,
+    );
+    // Model an out-of-band creation: strip every audit row through a
+    // bare PrismaClient — the app's own client (rightly) refuses hard
+    // deletes through its no-delete extension; an out-of-band write is
+    // exactly what is being modelled.
+    const { PrismaClient } = await import("@prisma/client");
+    const raw = new PrismaClient();
+    await raw.auditLog.deleteMany({ where: { entityType: "StoreCatalogueItem", entityId: created.id } });
+    await raw.$disconnect();
+    const entry = liveEntry({ sku: item.sku! });
+    const report = await runStoreCatalogueSeed([entry], admin as never, { fetchPhoto: stubPhoto });
+    expect(report.entries[0]!.class).toBe("human_owned");
+    expect(report.entries[0]!.detail).toMatch(/no audit history/);
+    const after = await db.storeCatalogueItem.findUniqueOrThrow({ where: { id: created.id } });
+    expect(after.showOnWebsite).toBe(false);
+    expect(after.publishedAt).toBeNull();
+    expect(await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: created.id, action: "seed_publish_attempt" } })).toBe(0);
+  });
+
+  it("a SERVICES-kind Item is named before any photo fetch is spent (scenario hunt m1)", async () => {
+    const item = await makeItem({ kind: "SERVICES" });
+    let fetches = 0;
+    const spy = async () => {
+      fetches += 1;
+      return PNG_BYTES;
+    };
+    const entry = liveEntry({ sku: item.sku! });
+    const report = await runStoreCatalogueSeed([entry], admin as never, { fetchPhoto: spy });
+    expect(report.entries[0]!.class).toBe("malformed");
+    expect(report.entries[0]!.detail).toMatch(/Services item/);
+    expect(fetches).toBe(0);
+    expect(await db.storeCatalogueItem.findUnique({ where: { itemId: item.id } })).toBeNull();
+  });
+
+  it("subscription plan-name matching is trim + case-insensitive, like the SKU key (scenario hunt M3)", async () => {
+    const t = tag();
+    const sub: StoreSeedEntry = {
+      slug: `case-plan-${t}`,
+      name: `Case Plan ${t}`,
+      shelf: "subscriptions",
+      priceState: "on-quotation",
+      availability: "orderable",
+      publisher: "Acme Soft",
+      billingShape: "fixed",
+      termOptions: ["1 year"],
+      shortDescription: "A plan.",
+    };
+    const variant = { ...sub, slug: `case-plan-b-${t}`, name: `  case plan ${t}  ` };
+    const report = await runStoreCatalogueSeed([sub, variant], admin as never, { fetchPhoto: stubPhoto });
+    expect(report.entries[0]!.class).toBe("created_draft");
+    expect(report.entries[1]!.class).toBe("existing_skipped");
+    expect(await db.storeCatalogueItem.count({ where: { planName: sub.name } })).toBe(1);
+  });
+
   it("states the published count against the 15-SKU floor in every report", async () => {
     const report = await runStoreCatalogueSeed([], admin as never, { fetchPhoto: stubPhoto });
     expect(report.floor).toBe(15);

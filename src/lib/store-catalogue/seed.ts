@@ -468,15 +468,20 @@ async function loadSeedRecord(tx: Tx, id: string) {
 
 /** Audit provenance for one record (C7): the attempt-row marker and the
  * human-ownership test, keyed on audit ACTION, never on the actor. */
-async function provenance(recordId: string): Promise<{ hasAttemptRow: boolean; humanOwned: boolean; hasSeedRow: boolean }> {
+async function provenance(recordId: string): Promise<{ hasAttemptRow: boolean; humanOwned: boolean; hasSeedRow: boolean; rowCount: number }> {
   const rows = await db.auditLog.findMany({
     where: { entityType: "StoreCatalogueItem", entityId: recordId },
     select: { action: true },
   });
   return {
     hasAttemptRow: rows.some((r) => r.action === "seed_publish_attempt"),
-    humanOwned: rows.some((r) => !SEED_SYSTEM_ACTIONS.has(r.action)),
+    // Zero rows = provenance unknown (no in-app path creates a record
+    // without an audit row). Unknown resolves toward human-owned —
+    // the same direction C7 resolves unknown ACTIONS — so the seed
+    // never attempts or modifies such a record.
+    humanOwned: rows.length === 0 || rows.some((r) => !SEED_SYSTEM_ACTIONS.has(r.action)),
     hasSeedRow: rows.some((r) => r.action === "seed_create"),
+    rowCount: rows.length,
   };
 }
 
@@ -584,9 +589,11 @@ export async function runStoreCatalogueSeed(
   );
   const shelf2 = await db.storeCatalogueItem.findMany({ where: { shelf: "SUBSCRIPTIONS" }, select: { id: true, planName: true } });
   const shelf2ByName = new Map<string, string[]>();
+  const planKey = (name: string) => name.trim().toLowerCase();
   for (const r of shelf2) {
     if (!r.planName) continue;
-    shelf2ByName.set(r.planName, [...(shelf2ByName.get(r.planName) ?? []), r.id]);
+    const key = planKey(r.planName);
+    shelf2ByName.set(key, [...(shelf2ByName.get(key) ?? []), r.id]);
   }
 
   /** Fetch + validate + store one entry's photo (before its
@@ -689,6 +696,10 @@ export async function runStoreCatalogueSeed(
     return created;
   }
 
+  function isUniqueRace(e: unknown): boolean {
+    return e instanceof PrismaNs.PrismaClientKnownRequestError && e.code === "P2002";
+  }
+
   function landingFlags(landing: PriceLanding) {
     return {
       writeRuleCoerced: landing.writeRuleCoerced,
@@ -761,9 +772,11 @@ export async function runStoreCatalogueSeed(
           ...base,
           class: "existing_skipped",
           recordId: existing.id,
-          detail: prov.humanOwned
-            ? "a record already exists and carries changes made outside the seed — a re-run never modifies an existing record."
-            : "a record already exists from an earlier run — a re-run never modifies an existing record.",
+          detail: prov.rowCount === 0
+            ? "a record already exists but carries no audit history — a re-run never modifies an existing record."
+            : prov.humanOwned
+              ? "a record already exists and carries changes made outside the seed — a re-run never modifies an existing record."
+              : "a record already exists from an earlier run — a re-run never modifies an existing record.",
         });
         continue;
       }
@@ -772,20 +785,32 @@ export async function runStoreCatalogueSeed(
         continue;
       }
       if (prov.humanOwned) {
-        push({ ...base, class: "human_owned", recordId: existing.id, detail: "the record carries human edits — a deliberate not-yet the seed never reverses. Its intent is untouched." });
+        push({
+          ...base,
+          class: "human_owned",
+          recordId: existing.id,
+          detail: prov.rowCount === 0
+            ? "the record carries no audit history at all — its provenance is unknown, so it is treated as human-owned and never attempted. Its intent is untouched."
+            : "the record carries human edits — a deliberate not-yet the seed never reverses. Its intent is untouched.",
+        });
         continue;
       }
       // The C7 completion leg: a system-owned record that pre-dates its
       // file-live match gets its T12 attempt in this run.
       if (dryRun) {
         const issues = await svc.publishIssues(existing.id);
-        const slugWouldBeSet = !existing.productSlug && isWellFormedSlug(entry.slug) && entry.slug.length <= 140 && !(await slugHeldByAnother(db as never, entry.slug, existing.id));
+        const drySlugProblem = !isWellFormedSlug(entry.slug) || entry.slug.length > 140
+          ? "the file slug is not a well-formed slug — it would be left unset"
+          : (await slugHeldByAnother(db as never, entry.slug, existing.id)) ? "the file slug is already used or retired by another listing — it would be left unset" : null;
+        const slugWouldBeSet = !existing.productSlug && !drySlugProblem;
         const effective = slugWouldBeSet ? issues.blocking.filter((i) => i.code !== "slug_missing") : issues.blocking;
         push({
           ...base,
           class: "completed_on_rerun",
           recordId: existing.id,
-          detail: effective.length > 0 ? "the completion attempt would land held by the gate." : "the completion attempt would publish.",
+          detail:
+            (effective.length > 0 ? "the completion attempt would land held by the gate." : "the completion attempt would publish.") +
+            (drySlugProblem && !existing.productSlug ? ` (${drySlugProblem})` : ""),
           issues: effective.map((i) => i.message),
         });
         continue;
@@ -822,6 +847,15 @@ export async function runStoreCatalogueSeed(
         }
         throw e;
       }
+      continue;
+    }
+
+    if (item.kind !== "GOODS") {
+      push({
+        ...base,
+        class: "malformed",
+        detail: "the matched Item is a Services item — services are not store products, so no catalogue record can be created for it. Change the Item's kind in the ERP or remove the entry from the file.",
+      });
       continue;
     }
 
@@ -925,6 +959,21 @@ export async function runStoreCatalogueSeed(
         push({ ...base, class: "malformed", detail: `the service refused the write: ${e.message}` });
         continue;
       }
+      if (isUniqueRace(e)) {
+        // A parallel run won a unique key (the record itself, or the
+        // slug). The run completes with a full report; a re-run
+        // reconciles this entry against whatever the winner created.
+        const now = await db.storeCatalogueItem.findUnique({ where: { itemId: item.id } });
+        push({
+          ...base,
+          class: now ? "existing_skipped" : "slug_collision",
+          recordId: now?.id,
+          detail: now
+            ? "a concurrent run created this record first — skipped; this run never modifies an existing record."
+            : "a concurrent run took this entry's slug first — not seeded this run; re-run to seed it with the slug left unset.",
+        });
+        continue;
+      }
       throw e;
     }
   }
@@ -940,7 +989,7 @@ export async function runStoreCatalogueSeed(
       continue;
     }
     const landing = planPriceLanding(entry, price);
-    const existingIds = shelf2ByName.get(entry.name) ?? [];
+    const existingIds = shelf2ByName.get(entry.name.trim().toLowerCase()) ?? [];
     if (existingIds.length > 0) {
       push({
         ...base,
@@ -969,7 +1018,8 @@ export async function runStoreCatalogueSeed(
     }
     try {
       const created = await db.$transaction(async (tx) => createSeeded(tx, entry, landing, slug, photo, null));
-      shelf2ByName.set(entry.name, [...(shelf2ByName.get(entry.name) ?? []), created.id]);
+      const key = entry.name.trim().toLowerCase();
+      shelf2ByName.set(key, [...(shelf2ByName.get(key) ?? []), created.id]);
       push({
         ...base,
         ...landingFlags(landing),
@@ -984,6 +1034,18 @@ export async function runStoreCatalogueSeed(
       if (photo.kind === "stored") await discardUnreferencedFile(photo.key).catch(() => undefined);
       if (e instanceof CatalogueRuleError) {
         push({ ...base, class: "malformed", detail: `the service refused the write: ${e.message}` });
+        continue;
+      }
+      if (isUniqueRace(e)) {
+        const nowIds = (await db.storeCatalogueItem.findMany({ where: { shelf: "SUBSCRIPTIONS", planName: entry.name }, select: { id: true } })).map((r) => r.id);
+        push({
+          ...base,
+          class: nowIds.length > 0 ? "existing_skipped" : "slug_collision",
+          recordId: nowIds[0],
+          detail: nowIds.length > 0
+            ? "a concurrent run created this subscription record first — skipped; this run never modifies an existing record."
+            : "a concurrent run took this entry's slug first — not seeded this run; re-run to seed it with the slug left unset.",
+        });
         continue;
       }
       throw e;
