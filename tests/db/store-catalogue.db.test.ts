@@ -71,8 +71,8 @@ describe.skipIf(!hasDb)("Store catalogue PR 1 — migration seeded proof", () =>
   it("the six new tables exist and the counter row was seeded by the migration (value starts at 0, epoch minted)", async () => {
     const tables = await db.$queryRaw<{ TABLE_NAME: string }[]>`
       SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema = DATABASE()
-        AND TABLE_NAME IN ('StoreCatalogueItem','StoreCatalogueSpec','StoreCataloguePhoto','StoreCatalogueFaq','StoreCatalogueSlugHistory','StoreCatalogueChangeLog','StoreCatalogueSyncCounter')`;
-    expect(tables.length).toBe(7);
+        AND TABLE_NAME IN ('StoreCatalogueItem','StoreCatalogueSpec','StoreCataloguePhoto','StoreCatalogueFaq','StoreCatalogueSlugHistory','StoreCatalogueSyncCounter')`;
+    expect(tables.length).toBe(6);
     const counter = await db.storeCatalogueSyncCounter.findUnique({ where: { id: "singleton" } });
     expect(counter).not.toBeNull();
     // The epoch minted by the PR 1 migration itself.
@@ -399,9 +399,10 @@ describe.skipIf(!hasDb)("Store catalogue PR 1 — stamping funnel", () => {
     const r4 = await svc.getRecord(record.id);
     expect(r4!.syncSeq).toBeGreaterThan(r3!.syncSeq);
     expect(await counterValue()).toBeGreaterThan(v0);
-    const log = await db.storeCatalogueChangeLog.findMany({ where: { catalogueItemId: record.id }, orderBy: { syncSeq: "asc" } });
-    expect(log[log.length - 1]!.lifecycle).toBe("removed");
-    expect(log[log.length - 1]!.removedReason).toBe("unpublished");
+    // Review round 1 (fix 8): the unplanned StoreCatalogueChangeLog table
+    // is gone — the counter + the entry's own syncSeq carry the stamping
+    // proof (the unpublish above already advanced both).
+    expect(r4!.publishedAt).toBeNull();
   });
 
   it("a rolled-back change consumes no visible position", async () => {
@@ -442,6 +443,7 @@ describe.skipIf(!hasDb)("Store catalogue PR 1 — stamping funnel", () => {
   it("parallel catalogue edit and Item edit on the same record commit without deadlock, with distinct ordered seqs", async () => {
     const admin = await makeUser("costs");
     const { item, record } = await publishableRecord(admin);
+    const counterBefore = await counterValue();
     const [edited] = await Promise.all([
       svc.updateRecord(record.id, { publicShortDescription: "Parallel catalogue edit." }, admin),
       saveItem(
@@ -451,10 +453,12 @@ describe.skipIf(!hasDb)("Store catalogue PR 1 — stamping funnel", () => {
       ),
     ]);
     expect(edited.publicShortDescription).toBe("Parallel catalogue edit.");
-    const logs = await db.storeCatalogueChangeLog.findMany({ where: { catalogueItemId: record.id }, orderBy: { syncSeq: "asc" } });
-    const seqs = logs.map((l) => l.syncSeq);
-    expect(new Set(seqs.map(String)).size).toBe(seqs.length);
-    expect(seqs).toEqual([...seqs].sort((a, b) => (a < b ? -1 : 1)));
+    // Fix 8: with the ChangeLog table removed, distinct ordered positions
+    // are proven on the counter itself — the two parallel stamps consumed
+    // exactly two distinct positions, and the entry carries the later one.
+    expect(await counterValue()).toBe(counterBefore + 2n);
+    const fresh = await svc.getRecord(record.id);
+    expect(fresh!.syncSeq).toBe(counterBefore + 2n);
   });
 
   it("two parallel publishes on one SKU admit exactly one into the served set", async () => {
@@ -841,18 +845,20 @@ describe.skipIf(!hasDb)("Store catalogue PR 1 — disposition + worklist", () =>
 });
 
 describe.skipIf(!hasDb)("Store catalogue PR 1 — served-set exits stamp", () => {
-  it("hide while published stamps a removed/hidden changelog row; unhide re-enters and stamps live", async () => {
+  it("hide while published stamps (served-set exit); unhide re-enters and stamps again", async () => {
     const admin = await makeUser("costs");
     const { record } = await publishableRecord(admin);
     const pub = await svc.explicitPublish(record.id, admin);
     expect(pub.published).toBe(true);
+    const liveSeq = (await svc.getRecord(record.id))!.syncSeq;
     await svc.updateRecord(record.id, { availability: "HIDDEN" }, admin);
-    let log = await db.storeCatalogueChangeLog.findMany({ where: { catalogueItemId: record.id }, orderBy: { syncSeq: "desc" }, take: 1 });
-    expect(log[0]!.lifecycle).toBe("removed");
-    expect(log[0]!.removedReason).toBe("hidden");
+    // Fix 8: no ChangeLog rows exist anymore — the stamp is proven by the
+    // entry's advancing syncSeq at each served-set transition.
+    const hiddenSeq = (await svc.getRecord(record.id))!.syncSeq;
+    expect(hiddenSeq).toBeGreaterThan(liveSeq);
     await svc.updateRecord(record.id, { availability: "ORDERABLE" }, admin);
-    log = await db.storeCatalogueChangeLog.findMany({ where: { catalogueItemId: record.id }, orderBy: { syncSeq: "desc" }, take: 1 });
-    expect(log[0]!.lifecycle).toBe("live");
+    const unhiddenSeq = (await svc.getRecord(record.id))!.syncSeq;
+    expect(unhiddenSeq).toBeGreaterThan(hiddenSeq);
   });
 });
 

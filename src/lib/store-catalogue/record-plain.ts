@@ -6,7 +6,7 @@
 
 import { Prisma } from "@prisma/client";
 
-const RELATION_KEYS = new Set(["item", "specs", "photos", "faqs", "slugHistory", "changeLogs"]);
+const RELATION_KEYS = new Set(["item", "specs", "photos", "faqs", "slugHistory"]);
 
 export function toAuditPlain(record: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};

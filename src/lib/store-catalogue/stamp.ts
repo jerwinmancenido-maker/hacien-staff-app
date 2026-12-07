@@ -1,14 +1,25 @@
 // The stamping funnel (catalogue plan §3.4, settlement X1/G1): one function
 // assigns the next syncSeq from the single counter row and writes it onto
-// the catalogue entry, appending the ChangeLog row with the post-change
-// lifecycle. Lock discipline: the counter row is locked LAST, in the
-// caller's transaction's final phase — callers do their own row writes
-// first and call this immediately before commit. A rolled-back change
-// consumes no visible position. Stamping never touches the epoch.
+// the catalogue entry. Lock discipline (review round 1, fix 4): within any
+// transaction, own/entry rows are written first and the counter row is
+// locked LAST, only in the final phase, at stamp time — a counter holder
+// never waits on an entry row, so the entry→counter / counter→entry cycle
+// cannot form. Callers take NO counter pre-locks; a transaction that must
+// serialise on its entry (child writes, unpublish) locks the ENTRY row
+// first via lockCatalogueEntry. A rolled-back change consumes no visible
+// position. Stamping never touches the epoch.
 
 import type { Tx } from "../db";
 
 export const COUNTER_ID = "singleton";
+
+/** Lock a catalogue entry row itself (FOR UPDATE), before any child or
+ * entry write in the transaction. This is the first lock every catalogue
+ * write transaction takes on its record; the counter lock (at stamp time)
+ * is always the last. */
+export async function lockCatalogueEntry(tx: Tx, catalogueItemId: string): Promise<void> {
+  await tx.$queryRaw`SELECT \`id\` FROM \`StoreCatalogueItem\` WHERE \`id\` = ${catalogueItemId} FOR UPDATE`;
+}
 
 /** Lock the counter row (FOR UPDATE) and read its current pair. */
 export async function lockSyncCounter(tx: Tx): Promise<{ value: bigint; epoch: string }> {
@@ -25,8 +36,6 @@ export async function readSyncCounter(tx: Tx): Promise<{ value: bigint; epoch: s
   return { value: row.value, epoch: row.epoch };
 }
 
-export type RemovedReason = "deactivated" | "hidden" | "unpublished";
-
 /** The served-set test (catalogue plan §5.2): published AND Item active AND
  * availability ≠ HIDDEN. For Shelf-2 records the Item condition is vacuous. */
 export function isServed(record: { publishedAt: Date | null; availability: string }, item: { active: boolean } | null): boolean {
@@ -36,26 +45,11 @@ export function isServed(record: { publishedAt: Date | null; availability: strin
   return true;
 }
 
-export async function stampCatalogueChange(
-  tx: Tx,
-  catalogueItemId: string,
-  opts?: { removedReason?: RemovedReason },
-): Promise<bigint> {
+export async function stampCatalogueChange(tx: Tx, catalogueItemId: string): Promise<bigint> {
   const counter = await lockSyncCounter(tx);
   const next = counter.value + 1n;
   await tx.storeCatalogueSyncCounter.update({ where: { id: COUNTER_ID }, data: { value: next } });
-  const entry = await tx.storeCatalogueItem.update({ where: { id: catalogueItemId }, data: { syncSeq: next } });
-  const item = entry.itemId ? await tx.item.findUnique({ where: { id: entry.itemId }, select: { active: true } }) : null;
-  const live = isServed(entry, item);
-  let removedReason: RemovedReason | null = null;
-  if (!live) {
-    removedReason =
-      opts?.removedReason ??
-      (entry.publishedAt && item && !item.active ? "deactivated" : entry.publishedAt && entry.availability === "HIDDEN" ? "hidden" : "unpublished");
-  }
-  await tx.storeCatalogueChangeLog.create({
-    data: { catalogueItemId, syncSeq: next, lifecycle: live ? "live" : "removed", removedReason },
-  });
+  await tx.storeCatalogueItem.update({ where: { id: catalogueItemId }, data: { syncSeq: next } });
   return next;
 }
 

@@ -100,20 +100,6 @@ CREATE TABLE `StoreCatalogueSlugHistory` (
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- CreateTable
-CREATE TABLE `StoreCatalogueChangeLog` (
-    `id` VARCHAR(191) NOT NULL,
-    `catalogueItemId` VARCHAR(191) NOT NULL,
-    `syncSeq` BIGINT NOT NULL,
-    `lifecycle` VARCHAR(10) NOT NULL,
-    `removedReason` VARCHAR(20) NULL,
-    `changedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-
-    UNIQUE INDEX `StoreCatalogueChangeLog_syncSeq_key`(`syncSeq`),
-    INDEX `StoreCatalogueChangeLog_catalogueItemId_idx`(`catalogueItemId`),
-    PRIMARY KEY (`id`)
-) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-
--- CreateTable
 CREATE TABLE `StoreCatalogueSyncCounter` (
     `id` VARCHAR(40) NOT NULL,
     `value` BIGINT NOT NULL DEFAULT 0,
@@ -136,9 +122,6 @@ ALTER TABLE `StoreCatalogueFaq` ADD CONSTRAINT `StoreCatalogueFaq_catalogueItemI
 
 -- AddForeignKey
 ALTER TABLE `StoreCatalogueSlugHistory` ADD CONSTRAINT `StoreCatalogueSlugHistory_catalogueItemId_fkey` FOREIGN KEY (`catalogueItemId`) REFERENCES `StoreCatalogueItem`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE `StoreCatalogueChangeLog` ADD CONSTRAINT `StoreCatalogueChangeLog_catalogueItemId_fkey` FOREIGN KEY (`catalogueItemId`) REFERENCES `StoreCatalogueItem`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 
 -- Seed the singleton sync counter (catalogue plan §3.8): value 0 with its

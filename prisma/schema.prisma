@@ -2690,7 +2690,6 @@ model StoreCatalogueItem {
   photos      StoreCataloguePhoto[]
   faqs        StoreCatalogueFaq[]
   slugHistory StoreCatalogueSlugHistory[]
-  changeLog   StoreCatalogueChangeLog[]
 
   @@index([shelf])
   @@index([publishedAt])
@@ -2751,19 +2750,6 @@ model StoreCatalogueSlugHistory {
 
   @@index([catalogueItemId])
   @@index([slug])
-}
-
-model StoreCatalogueChangeLog {
-  id              String             @id @default(cuid())
-  catalogueItemId String
-  catalogueItem   StoreCatalogueItem @relation(fields: [catalogueItemId], references: [id], onDelete: Cascade)
-  syncSeq         BigInt             @unique
-  // "live" | "removed" (validated string).
-  lifecycle       String             @db.VarChar(10)
-  removedReason   String?            @db.VarChar(20)
-  changedAt       DateTime           @default(now())
-
-  @@index([catalogueItemId])
 }
 
 model StoreCatalogueSyncCounter {
