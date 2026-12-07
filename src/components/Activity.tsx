@@ -4,7 +4,7 @@
 import { db } from "@/lib/db";
 import { bankViewActivityLabel } from "@/lib/bank-mask";
 import { formatDateTime, formatPeso } from "@/lib/format";
-import { stripCosts, type PermissionUser } from "@/lib/permissions";
+import { stripCosts, stripSpecSource, type PermissionUser } from "@/lib/permissions";
 import { DiffView } from "./DiffView";
 
 const ACTION_LABELS: Record<string, string> = {
@@ -153,8 +153,11 @@ export async function Activity({
       ) : (
         <div className="activity-timeline">
           {rows.map((r, i) => {
-            const afterForViewer = viewer ? stripCosts(r.after, viewer) : r.after;
-            const beforeForViewer = viewer ? stripCosts(r.before, viewer) : r.before;
+            // specSource is stripped for every viewer without edit_data —
+            // and when no viewer is passed at all (catalogue plan §3.7:
+            // the strip lives in this shared layer, not in any one page).
+            const afterForViewer = stripSpecSource(viewer ? stripCosts(r.after, viewer) : r.after, viewer);
+            const beforeForViewer = stripSpecSource(viewer ? stripCosts(r.before, viewer) : r.before, viewer);
             const narration = plainLine(r.entityType, r.action, afterForViewer);
             return (
               <div key={r.id} className="activity-timeline-item">

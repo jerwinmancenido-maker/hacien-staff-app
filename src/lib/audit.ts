@@ -41,6 +41,7 @@ export type AuditEntityType =
   | "StatementReminder"
   | "StoreOrder"
   | "Lead"
+  | "StoreCatalogueItem"
   | "WarrantyClaim"
   | "PeriodLock"
   | "EmailSuppression";

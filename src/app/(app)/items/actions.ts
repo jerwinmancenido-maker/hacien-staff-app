@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireActionPermission } from "@/lib/auth/current-user";
 import { runAction } from "@/lib/actions";
 import { itemSchema } from "@/lib/validation/items";
-import { saveItem, setItemActive } from "@/lib/services/items";
+import { saveItem, setItemActiveWithReport } from "@/lib/services/items";
 import { db } from "@/lib/db";
 import { duplicateWarningMessage, findDuplicateNames } from "@/lib/duplicates";
 import { formValues, str, zodFieldErrors, type FormState } from "@/lib/validation/forms";
@@ -46,9 +46,15 @@ export async function saveItemAction(id: string | null, _prev: FormState, form: 
 export async function setItemActiveAction(id: string, active: boolean): Promise<FormState> {
   return runAction(async () => {
     const user = await requireActionPermission("edit_data");
-    await setItemActive(id, active, user.id);
+    const { forcedUnpublish } = await setItemActiveWithReport(id, active, user.id);
     revalidatePath("/items");
     revalidatePath(`/items/${id}`);
+    if (forcedUnpublish) {
+      return {
+        ok: true,
+        message: `Reactivated. Note: the store listing was unpublished because another live listing now uses SKU ${forcedUnpublish.sku}. Resolve the clash, then publish the listing again.`,
+      };
+    }
     return { ok: true };
   });
 }
