@@ -189,7 +189,10 @@ describe("leads tracking reads", () => {
     const { referenceNumber } = await seedLead(writeKey.token, tag());
     const lead = await db.lead.findUnique({ where: { number: referenceNumber } });
     // 1,005 further events at distinct minutes on top of the intake event.
-    const base = new Date("2026-12-07T00:00:00.000Z").getTime();
+    // Run-relative, always after the intake event: the intake event is
+    // stamped with the wall clock, so a hard-coded base breaks the moment
+    // the clock passes base + 1005 min (it did, 2026-12-08 ~00:45 PHT).
+    const base = Date.now();
     await db.leadStatusEvent.createMany({
       data: Array.from({ length: 1005 }, (_, i) => ({
         leadId: lead?.id as string,
