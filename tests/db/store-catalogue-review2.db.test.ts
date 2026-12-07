@@ -25,6 +25,7 @@ const env = vi.hoisted(() => {
 });
 
 import { db } from "@/lib/db";
+import { getSettingsSnapshot } from "@/lib/settings";
 import { CatalogueRuleError, isDivergenceConfirmed, slugify, storeCatalogueService as svc } from "@/lib/store-catalogue";
 import { lockSyncCounter } from "@/lib/store-catalogue/stamp";
 import { createQuote, type DocActor } from "@/lib/services/quotes";
@@ -49,7 +50,21 @@ const FULL = {
  * suites never clean up, and a fixed name would collide across tests
  * and across runs. */
 function makeTwinPair() {
-  const t = tag();
+  // Letters-only per-pair token: tag() is random HEX, so the token (and
+  // therefore the base slug, which ends with it) can end in an all-digit
+  // group. When the race loser's snapshot misses the winner, the mint
+  // retry steps via nextSlugCandidate, which BUMPS a trailing digit
+  // group (e.g. ...123 -> ...124) instead of appending -2 — a safe,
+  // taken-checked slug, but not the exact [base, base-2] pair asserted
+  // below, so these twin tests flaked in scoped runs. Mapping each hex
+  // digit to a letter in g-p — disjoint from the hex letters a-f, so all
+  // 16 hex characters map to 16 distinct letters a-p (a truly bijective
+  // map, so uniqueness is preserved) — makes the base slug end in
+  // letters: both race resolutions then
+  // deterministically produce [base, base-2] — generateProductSlug
+  // appends -2 on a snapshot hit, and nextSlugCandidate appends -2
+  // from a letter-ending base on a snapshot miss.
+  const t = tag().replace(/[0-9]/g, (d) => "ghijklmnop".charAt(Number(d)));
   const name = `Twin Widget ${t}`;
   const baseSlug = slugify(`Acme TW-1 ${name}`);
   async function makeTwinItem() {
@@ -133,6 +148,15 @@ describe.skipIf(!hasDb)("Review round 2 — Major: concurrent slug minting never
     const pair = makeTwinPair();
     const a = await twinRecord(admin, pair, true);
     const b = await twinRecord(admin, pair, true);
+    // Warm the settings snapshot first: on a completely empty test DB the
+    // two concurrent saves would otherwise race getSettingsSnapshot's
+    // create-version-1-if-empty, and one save would die with a raw P2002
+    // on SettingsVersion_version_key — a settings bootstrap race unrelated
+    // to slug minting (any DB that already holds version 1 never hits it,
+    // which is why this only ever fired on the first scoped run after a
+    // full DB reset). One sequential call here leaves the concurrent saves
+    // racing on slug minting only — the thing this test pins.
+    await getSettingsSnapshot();
     const [ra, rb] = await Promise.all([
       svc.saveWebsiteRecord(a.record.id, { publicShortDescription: "First twin polish." }, admin),
       svc.saveWebsiteRecord(b.record.id, { publicShortDescription: "Second twin polish." }, admin),
