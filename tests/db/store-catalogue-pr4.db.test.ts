@@ -99,7 +99,26 @@ describe.skipIf(!hasDb)("store catalogue PR 4 (db)", () => {
     fresh = await svc.getRecord(record.id);
     expect(fresh!.specs.map((s) => s.label)).toEqual(["Gamma", "Alpha", "Beta"]);
     const beta = fresh!.specs.find((s) => s.label === "Beta")!;
+    const seqAtBottom = fresh!.syncSeq;
+    const auditsAtBottom = await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: record.id } });
     expect(await svc.swapSpecOrder(record.id, beta.id, "down", admin)).toBe(false);
+    fresh = await svc.getRecord(record.id);
+    expect(fresh!.syncSeq).toBe(seqAtBottom);
+    expect(await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: record.id } })).toBe(auditsAtBottom);
+  });
+
+  it("delete-middle-then-add keeps FAQ sortOrders unique too (the same-class fix on upsertFaq)", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeProductRecord(admin);
+    await svc.upsertFaq(record.id, { question: "Q1?", answer: "A1." }, admin);
+    const q2 = await svc.upsertFaq(record.id, { question: "Q2?", answer: "A2." }, admin);
+    await svc.upsertFaq(record.id, { question: "Q3?", answer: "A3." }, admin);
+    await svc.deleteFaq(record.id, q2.id, admin);
+    await svc.upsertFaq(record.id, { question: "Q4?", answer: "A4." }, admin);
+    const fresh = await svc.getRecord(record.id);
+    expect(fresh!.faqs.map((f) => f.question)).toEqual(["Q1?", "Q3?", "Q4?"]);
+    const orders = fresh!.faqs.map((f) => f.sortOrder);
+    expect(new Set(orders).size).toBe(orders.length);
   });
 
   it("delete-middle-then-add keeps spec sortOrders unique and lands the new spec last", async () => {
@@ -340,13 +359,25 @@ describe.skipIf(!hasDb)("store catalogue PR 4 (db)", () => {
     const viewerActor = await makeUser("viewer");
     const viewerRow = await db.user.findUniqueOrThrow({ where: { id: viewerActor.id } });
     const { record, t } = await makeProductRecord(admin);
-    const marker = `SOURCE-MARKER-${t}`;
+    // An UPDATE row carrying both the restricted field and a public
+    // control value in the same diff: the control proves the row's
+    // values really rendered; the marker proves the strip held.
+    const newMarker = `REPLACED-SOURCE-${t}`;
+    const control = `CONTROL-TEXT-${t}`;
+    await svc.updateRecord(record.id, { specSource: newMarker, publicShortDescription: control }, admin);
     const targets = [{ entityType: "StoreCatalogueItem", ids: [record.id] }];
     const forViewer = renderToStaticMarkup(await Activity({ targets, viewer: viewerRow }));
-    expect(forViewer).toContain("Activity");
-    expect(forViewer).not.toContain(marker);
+    expect(forViewer).toContain(control);
+    expect(forViewer).not.toContain(newMarker);
+    expect(forViewer).not.toContain(`SOURCE-MARKER-${t}`);
     const forNobody = renderToStaticMarkup(await Activity({ targets }));
-    expect(forNobody).not.toContain(marker);
+    expect(forNobody).toContain(control);
+    expect(forNobody).not.toContain(newMarker);
+    // Positive control the other way: an edit_data holder's render
+    // DOES carry the value — the strip is permission-shaped, not a
+    // blanket removal.
+    const forAdmin = renderToStaticMarkup(await Activity({ targets, viewer: admin }));
+    expect(forAdmin).toContain(newMarker);
   });
 
   it("a products record cannot be created without a linked Item", async () => {

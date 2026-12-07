@@ -1636,7 +1636,7 @@ export class StoreCatalogueService {
             data: { question: input.question, answer: input.answer, sortOrder: input.sortOrder ?? existing.sortOrder },
           })
         : await tx.storeCatalogueFaq.create({
-            data: { catalogueItemId: recordId, question: input.question, answer: input.answer, sortOrder: input.sortOrder ?? record.faqs.length },
+            data: { catalogueItemId: recordId, question: input.question, answer: input.answer, sortOrder: input.sortOrder ?? (record.faqs.length > 0 ? Math.max(...record.faqs.map((f) => f.sortOrder)) + 1 : 0) },
           });
       await this.auditChildChange(tx, actor.id, recordId, "faqs", existing ? { [existing.id]: repr(existing) } : null, { [saved.id]: repr(saved) });
       await stampCatalogueChange(tx, recordId);
