@@ -2690,6 +2690,7 @@ model StoreCatalogueItem {
   photos      StoreCataloguePhoto[]
   faqs        StoreCatalogueFaq[]
   slugHistory StoreCatalogueSlugHistory[]
+  changes     StoreCatalogueChange[]
 
   @@index([shelf])
   @@index([publishedAt])
@@ -2753,7 +2754,32 @@ model StoreCatalogueSlugHistory {
 }
 
 model StoreCatalogueSyncCounter {
-  id    String @id @db.VarChar(40)
-  value BigInt @default(0)
-  epoch String @db.VarChar(64)
+  id       String @id @db.VarChar(40)
+  value    BigInt @default(0)
+  epoch    String @db.VarChar(64)
+  // The oldest cursor position the sync endpoint will still honour
+  // (sync plan §3.2): change-history rows below it may be pruned, so
+  // membership at an older position can no longer be proven exactly.
+  // Advanced only by the retention prune (sync-retention.ts).
+  floorSeq BigInt @default(0)
+}
+
+// One row per stamp of a catalogue entry (written by the stamp funnel in
+// stamp.ts, in the same transaction as the change): the entry's served
+// state immediately after that change. This is the sync feed's history —
+// it lets a pull answer "was this record in the served set at position
+// P?" exactly, which is what separates a tombstone owed to the website
+// from a never-served record that must not appear at all (sync plan
+// §3.2/§3.3). Rows are retained for at least 90 days (sync-retention.ts).
+model StoreCatalogueChange {
+  id              String             @id @default(cuid())
+  catalogueItemId String
+  catalogueItem   StoreCatalogueItem @relation(fields: [catalogueItemId], references: [id], onDelete: Cascade)
+  syncSeq         BigInt
+  served          Boolean
+  at              DateTime           @default(now())
+
+  @@unique([catalogueItemId, syncSeq])
+  @@index([catalogueItemId])
+  @@index([syncSeq])
 }

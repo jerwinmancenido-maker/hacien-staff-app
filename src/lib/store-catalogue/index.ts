@@ -12,3 +12,7 @@ export * from "./chip";
 export * from "./vocabulary";
 export * from "./photo-upload";
 export * from "./seed";
+export * from "./sync-cursor";
+export * from "./sync-witness";
+export * from "./sync-feed";
+export * from "./sync-retention";
