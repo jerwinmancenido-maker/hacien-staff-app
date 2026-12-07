@@ -91,6 +91,61 @@ describe("Idempotency-Key", () => {
     expect(hashRequestBody({ a: 1 })).not.toBe(hashRequestBody({ a: 2 }));
   });
 
+  it("hashes a projection when exclude paths are given, and only those paths", () => {
+    const paths = ["turnstileToken", "antiSpamVerification", "submitterContext", "payload.submittedAt"];
+    const base = {
+      turnstileToken: "tok-1",
+      antiSpamVerification: { verifiedAt: "2026-12-07T01:00:00.000Z" },
+      submitterContext: { ip: "203.0.113.9" },
+      payload: { submittedAt: "2026-12-07T01:00:00.000Z", email: "a@example.com", turnstileToken: "nested" },
+    };
+    const volatileOnly = {
+      turnstileToken: "tok-2",
+      antiSpamVerification: { verifiedAt: "2026-12-07T01:00:07.000Z" },
+      submitterContext: { ip: "198.51.100.7" },
+      payload: { submittedAt: "2026-12-07T01:00:05.000Z", email: "a@example.com", turnstileToken: "nested" },
+    };
+    expect(hashRequestBody(volatileOnly, paths)).toBe(hashRequestBody(base, paths));
+    // Without the opt-in the same pair still differs: the default is unchanged.
+    expect(hashRequestBody(volatileOnly)).not.toBe(hashRequestBody(base));
+    // A stable field still counts under the projection.
+    const stableChanged = { ...volatileOnly, payload: { ...volatileOnly.payload, email: "b@example.com" } };
+    expect(hashRequestBody(stableChanged, paths)).not.toBe(hashRequestBody(base, paths));
+    // The same key at a path that was NOT named still counts.
+    const nestedChanged = { ...volatileOnly, payload: { ...volatileOnly.payload, turnstileToken: "other" } };
+    expect(hashRequestBody(nestedChanged, paths)).not.toBe(hashRequestBody(base, paths));
+    // A path that does not resolve removes nothing.
+    expect(hashRequestBody({ a: 1 }, ["missing.deep"])).toBe(hashRequestBody({ a: 1 }));
+    expect(hashRequestBody([1, 2], paths)).toBe(hashRequestBody([1, 2]));
+  });
+
+  it("excludes only the volatile values, not the blocks carrying them", () => {
+    const paths = ["turnstileToken", "antiSpamVerification.verifiedAt", "submitterContext.ip", "payload.submittedAt"];
+    const base = {
+      antiSpamVerification: { passed: true, source: "website-server-action", verifiedAt: "2026-12-07T01:00:00.000Z" },
+      submitterContext: { ip: "203.0.113.9", formType: "Quick RFQ" },
+    };
+    const volatileOnly = {
+      antiSpamVerification: { passed: true, source: "website-server-action", verifiedAt: "2026-12-07T01:00:07.000Z" },
+      submitterContext: { ip: "198.51.100.7", formType: "Quick RFQ" },
+    };
+    expect(hashRequestBody(volatileOnly, paths)).toBe(hashRequestBody(base, paths));
+    // The anti-spam outcome and the form type are stable facts: they count.
+    const passedFlipped = { ...volatileOnly, antiSpamVerification: { ...volatileOnly.antiSpamVerification, passed: false } };
+    expect(hashRequestBody(passedFlipped, paths)).not.toBe(hashRequestBody(base, paths));
+    const formChanged = { ...volatileOnly, submitterContext: { ...volatileOnly.submitterContext, formType: "Callback Request" } };
+    expect(hashRequestBody(formChanged, paths)).not.toBe(hashRequestBody(base, paths));
+  });
+
+  it("counts a __proto__ key under the projection, as the whole-body hash does", () => {
+    const a = JSON.parse('{"payload":{"email":"a@example.com","__proto__":{"x":1}}}') as unknown;
+    const b = JSON.parse('{"payload":{"email":"a@example.com","__proto__":{"x":2}}}') as unknown;
+    expect(hashRequestBody(a)).not.toBe(hashRequestBody(b));
+    expect(hashRequestBody(a, ["payload.submittedAt"])).not.toBe(hashRequestBody(b, ["payload.submittedAt"]));
+    // And nothing leaked onto Object.prototype along the way.
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+  });
+
   it("replays the same request and conflicts when the body differs", () => {
     const now = Date.now();
     const stored = {
