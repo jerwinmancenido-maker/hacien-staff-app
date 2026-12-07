@@ -447,7 +447,7 @@ describe.skipIf(!hasDb)("store catalogue seed (PR 5)", () => {
   });
 
   it("refuses to run for a non-Admin actor", async () => {
-    const staff = await makeUser("none");
+    const staff = await makeUser("staff");
     await expect(runStoreCatalogueSeed([], staff as never, {})).rejects.toThrow(/Admin/);
   });
 });
