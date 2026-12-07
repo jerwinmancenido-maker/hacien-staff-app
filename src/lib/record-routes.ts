@@ -23,6 +23,7 @@ const RECORD_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/suppliers\/[^/]+$/,
   /^\/items\/[^/]+$/,
   /^\/store-orders\/[^/]+$/,
+  /^\/store-catalogue\/[^/]+$/,
   /^\/leads\/[^/]+$/,
   /^\/billing\/billings\/[^/]+$/,
   /^\/billing\/collections\/[^/]+$/,
@@ -41,6 +42,7 @@ const RESERVED_LAST_SEGMENTS: ReadonlySet<string> = new Set([
   "import",
   "aging",
   "dispatch",
+  "settings",
 ]);
 
 export function isRecordRoute(pathname: string): boolean {

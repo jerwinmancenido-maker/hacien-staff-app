@@ -59,6 +59,7 @@ const COVERED: Record<string, Covered> = {
   reminders: { page: "reminders", label: "Reminders" },
   search: { page: "search", label: "Search results" },
   "store-orders": { page: "store-orders", label: "Store orders" },
+  "store-catalogue": { page: "store-catalogue", label: "Store catalogue" },
   suppliers: { page: "suppliers", label: "Suppliers", variant: "cards" },
 };
 
@@ -78,6 +79,9 @@ const EXEMPT: Record<string, string> = {
   "billing/collections/[id]": "record page — inherits the collections skeleton",
   "billing/collections/new": "create form — inherits the collections skeleton",
   books: "section home — summary cards, not a record list",
+  "store-catalogue/[id]": "record page — inherits the store-catalogue skeleton",
+  "store-catalogue/by-item/[itemId]": "cross-link landing — redirects to the record or its start form",
+  "store-catalogue/settings": "vocabulary editor form — inherits the store-catalogue skeleton",
   "books/tax": "section home — worksheet index, not a record list",
   cash: "section home — summary table, not a record list",
   "cash/accounts/[id]": "record page — inherits the cash-accounts skeleton",
