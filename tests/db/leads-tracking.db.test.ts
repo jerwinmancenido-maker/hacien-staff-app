@@ -242,4 +242,28 @@ describe("leads tracking reads", () => {
     const ok = await getTracking(getRequest(readKey.token, path), ctx);
     expect(ok.status).toBe(200);
   });
+
+  it("the timeline's first event carries the same instant as the track read's receivedAt", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const writeKey = await issueKey(admin.id, ["leads:write"]);
+    const readKey = await issueKey(admin.id, ["leads:read"]);
+    const { referenceNumber } = await seedLead(writeKey.token, tag());
+
+    const track = await getTracking(
+      getRequest(readKey.token, `/api/v1/gateway/submissions/${referenceNumber}/tracking`),
+      { params: Promise.resolve({ referenceNumber }) },
+    );
+    expect(track.status).toBe(200);
+    const trackJson = await track.json();
+
+    const timeline = await getTimeline(
+      getRequest(readKey.token, `/api/v1/timeline/public/references/${referenceNumber}`),
+      { params: Promise.resolve({ referenceNumber }) },
+    );
+    expect(timeline.status).toBe(200);
+    const timelineJson = await timeline.json();
+    expect(timelineJson.events.length).toBeGreaterThanOrEqual(1);
+    expect(timelineJson.events[0].occurredAt).toBe(trackJson.receivedAt);
+  });
 });

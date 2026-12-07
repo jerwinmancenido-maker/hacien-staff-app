@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { requireActionPermission } from "@/lib/auth/current-user";
 import { runAction } from "@/lib/actions";
 import { bulkChangeLeadStatus, changeLeadStatus, isLeadStatus } from "@/lib/leads/status";
@@ -31,8 +32,20 @@ export async function bulkChangeLeadStatusAction(formData: FormData): Promise<vo
   const user = await requireActionPermission("edit_data");
   const status = String(formData.get("status") ?? "");
   const ids = formData.getAll("leadIds").map(String).filter(Boolean);
+  const params = new URLSearchParams();
+  const filterStatus = String(formData.get("filterStatus") ?? "");
+  const filterType = String(formData.get("filterType") ?? "");
+  if (filterStatus) params.set("status", filterStatus);
+  if (filterType) params.set("type", filterType);
   if (isLeadStatus(status) && ids.length > 0) {
-    await bulkChangeLeadStatus(ids, status, user);
+    // Surface the outcome: staff see how many changed, how many were
+    // skipped and whether the batch hit the cap — never a silent apply.
+    const result = await bulkChangeLeadStatus(ids, status, user);
+    params.set("bulkChanged", String(result.changed));
+    params.set("bulkSkipped", String(result.skipped.length));
+    if (result.truncated > 0) params.set("bulkTruncated", String(result.truncated));
   }
   revalidatePath("/leads");
+  const qs = params.toString();
+  redirect(qs ? `/leads?${qs}` : "/leads");
 }

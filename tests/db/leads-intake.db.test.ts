@@ -497,3 +497,332 @@ describe("leads intake", () => {
     expect((await res.json()).error.code).toBe("payload_too_large");
   });
 });
+
+// Round-1 review follow-up (PR #516 findings): the fields-map caps must
+// match the actual VarChar widths so an over-cap value is a 400 with a
+// fields entry, never a DB-width 500; the integer fields are range-checked
+// to the signed-Int domain; fallback validation is lazy (only the winning
+// value is checked); absent attachment fields store null; and the match
+// cascade carries the store pattern's guards (active / not archived /
+// customer-linked, deterministic order, exactly-one-distinct-customer).
+describe("leads intake — round-1 review follow-up", () => {
+  it("caps envelope fields at their column widths: 400 with fields, never a 500", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const cases: Array<{ body: unknown; field: string }> = [
+      {
+        body: envelope(chatQuotePayload(t), { sourceSurface: "S".repeat(41) }),
+        field: "sourceSurface",
+      },
+      {
+        body: envelope(chatQuotePayload(t), {
+          submitterContext: { ip: "1".repeat(65), formType: "chat" },
+        }),
+        field: "submitterIp",
+      },
+      {
+        body: envelope({ ...formRfqPayload(t), attachmentType: "a".repeat(192) }),
+        field: "attachmentType",
+      },
+      {
+        body: envelope({
+          ...formRfqPayload(t),
+          agreementAcceptedAt: `2026-12-06T10:15:00.000Z${"x".repeat(64)}`,
+        }),
+        field: "agreementAcceptedAt",
+      },
+      {
+        body: envelope({ ...formRfqPayload(t), agreementPolicyVersions: "v".repeat(4001) }),
+        field: "agreementPolicyVersions",
+      },
+    ];
+    for (const c of cases) {
+      const res = await postLead(request(key.token, { body: c.body, idem: idemKey() }));
+      expect(res.status).toBe(400);
+      const json = await res.json();
+      expect(json.error.code).toBe("validation");
+      expect(json.error.fields).toHaveProperty(c.field);
+    }
+    expect(await db.lead.count({ where: { email: { contains: t } } })).toBe(0);
+  });
+
+  it("range-checks the integer fields to 0..2^31-1: 400 outside, never a 500 or a silent store", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const cases: Array<{ patch: Record<string, unknown>; field: string }> = [
+      { patch: { attachmentSizeKb: 2_147_483_648 }, field: "attachmentSizeKb" },
+      { patch: { attachmentSizeKb: -5 }, field: "attachmentSizeKb" },
+      { patch: { requirementCount: 2_147_483_648 }, field: "requirementCount" },
+    ];
+    for (const c of cases) {
+      const res = await postLead(
+        request(key.token, {
+          body: envelope({ ...formRfqPayload(t), ...c.patch }),
+          idem: idemKey(),
+        }),
+      );
+      expect(res.status).toBe(400);
+      const json = await res.json();
+      expect(json.error.code).toBe("validation");
+      expect(json.error.fields).toHaveProperty(c.field);
+    }
+    expect(await db.lead.count({ where: { email: { contains: t } } })).toBe(0);
+
+    // The top of the range itself is a valid value.
+    const ok = await postLead(
+      request(key.token, {
+        body: envelope({ ...formRfqPayload(t), attachmentSizeKb: 2_147_483_647 }),
+        idem: idemKey(),
+      }),
+    );
+    expect(ok.status).toBe(201);
+    const lead = await db.lead.findFirst({ where: { email: { contains: t } } });
+    expect(lead?.attachmentSizeKb).toBe(2_147_483_647);
+  });
+
+  it("validates fallbacks lazily: an over-cap UNUSED fallback does not refuse a valid lead", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+
+    // message wins over notes: the over-cap notes must not 400 the lead.
+    const withNotes = await postLead(
+      request(key.token, {
+        body: envelope({ ...chatQuotePayload(t), notes: "n".repeat(4001) }),
+        idem: idemKey(),
+      }),
+    );
+    expect(withNotes.status).toBe(201);
+    const leadA = await db.lead.findFirst({ where: { email: `quote-${t}@example.com` } });
+    expect(leadA?.message).toBe(chatQuotePayload(t).message);
+
+    // company wins over companyName: the over-cap companyName must not 400.
+    const withCompanyName = await postLead(
+      request(key.token, {
+        body: envelope({
+          ...chatQuotePayload(t),
+          email: `lazy-${t}@example.com`,
+          companyName: "c".repeat(601),
+        }),
+        idem: idemKey(),
+      }),
+    );
+    expect(withCompanyName.status).toBe(201);
+    const leadB = await db.lead.findFirst({ where: { email: `lazy-${t}@example.com` } });
+    expect(leadB?.companyName).toBe(chatQuotePayload(t).company);
+  });
+
+  it("stores absent attachment fields as null, not empty strings", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const res = await postLead(
+      request(key.token, { body: envelope(chatQuotePayload(t)), idem: idemKey() }),
+    );
+    expect(res.status).toBe(201);
+    const lead = await db.lead.findFirst({ where: { email: `quote-${t}@example.com` } });
+    expect(lead?.attachmentName).toBeNull();
+    expect(lead?.attachmentType).toBeNull();
+    expect(lead?.attachmentSizeKb).toBeNull();
+  });
+
+  it("match cascade: an email shared by contacts of two customers proposes nothing", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const email = `shared-${t}@example.com`;
+    const mkCustomer = (name: string) =>
+      db.customer.create({
+        data: { name, withholdingType: "NONE", defaultWithholding: [], defaultTerms: null },
+      });
+    const custA = await mkCustomer(`Shared A ${t}`);
+    const custB = await mkCustomer(`Shared B ${t}`);
+    await db.contact.create({ data: { customerId: custA.id, name: "A Person", email, phone: "" } });
+    await db.contact.create({ data: { customerId: custB.id, name: "B Person", email, phone: "" } });
+
+    const res = await postLead(
+      request(key.token, {
+        body: envelope({ ...chatQuotePayload(t), email }),
+        idem: idemKey(),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const lead = await db.lead.findFirst({ where: { email } });
+    expect(lead?.matchedCustomerId).toBeNull();
+    expect(lead?.matchedContactId).toBeNull();
+  });
+
+  it("record dedupe answers before validation: a re-post that fails today's caps still returns the original", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const first = await postLead(
+      request(key.token, { body: envelope(formRfqPayload(t)), idem }),
+    );
+    expect(first.status).toBe(201);
+    const firstJson = await first.json();
+
+    // Age the transport claim past the 24 h replay window, then re-post
+    // the same key carrying a value the widened validation refuses
+    // (negative attachment size): the record dedupe, not the validator,
+    // must answer — the key is the dedupe contract.
+    await db.apiCallLog.updateMany({
+      where: { apiKeyId: key.id, idempotencyKey: idem },
+      data: { at: new Date(Date.now() - IDEMPOTENCY_TTL_MS - 1000) },
+    });
+    const again = await postLead(
+      request(key.token, {
+        body: envelope({ ...formRfqPayload(t), attachmentSizeKb: -5 }),
+        idem,
+      }),
+    );
+    expect(again.status).toBe(200);
+    const againJson = await again.json();
+    expect(againJson.referenceNumber).toBe(firstJson.referenceNumber);
+    expect(againJson.duplicate).toBe(true);
+    expect(await db.lead.count({ where: { email: `form-${t}@example.com` } })).toBe(1);
+  });
+
+  it("match cascade: an ambiguous email falls through to a unique exact-name match", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const email = `fallthrough-${t}@example.com`;
+    const mkCustomer = (name: string) =>
+      db.customer.create({
+        data: { name, withholdingType: "NONE", defaultWithholding: [], defaultTerms: null },
+      });
+    const custA = await mkCustomer(`Fall A ${t}`);
+    const custB = await mkCustomer(`Fall B ${t}`);
+    await db.contact.create({ data: { customerId: custA.id, name: "A Person", email, phone: "" } });
+    await db.contact.create({ data: { customerId: custB.id, name: "B Person", email, phone: "" } });
+    // The payload's company names exactly one other customer. The store
+    // pattern (proposeMatch) returns null from an ambiguous contact step
+    // and the cascade continues, so the exact-name step proposes it.
+    const named = await mkCustomer(`Quote Co ${t}`);
+
+    const res = await postLead(
+      request(key.token, {
+        body: envelope({ ...chatQuotePayload(t), email }),
+        idem: idemKey(),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const lead = await db.lead.findFirst({ where: { email } });
+    expect(lead?.matchedCustomerId).toBe(named.id);
+    expect(lead?.matchedContactId).toBeNull();
+  });
+
+  it("match cascade: two contacts of the SAME customer still propose that customer", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const email = `same-${t}@example.com`;
+    const customer = await db.customer.create({
+      data: {
+        name: `Same Co ${t}`,
+        withholdingType: "NONE",
+        defaultWithholding: [],
+        defaultTerms: null,
+      },
+    });
+    const c1 = await db.contact.create({
+      data: { customerId: customer.id, name: "First Person", email, phone: "" },
+    });
+    const c2 = await db.contact.create({
+      data: { customerId: customer.id, name: "Second Person", email, phone: "", isMain: true },
+    });
+
+    const res = await postLead(
+      request(key.token, {
+        body: envelope({ ...chatQuotePayload(t), email }),
+        idem: idemKey(),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const lead = await db.lead.findFirst({ where: { email } });
+    expect(lead?.matchedCustomerId).toBe(customer.id);
+    // The store pattern's ordering (isMain first) picks the main contact.
+    expect(lead?.matchedContactId).toBe(c2.id);
+    expect(c1.id).not.toBe(c2.id);
+  });
+
+  it("match cascade: archived, inactive and supplier-only contacts are not proposed", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const customer = await db.customer.create({
+      data: {
+        name: `Guard Co ${t}`,
+        withholdingType: "NONE",
+        defaultWithholding: [],
+        defaultTerms: null,
+      },
+    });
+    const cases: Array<{
+      email: string;
+      data: { customerId: string | null; name: string; archivedAt?: Date; active?: boolean };
+    }> = [
+      {
+        email: `arch-${t}@example.com`,
+        data: { customerId: customer.id, name: "Arch Person", archivedAt: new Date() },
+      },
+      {
+        email: `inact-${t}@example.com`,
+        data: { customerId: customer.id, name: "Inact Person", active: false },
+      },
+      {
+        email: `supp-${t}@example.com`,
+        data: { customerId: null, name: "Supplier Person" },
+      },
+    ];
+    for (const c of cases) {
+      await db.contact.create({ data: { ...c.data, email: c.email, phone: "" } });
+      const res = await postLead(
+        request(key.token, {
+          body: envelope({ ...chatQuotePayload(t), email: c.email }),
+          idem: idemKey(),
+        }),
+      );
+      expect(res.status).toBe(201);
+      const lead = await db.lead.findFirst({ where: { email: c.email } });
+      expect(lead?.matchedCustomerId).toBeNull();
+      expect(lead?.matchedContactId).toBeNull();
+    }
+  });
+
+  it("match cascade: an exact name shared by two active customers proposes nothing", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const name = `Twin Co ${t}`;
+    for (let i = 0; i < 2; i++) {
+      await db.customer.create({
+        data: { name, withholdingType: "NONE", defaultWithholding: [], defaultTerms: null },
+      });
+    }
+    const res = await postLead(
+      request(key.token, {
+        body: envelope({ ...chatQuotePayload(t), company: name }),
+        idem: idemKey(),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const lead = await db.lead.findFirst({ where: { email: `quote-${t}@example.com` } });
+    expect(lead?.matchedCustomerId).toBeNull();
+    expect(lead?.matchedContactId).toBeNull();
+  });
+});

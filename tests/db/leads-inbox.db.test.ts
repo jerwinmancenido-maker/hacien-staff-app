@@ -135,3 +135,37 @@ describe("leads inbox services", () => {
     expect(masked?.tinDisplay).toContain("0123");
   });
 });
+
+// Round-1 review follow-up (PR #518 findings): the bulk change dedupes
+// and caps its id list and reports the overflow, and the list clamps an
+// out-of-range page to the last page instead of an empty state.
+describe("leads inbox — round-1 review follow-up", () => {
+  it("bulk change dedupes ids, caps the batch at 100 and reports the overflow", async () => {
+    if (!env.hasDb) return;
+    const staff = await makeUser("staff");
+    const a = await seedLead(tag());
+    const b = await seedLead(tag());
+    const c = await seedLead(tag());
+    const fakes = Array.from({ length: 120 }, (_, i) => `missing-${i}-${tag()}`);
+    // 123 unique ids (a listed twice): cap 100 -> 3 changed, 97 missing
+    // skipped, 23 never attempted and reported as truncated.
+    const result = await bulkChangeLeadStatus([a.id, a.id, b.id, c.id, ...fakes], "CLOSED", staff);
+    expect(result.changed).toBe(3);
+    expect(result.skipped).not.toContain(a.id);
+    expect(result.truncated).toBe(23);
+    // The duplicate id changed the lead exactly once.
+    expect(
+      await db.leadStatusEvent.count({ where: { leadId: a.id, status: "CLOSED" } }),
+    ).toBe(1);
+  });
+
+  it("the list clamps an out-of-range page to the last page", async () => {
+    if (!env.hasDb) return;
+    await seedLead(tag());
+    await seedLead(tag());
+    const res = await listLeads({ page: 999 });
+    expect(res.totalPages).toBeGreaterThanOrEqual(1);
+    expect(res.page).toBe(res.totalPages);
+    expect(res.rows.length).toBeGreaterThan(0);
+  });
+});
