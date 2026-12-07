@@ -42,22 +42,6 @@ const numberingFormat = z.object({
   resetYearly: z.boolean(),
 });
 
-/**
- * Leads (web) numbering: the prefix is PINNED to "LEAD". The website's
- * public tracking links are built from the issued lead reference, so a
- * free-text prefix change would strand every already-issued reference
- * (Lead.number is never renumbered). Padding and resetYearly stay editable.
- */
-const leadNumberingFormat = numberingFormat.superRefine((v, ctx) => {
-  if (v.prefix !== "LEAD") {
-    ctx.addIssue({
-      code: "custom",
-      message: "The Leads prefix is fixed as LEAD because website tracking links use it.",
-      path: ["prefix"],
-    });
-  }
-});
-
 const listOfNames = z
   .array(z.string().trim().min(1).max(100))
   .min(1, "Add at least one option.")
@@ -198,7 +182,7 @@ export const settingsSections = {
     expense: numberingFormat,
     cashTransfer: numberingFormat,
     storeOrder: numberingFormat,
-    lead: leadNumberingFormat,
+    lead: numberingFormat,
   }),
   taxYear: z
     .object({
