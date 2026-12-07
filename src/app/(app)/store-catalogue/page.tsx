@@ -148,7 +148,7 @@ export default async function StoreCataloguePage({
                 <th className="col-phone-hide">Shelf</th>
                 <th className="num">Price</th>
                 <th>State</th>
-                <th className="col-phone-hide">Issues</th>
+                {!worklist && <th className="col-phone-hide">Issues</th>}
                 {worklist && (
                   <>
                     <th className="num col-phone-hide">Times quoted</th>
@@ -201,19 +201,25 @@ export default async function StoreCataloguePage({
                       <Chip tone={record.priceState === "FIRM" ? "dark" : "grey"}>{PRICE_STATE_LABELS[record.priceState]}</Chip>{" "}
                       <Chip>{AVAILABILITY_LABELS[record.availability]}</Chip>
                     </td>
-                    <td className="col-phone-hide" data-label="Issues">
-                      {issues.blocking.map((issue) => (
-                        <span key={issue.code} style={{ marginRight: 4, display: "inline-block" }}>
-                          <Chip tone="amber">{issue.message}</Chip>
-                        </span>
-                      ))}
-                      {issues.warnings.map((issue) => (
-                        <span key={issue.code} style={{ marginRight: 4, display: "inline-block" }}>
-                          <Chip tone="blue">{issue.message}</Chip>
-                        </span>
-                      ))}
-                      {issues.blocking.length === 0 && issues.warnings.length === 0 && <span className="small faint">Ready</span>}
-                    </td>
+                    {!worklist && (
+                      <td className="col-phone-hide" data-label="Issues">
+                        {issues.blocking.slice(0, 3).map((issue) => (
+                          <span key={issue.code} style={{ marginRight: 4, display: "inline-block" }}>
+                            <Chip tone="amber">{issue.message}</Chip>
+                          </span>
+                        ))}
+                        {issues.blocking.length > 3 && (
+                          <span className="small faint">+{issues.blocking.length - 3} more to fix — open the record for the full list.</span>
+                        )}
+                        {issues.warnings.slice(0, 2).map((issue) => (
+                          <span key={issue.code} style={{ marginRight: 4, display: "inline-block" }}>
+                            <Chip tone="blue">{issue.message}</Chip>
+                          </span>
+                        ))}
+                        {issues.warnings.length > 2 && <span className="small faint">+{issues.warnings.length - 2} advisory</span>}
+                        {issues.blocking.length === 0 && issues.warnings.length === 0 && <span className="small faint">Ready</span>}
+                      </td>
+                    )}
                     {worklist && (
                       <>
                         <td className="num col-phone-hide" data-label="Times quoted">
