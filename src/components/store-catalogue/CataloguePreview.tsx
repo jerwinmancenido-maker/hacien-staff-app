@@ -26,8 +26,8 @@ function SpecTable({ preview }: { preview: Preview }) {
         <>
           <h3>Highlights</h3>
           <ul>
-            {highlights.map((s) => (
-              <li key={s.label}>
+            {highlights.map((s, i) => (
+              <li key={i}>
                 <strong>{s.label}:</strong> {s.value}
               </li>
             ))}
@@ -39,8 +39,8 @@ function SpecTable({ preview }: { preview: Preview }) {
           <h3>Specifications</h3>
           <table className="list" aria-label="Store preview specifications">
             <tbody>
-              {preview.specs.map((s) => (
-                <tr key={s.label}>
+              {preview.specs.map((s, i) => (
+                <tr key={i}>
                   <th style={{ textAlign: "left" }}>{s.label}</th>
                   <td>{s.value}</td>
                 </tr>
@@ -66,8 +66,17 @@ export function CataloguePreview({
     <div>
       <h2>Store preview</h2>
       <p className="small faint">
-        Exactly what the store receives — only the public fields, as the website will show them. Internal details, the
-        committed source and ERP prices are never part of this view.
+        {preview.shelf === "products" ? (
+          <>
+            Exactly what the store receives — only the public fields, as the website will show them. Internal details, the
+            committed source and ERP prices are never part of this view.
+          </>
+        ) : (
+          <>
+            This plan&rsquo;s public fields, as they will appear when subscription plans are published to the store. Plans are
+            not sent to the store in this version. Internal details and ERP prices are never part of this view.
+          </>
+        )}
       </p>
       {photos.length > 0 && (
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>

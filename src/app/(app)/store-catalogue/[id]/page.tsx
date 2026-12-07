@@ -194,7 +194,7 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
       </div>
 
       <div className="card">
-        <CatalogueHistory rows={history} />
+        <CatalogueHistory rows={history.rows} truncated={history.truncated} />
       </div>
 
       {item && (

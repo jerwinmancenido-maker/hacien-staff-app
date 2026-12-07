@@ -1321,7 +1321,9 @@ export class StoreCatalogueService {
               catalogueItemId: recordId,
               label: input.label,
               value: input.value,
-              sortOrder: input.sortOrder ?? record.specs.length,
+              sortOrder:
+                input.sortOrder ??
+                (record.specs.length > 0 ? Math.max(...record.specs.map((sp) => sp.sortOrder)) + 1 : 0),
               isHighlight: resultingHighlight,
             },
           });
@@ -1404,6 +1406,10 @@ export class StoreCatalogueService {
         const updated = await tx.storeCatalogueSpec.update({ where: { id: spec.id }, data: { sortOrder: position } });
         after[updated.id] = repr(updated);
       }
+      // A swap whose renumber changes nothing (a crossed duplicate
+      // pair can already sit at its target positions) is a no-op:
+      // no audit row, no stamp, reported as not moved.
+      if (Object.keys(after).length === 0) return false;
       await this.auditChildChange(tx, actor.id, recordId, "specs", before, after);
       await stampCatalogueChange(tx, recordId);
       return true;

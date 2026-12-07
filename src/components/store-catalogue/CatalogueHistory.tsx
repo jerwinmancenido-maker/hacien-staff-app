@@ -38,10 +38,11 @@ function EntryLine({ entry }: { entry: HistoryRow["entries"][number] }) {
   );
 }
 
-export function CatalogueHistory({ rows }: { rows: HistoryRow[] }) {
+export function CatalogueHistory({ rows, truncated = false }: { rows: HistoryRow[]; truncated?: boolean }) {
   return (
     <div>
       <h2>Change history</h2>
+      {truncated && <p className="small faint">Showing the latest 200 changes — this record has older changes that are not shown here.</p>}
       {rows.length === 0 ? (
         <p className="small faint">No changes recorded yet.</p>
       ) : (

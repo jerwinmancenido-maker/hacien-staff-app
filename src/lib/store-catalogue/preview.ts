@@ -6,6 +6,9 @@
 // supplier field are NOT inputs to this function, so they can never
 // appear in its output — the separation proof is a type-level fact,
 // and the PR 4 test pins the exact key set.
+// For a SUBSCRIPTIONS record the shape is the plan's public-field
+// projection only: plans are never feed records in v1 (§5.4), so
+// nothing is served from it yet, and the panel says so.
 //
 // Wire spellings follow the website's entry template (§1): lowercase
 // priceState / availability, price in integer centavos (converted

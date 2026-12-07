@@ -65,6 +65,7 @@ const FIELD_LABELS: Record<string, string> = {
   billingShape: "Billing shape",
   renewalBehaviour: "Renewal behaviour",
   draftDisposition: "Worklist disposition",
+  outcome: "Outcome",
   ignoreReason: "Ignore reason",
   everPublished: "Ever published",
   itemId: "Linked item",
@@ -103,7 +104,7 @@ function formatValue(field: string, value: unknown): string | null {
   if (field === "draftDisposition") return DISPOSITION_TEXT[String(value)] ?? String(value);
   if (field === "publishedAt") return `Published (${formatDateTime(new Date(String(value)))})`;
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (Array.isArray(value)) return value.map(String).join(", ");
+  if (Array.isArray(value)) return value.map((v) => (v != null && typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
@@ -111,6 +112,7 @@ function formatValue(field: string, value: unknown): string | null {
 function specSummary(repr: Record<string, unknown>): string {
   const parts = [`${String(repr.label ?? "")} — ${String(repr.value ?? "")}`];
   if (repr.isHighlight) parts.push("highlight");
+  if (typeof repr.sortOrder === "number") parts.push(`position ${repr.sortOrder + 1}`);
   return parts.join(" · ");
 }
 
@@ -124,7 +126,8 @@ function photoSummary(repr: Record<string, unknown>): string {
 }
 
 function faqSummary(repr: Record<string, unknown>): string {
-  return `“${String(repr.question ?? "")}” — ${String(repr.answer ?? "")}`;
+  const base = `“${String(repr.question ?? "")}” — ${String(repr.answer ?? "")}`;
+  return typeof repr.sortOrder === "number" ? `${base} · position ${repr.sortOrder + 1}` : base;
 }
 
 const CHILD_KINDS = [
@@ -145,7 +148,11 @@ function childEntries(kind: (typeof CHILD_KINDS)[number], beforeRaw: unknown, af
     const label = name ? `${kind.singular} “${String(name)}”` : kind.singular;
     if (b && !a) entries.push({ label: `${label} — removed`, before: kind.summary(b), after: null });
     else if (!b && a) entries.push({ label: `${label} — added`, before: null, after: kind.summary(a) });
-    else if (b && a) entries.push({ label, before: kind.summary(b), after: kind.summary(a) });
+    else if (b && a) {
+      const beforeText = kind.summary(b);
+      const afterText = kind.summary(a);
+      if (beforeText !== afterText) entries.push({ label, before: beforeText, after: afterText });
+    }
   }
   return entries;
 }
@@ -165,7 +172,7 @@ function shapeRow(
   const rawKeys = [...new Set([...Object.keys(rawBefore ?? {}), ...Object.keys(rawAfter ?? {})])];
   for (const kind of CHILD_KINDS) {
     if (rawKeys.includes(kind.key)) {
-      entries.push(...childEntries(kind, rawBefore?.[kind.key], rawAfter?.[kind.key]));
+      entries.push(...childEntries(kind, before?.[kind.key], after?.[kind.key]));
     }
   }
   for (const key of rawKeys) {
@@ -191,13 +198,27 @@ function shapeRow(
   };
 }
 
-/** The record's change history, newest first, shaped for the viewer. */
-export async function getCatalogueHistory(id: string, viewer: PermissionUser | null): Promise<HistoryRow[]> {
+export type CatalogueHistory = {
+  rows: HistoryRow[];
+  /** True when the record has more history than the panel shows. */
+  truncated: boolean;
+};
+
+export const HISTORY_LIMIT = 200;
+
+/** The record's change history, newest first, shaped for the viewer.
+ * Capped at the latest HISTORY_LIMIT changes; `truncated` says when
+ * older changes exist beyond the cap (one extra row is fetched to
+ * know), so the panel can say so instead of silently dropping them. */
+export async function getCatalogueHistory(id: string, viewer: PermissionUser | null): Promise<CatalogueHistory> {
   const rows = await db.auditLog.findMany({
     where: { entityType: "StoreCatalogueItem", entityId: id },
     orderBy: [{ at: "desc" }, { id: "desc" }],
-    take: 200,
+    take: HISTORY_LIMIT + 1,
     include: { user: { select: { name: true } } },
   });
-  return rows.map((row) => shapeRow(row, viewer));
+  return {
+    rows: rows.slice(0, HISTORY_LIMIT).map((row) => shapeRow(row, viewer)),
+    truncated: rows.length > HISTORY_LIMIT,
+  };
 }
