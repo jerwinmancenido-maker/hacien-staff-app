@@ -7,6 +7,7 @@ import { ListQueryLink, RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { Chip, PageHeader } from "@/components/ui";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { ItemForm } from "@/components/ItemForm";
+import { ItemWebsitePanel } from "@/components/ItemWebsitePanel";
 import { PillTabs } from "@/components/PillTabs";
 import ItemHistoryDetail, { itemTabCounts } from "@/components/ItemHistoryDetail";
 import { resolveItemTab } from "@/lib/items/tabs";
@@ -83,9 +84,12 @@ export default async function ItemPage({
         ]}
       />
       {tab === "details" && (
-        <div className="card">
-          <ItemForm item={item} action={saveItemAction.bind(null, id)} canEdit={canEdit} />
-        </div>
+        <>
+          <div className="card">
+            <ItemForm item={item} action={saveItemAction.bind(null, id)} canEdit={canEdit} />
+          </div>
+          <ItemWebsitePanel item={item} canEdit={canEdit} />
+        </>
       )}
       <ItemHistoryDetail description={item.name} showCosts={showCosts} section={tab} />
     </>

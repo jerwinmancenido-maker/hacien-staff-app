@@ -1,0 +1,73 @@
+import Link from "next/link";
+import type { Item } from "@prisma/client";
+import { db } from "@/lib/db";
+import { storeCatalogueService as svc } from "@/lib/store-catalogue";
+import { websiteOffConfirm, websitePanelState } from "@/lib/store-catalogue/panel-state";
+import { ItemWebsiteSwitch } from "@/components/ItemWebsiteSwitch";
+
+/**
+ * The Website panel on the Item form (detail plan §5.2): the
+ * Show-on-website switch, the listing state in plain words (with the
+ * missing gate items named), and the link to the catalogue editor.
+ * The switch is the panel surface — an Approver switching ON a
+ * gate-clean record publishes it in the same action (T2); a save of
+ * the trading fields above never touches intent (the stale-render
+ * rule), so this panel carries its own action, not a form field.
+ *
+ * A legacy Item with no catalogue record gets its draft created by
+ * the panel's first switch-ON (a deliberate staff act — the ordinary
+ * catalogue-create action), never on view and never by a trading save.
+ */
+export async function ItemWebsitePanel({ item, canEdit }: { item: Item; canEdit: boolean }) {
+  const record = await db.storeCatalogueItem.findUnique({ where: { itemId: item.id } });
+  const issues = record && item.kind === "GOODS" ? await svc.publishIssues(record.id) : null;
+  const state = websitePanelState(record, item, issues);
+
+  // OFF on a published record asks first (T7/T8): the 404 wording when
+  // the record is currently served, the already-off wording when it is
+  // published but not served (deactivated or hidden).
+  const offConfirm = websiteOffConfirm(record, item);
+
+  return (
+    <div className="card">
+      <h2>Website listing</h2>
+      <p>
+        <strong>{state.text}</strong>
+      </p>
+      {state.ignoredNote && <p className="small faint">{state.ignoredNote}</p>}
+      {item.kind === "SERVICES" ? (
+        <>
+          <p className="small faint">Services are not store products — this product has no website listing and no switch.</p>
+          {record && (
+            <p className="small">
+              <Link href={`/store-catalogue/${record.id}`}>Open the catalogue record →</Link>
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          {!record && <p className="small faint">No website listing yet — switch on to start one in preparation.</p>}
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+            {canEdit ? (
+              <ItemWebsiteSwitch
+                itemId={item.id}
+                intentOn={record?.showOnWebsite ?? false}
+                surface="panel"
+                offConfirm={offConfirm}
+                disableOn={!item.active}
+              />
+            ) : (
+              <span className="small faint">Ask a staff member with edit access to change this.</span>
+            )}
+            <Link className="btn btn-secondary" href={`/store-catalogue/by-item/${item.id}`}>
+              Complete website details →
+            </Link>
+          </div>
+          {!item.active && (
+            <p className="small faint">The product is deactivated — reactivate it before the listing can be switched on or publish.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

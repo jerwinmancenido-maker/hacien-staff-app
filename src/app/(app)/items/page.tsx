@@ -11,6 +11,10 @@ import { DataTable } from "@/components/DataTable";
 import { PillTabs } from "@/components/PillTabs";
 import { SearchIcon } from "@/components/Icons";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
+import { db } from "@/lib/db";
+import type { StoreCatalogueItem } from "@prisma/client";
+import { websiteOffConfirm, websitePanelState } from "@/lib/store-catalogue/panel-state";
+import { ItemWebsiteSwitch } from "@/components/ItemWebsiteSwitch";
 
 /** YMD string -> settled date style, via the shared formatDate() (the local day() wrapper pattern). */
 const day = (ymdStr: string | null) => (ymdStr ? formatDate(new Date(`${ymdStr}T00:00:00.000Z`)) : "");
@@ -37,6 +41,15 @@ export default async function ItemsPage({
   // to reactivate it).
   const includeInactive = showInactive === "1";
   const items = activeTab === "catalog" ? await listItems({ q: cq, includeInactive }) : [];
+  // The website cell (detail plan §5.2): each row's catalogue record,
+  // batch-loaded — the row shows the listing state text and the quick
+  // toggle (intent only, T6). No per-row gate evaluation on the list;
+  // the missing-items detail lives on the Item's Website panel.
+  const catalogueByItem = new Map<string, StoreCatalogueItem>();
+  if (activeTab === "catalog" && items.length) {
+    const records = await db.storeCatalogueItem.findMany({ where: { itemId: { in: items.map((i) => i.id) } } });
+    for (const r of records) if (r.itemId) catalogueByItem.set(r.itemId, r);
+  }
   // Phase 4 #4: "Import CSV" sits in the catalog action slot, flag-gated only.
   const importEnabled = activeTab === "catalog" && canEdit ? await isItemsImportEnabled() : false;
 
@@ -133,7 +146,26 @@ export default async function ItemsPage({
                       )}
                       {item.details ? <div className="small faint">{item.details}</div> : null}
                       <div className="small" data-no-row-click>
-                        <Link href={`/store-catalogue/by-item/${item.id}`}>Store catalogue →</Link>
+                        {item.kind === "SERVICES" ? (
+                          <span className="faint">—</span>
+                        ) : (
+                          <>
+                            <span className="faint">
+                              {websitePanelState(catalogueByItem.get(item.id) ?? null, item).text}
+                              {(catalogueByItem.get(item.id) ?? null) === null ? " — no website listing yet" : ""}
+                            </span>{" "}
+                            {canEdit && (
+                              <ItemWebsiteSwitch
+                                itemId={item.id}
+                                intentOn={catalogueByItem.get(item.id)?.showOnWebsite ?? false}
+                                surface="list"
+                                offConfirm={websiteOffConfirm(catalogueByItem.get(item.id) ?? null, item)}
+                                disableOn={!item.active}
+                              />
+                            )}{" "}
+                            <Link href={`/store-catalogue/by-item/${item.id}`}>Store catalogue →</Link>
+                          </>
+                        )}
                       </div>
                     </>
                   ),

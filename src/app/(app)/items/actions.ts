@@ -6,6 +6,7 @@ import { requireActionPermission } from "@/lib/auth/current-user";
 import { runAction } from "@/lib/actions";
 import { itemSchema } from "@/lib/validation/items";
 import { saveItem, setItemActiveWithReport } from "@/lib/services/items";
+import { storeCatalogueService } from "@/lib/store-catalogue";
 import { db } from "@/lib/db";
 import { duplicateWarningMessage, findDuplicateNames } from "@/lib/duplicates";
 import { formValues, str, zodFieldErrors, type FormState } from "@/lib/validation/forms";
@@ -34,6 +35,17 @@ export async function saveItemAction(id: string | null, _prev: FormState, form: 
     const saved = await saveItem(id, parsed.data, user.id, {
       duplicateNameWarningConfirmed: dupes,
     });
+    // Detail plan §5.2: the create form's Show-on-website switch sets
+    // intent only, on the draft saveItem just auto-created (GOODS only —
+    // a SERVICES create has no draft and never lists). The panel surface
+    // applies, so the completion evaluation runs; a brand-new draft can
+    // never be gate-clean (no photo or public copy yet), so it lands in
+    // preparation. Edit saves never carry the switch — the Website
+    // panel's own action owns intent there (the stale-render rule).
+    if (!id && str(form, "showOnWebsite") === "1" && saved.kind === "GOODS") {
+      const draft = await db.storeCatalogueItem.findUnique({ where: { itemId: saved.id }, select: { id: true } });
+      if (draft) await storeCatalogueService.setIntentOn(draft.id, user, { surface: "panel" });
+    }
     if (!id) createdId = saved.id;
     revalidatePath("/items");
     revalidatePath(`/items/${saved.id}`);
@@ -57,4 +69,58 @@ export async function setItemActiveAction(id: string, active: boolean): Promise<
     }
     return { ok: true };
   });
+}
+
+/**
+ * The Show-on-website switch, Item-side (detail plan §5.2). Two
+ * surfaces, one service state machine: the Website panel may
+ * completion-publish for an Approver (T1–T5); the Items-list toggle
+ * flips intent only and never publishes (T6). OFF takes the service's
+ * one not-served path on both surfaces (T7/T8).
+ */
+async function setItemWebsiteIntent(itemId: string, on: boolean, surface: "panel" | "list"): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const item = await db.item.findUnique({ where: { id: itemId } });
+    if (!item) return { message: "That item no longer exists." };
+    if (item.kind === "SERVICES") {
+      return { message: "Services are not store products — they have no website listing." };
+    }
+    let record = await db.storeCatalogueItem.findUnique({ where: { itemId }, select: { id: true } });
+    if (on) {
+      if (!item.active) {
+        return { message: "This product is deactivated — reactivate it before switching its listing on." };
+      }
+      if (!record) {
+        // The first switch-ON for a record-less Item creates the draft
+        // first (a deliberate staff act — the ordinary catalogue-create
+        // action, human-owned from birth), then the intent lands on the
+        // new draft (§5.2). GOODS only: SERVICES returned above, and a
+        // deactivated product never reaches here (ON is refused above).
+        const created = await storeCatalogueService.createRecord({ itemId }, user);
+        record = { id: created.id };
+      }
+      const result = await storeCatalogueService.setIntentOn(record.id, user, { surface });
+      revalidatePath("/items");
+      revalidatePath(`/items/${itemId}`);
+      revalidatePath("/store-catalogue");
+      revalidatePath(`/store-catalogue/${record.id}`);
+      return { ok: true, message: result.message };
+    }
+    if (!record) return { ok: true, message: "Show on website is off." };
+    await storeCatalogueService.setIntentOff(record.id, user);
+    revalidatePath("/items");
+    revalidatePath(`/items/${itemId}`);
+    revalidatePath("/store-catalogue");
+    revalidatePath(`/store-catalogue/${record.id}`);
+    return { ok: true, message: "Show on website is off." };
+  });
+}
+
+export async function setItemWebsiteIntentFromPanelAction(itemId: string, on: boolean): Promise<FormState> {
+  return setItemWebsiteIntent(itemId, on, "panel");
+}
+
+export async function setItemWebsiteIntentFromListAction(itemId: string, on: boolean): Promise<FormState> {
+  return setItemWebsiteIntent(itemId, on, "list");
 }
