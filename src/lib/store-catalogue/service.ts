@@ -1129,6 +1129,46 @@ export class StoreCatalogueService {
     });
   }
 
+  /**
+   * Seed primitive for PR 5's T12 (detail plan §5.2/§6.4 C7): the publish
+   * attempt INSIDE the seed entry's own transaction — the record, its
+   * children, the intent write and the attempt row all commit together,
+   * so an interrupted attempt leaves no record at all. The landing is
+   * explicitPublish's T11 landing: a final-phase refusal is caught, the
+   * publish's own entry write is reverted, and the refusal is RETURNED —
+   * the caller's transaction still commits the record as the intent-ON
+   * draft. The caller runs the advisory publishIssues evaluation first
+   * (a blocking advisory lands the entry as gate-held without calling
+   * this); a refusal out of this method is therefore the final-phase
+   * class, "refused at publish".
+   */
+  async seedPublishInTx(
+    tx: Tx,
+    id: string,
+    actor: CatalogueActor,
+  ): Promise<{ published: true; record: StoreCatalogueItem } | { published: false; reason: string }> {
+    if (!can(actor, "approve")) {
+      return { published: false, reason: "Only an Approver can publish a listing. Ask an Approver to publish it." };
+    }
+    const fresh = await loadRecord(tx, id);
+    const progress = { entryWriteLanded: false };
+    try {
+      const record = await this.publishWithinTx(tx, fresh, actor, progress);
+      return { published: true, record };
+    } catch (e) {
+      if (e instanceof PublishRefusal) {
+        if (progress.entryWriteLanded) {
+          await tx.storeCatalogueItem.update({
+            where: { id },
+            data: { publishedAt: fresh.publishedAt, everPublished: fresh.everPublished },
+          });
+        }
+        return { published: false, reason: e.message };
+      }
+      throw e;
+    }
+  }
+
   /** The record's live previous slugs (unconsumed history, deduped, never
    * including the current slug — §6.2's unconditional serve rule). */
   async previousSlugs(recordId: string): Promise<string[]> {
