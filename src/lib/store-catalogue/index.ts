@@ -11,3 +11,4 @@ export type { CatalogueActor, CatalogueRecordInput, PublishIssue, PublishIssues,
 export * from "./chip";
 export * from "./vocabulary";
 export * from "./photo-upload";
+export * from "./seed";
