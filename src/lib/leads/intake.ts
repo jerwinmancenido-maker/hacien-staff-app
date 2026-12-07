@@ -284,8 +284,9 @@ async function proposeLeadMatch(parsed: ParsedLead): Promise<{ customerId: strin
   // customer-linked contacts count, in a deterministic order (main
   // contact first, then oldest), and the step proposes only when every
   // matching contact belongs to ONE distinct customer. An ambiguous
-  // step is terminal — no proposal, and no fall-through to a weaker
-  // signal on the strength of a different field.
+  // step proposes nothing and the cascade FALLS THROUGH to the next
+  // step — exactly as proposeMatch behaves (its byContact returns null
+  // unless exactly one distinct customer matches).
   async function byContact(
     where: Prisma.ContactWhereInput,
   ): Promise<{ customerId: string | null; contactId: string | null } | null> {
@@ -297,9 +298,9 @@ async function proposeLeadMatch(parsed: ParsedLead): Promise<{ customerId: strin
     });
     if (contacts.length === 0) return null;
     const customerIds = [...new Set(contacts.map((c) => c.customerId))];
-    if (customerIds.length !== 1) return none;
+    if (customerIds.length !== 1) return null;
     const onlyCustomerId = customerIds[0];
-    if (!onlyCustomerId) return none;
+    if (!onlyCustomerId) return null;
     const contact = contacts.find((c) => c.customerId === onlyCustomerId);
     return contact ? { customerId: onlyCustomerId, contactId: contact.id } : null;
   }

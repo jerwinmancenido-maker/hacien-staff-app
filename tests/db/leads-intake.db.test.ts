@@ -655,6 +655,37 @@ describe("leads intake — round-1 review follow-up", () => {
     expect(lead?.matchedContactId).toBeNull();
   });
 
+  it("match cascade: an ambiguous email falls through to a unique exact-name match", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const email = `fallthrough-${t}@example.com`;
+    const mkCustomer = (name: string) =>
+      db.customer.create({
+        data: { name, withholdingType: "NONE", defaultWithholding: [], defaultTerms: null },
+      });
+    const custA = await mkCustomer(`Fall A ${t}`);
+    const custB = await mkCustomer(`Fall B ${t}`);
+    await db.contact.create({ data: { customerId: custA.id, name: "A Person", email, phone: "" } });
+    await db.contact.create({ data: { customerId: custB.id, name: "B Person", email, phone: "" } });
+    // The payload's company names exactly one other customer. The store
+    // pattern (proposeMatch) returns null from an ambiguous contact step
+    // and the cascade continues, so the exact-name step proposes it.
+    const named = await mkCustomer(`Quote Co ${t}`);
+
+    const res = await postLead(
+      request(key.token, {
+        body: envelope({ ...chatQuotePayload(t), email }),
+        idem: idemKey(),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const lead = await db.lead.findFirst({ where: { email } });
+    expect(lead?.matchedCustomerId).toBe(named.id);
+    expect(lead?.matchedContactId).toBeNull();
+  });
+
   it("match cascade: two contacts of the SAME customer still propose that customer", async () => {
     if (!env.hasDb) return;
     const admin = await makeUser("costs");
@@ -703,7 +734,10 @@ describe("leads intake — round-1 review follow-up", () => {
         defaultTerms: null,
       },
     });
-    const cases: Array<{ email: string; data: Record<string, unknown> }> = [
+    const cases: Array<{
+      email: string;
+      data: { customerId: string | null; name: string; archivedAt?: Date; active?: boolean };
+    }> = [
       {
         email: `arch-${t}@example.com`,
         data: { customerId: customer.id, name: "Arch Person", archivedAt: new Date() },
