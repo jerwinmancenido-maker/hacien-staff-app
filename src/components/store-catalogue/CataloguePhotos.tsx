@@ -13,6 +13,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormAction } from "@/components/useFormAction";
 import { Field } from "@/components/Field";
+import { FileInput } from "@/components/FileInput";
 import type { FormState } from "@/lib/validation/forms";
 import { signalSessionExpired } from "@/components/useFormAction";
 import {
@@ -103,7 +104,7 @@ function UploadForm({ recordId }: { recordId: string }) {
     <form ref={formRef} onSubmit={onSubmit} noValidate encType="multipart/form-data">
       <div className="form-grid">
         <Field label="Photo file" name="photo" error={e.photo} hint="PNG, JPG or WebP, up to 10 MB. The file itself is checked — a renamed file won't pass.">
-          <input name="photo" type="file" accept="image/png,image/jpeg,image/webp" />
+          <FileInput id="photo" name="photo" accept="image/png,image/jpeg,image/webp" buttonLabel="Choose photo" />
         </Field>
         <Field label="Alt text" name="altText" error={e.altText}>
           <input name="altText" maxLength={300} placeholder="Describe the photo" />
