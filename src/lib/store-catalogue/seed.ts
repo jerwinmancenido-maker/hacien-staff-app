@@ -32,6 +32,7 @@ import type { Item, Prisma, StoreCatalogueItem } from "@prisma/client";
 import { Prisma as PrismaNs } from "@prisma/client";
 import { writeAudit } from "../audit";
 import { discardUnreferencedFile, newStorageKey, saveFile } from "../business-docs/storage";
+import { uploadMaxBytes } from "../business-docs/sniff";
 import { db, type Tx } from "../db";
 import { can } from "../permissions";
 import { CatalogueRuleError } from "./errors";
@@ -399,7 +400,33 @@ export const fetchSeedPhoto: SeedPhotoFetcher = async (url) => {
   if (parsed.protocol !== "https:") throw new Error("the photo address is not https");
   const res = await fetch(url, { signal: AbortSignal.timeout(20_000), redirect: "follow" });
   if (!res.ok) throw new Error(`the photo address answered ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
+  // Bound the body while it buffers — the size check inside
+  // checkCataloguePhotoUpload runs only on complete bytes, so an
+  // unbounded body would be fully downloaded before it could refuse.
+  const cap = uploadMaxBytes();
+  const declared = Number(res.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > cap) throw new Error("the photo is larger than the upload limit");
+  if (!res.body) return new Uint8Array(await res.arrayBuffer());
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > cap) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error("the photo is larger than the upload limit");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 };
 
 type PhotoPrep =
@@ -752,7 +779,7 @@ export async function runStoreCatalogueSeed(
       // file-live match gets its T12 attempt in this run.
       if (dryRun) {
         const issues = await svc.publishIssues(existing.id);
-        const slugWouldBeSet = !existing.productSlug && !(await slugHeldByAnother(db as never, entry.slug, existing.id));
+        const slugWouldBeSet = !existing.productSlug && isWellFormedSlug(entry.slug) && entry.slug.length <= 140 && !(await slugHeldByAnother(db as never, entry.slug, existing.id));
         const effective = slugWouldBeSet ? issues.blocking.filter((i) => i.code !== "slug_missing") : issues.blocking;
         push({
           ...base,
@@ -763,28 +790,36 @@ export async function runStoreCatalogueSeed(
         });
         continue;
       }
+      const legSlugProblem = !isWellFormedSlug(entry.slug) || entry.slug.length > 140
+        ? "the file slug is not a well-formed slug — left unset"
+        : (await slugHeldByAnother(db as never, entry.slug, existing.id)) ? "the file slug is already used or retired by another listing — the record's own slug stands" : null;
       try {
         const result = await db.$transaction(async (tx) => {
           let record = await loadSeedRecord(tx, existing.id);
-          if (!record.productSlug && !(await slugHeldByAnother(tx, entry.slug, existing.id))) {
+          if (!record.productSlug && !legSlugProblem) {
             record = await loadSeedRecord(tx, (await svc.writeRecord(tx, record, { productSlug: entry.slug }, actor)).id);
           }
           await applySeedIntentOn(tx, record, actor);
           return attemptInTx(tx, existing.id);
         });
+        const slugNote = legSlugProblem ? ` (${legSlugProblem})` : "";
         push({
           ...base,
           class: "completed_on_rerun",
           recordId: existing.id,
           detail:
             result.outcome === "published"
-              ? "the completion attempt published the record."
+              ? `the completion attempt published the record.${slugNote}`
               : result.outcome === "held"
-                ? "the completion attempt landed held by the gate — intent ON, in preparation."
-                : `the completion attempt was refused at publish — intent ON, in preparation. ${result.reason}`,
+                ? `the completion attempt landed held by the gate — intent ON, in preparation.${slugNote}`
+                : `the completion attempt was refused at publish — intent ON, in preparation. ${result.reason}${slugNote}`,
           issues: result.outcome === "held" ? result.issues?.map((i) => i.message) : undefined,
         });
       } catch (e) {
+        if (e instanceof CatalogueRuleError) {
+          push({ ...base, class: "malformed", recordId: existing.id, detail: `the service refused the completion attempt: ${e.message}` });
+          continue;
+        }
         throw e;
       }
       continue;
@@ -934,6 +969,7 @@ export async function runStoreCatalogueSeed(
     }
     try {
       const created = await db.$transaction(async (tx) => createSeeded(tx, entry, landing, slug, photo, null));
+      shelf2ByName.set(entry.name, [...(shelf2ByName.get(entry.name) ?? []), created.id]);
       push({
         ...base,
         ...landingFlags(landing),

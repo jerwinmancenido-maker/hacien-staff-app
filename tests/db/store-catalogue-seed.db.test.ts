@@ -424,6 +424,48 @@ describe.skipIf(!hasDb)("store catalogue seed (PR 5)", () => {
     expect(issues.warnings.map((w) => w.code)).toContain("consumption");
   });
 
+  it("completion leg: a record seeded under a MALFORMED slug is attempted when the file turns live — the run does not abort (cold-review M1)", async () => {
+    const item = await makeItem();
+    const other = await makeItem();
+    const draftEntry = liveEntry({ sku: item.sku!, slug: "Not A Slug!", availability: "hidden" });
+    const first = await runStoreCatalogueSeed([draftEntry], admin as never, { fetchPhoto: stubPhoto });
+    expect(first.entries[0]!.class).toBe("slug_collision");
+    const record = await db.storeCatalogueItem.findUniqueOrThrow({ where: { itemId: item.id } });
+    expect(record.productSlug).toBeNull();
+    const liveNow = { ...draftEntry, availability: "orderable" as const };
+    const follower = liveEntry({ sku: other.sku!, availability: "hidden" });
+    const report = await runStoreCatalogueSeed([liveNow, follower], admin as never, { fetchPhoto: stubPhoto });
+    // The leg cannot set the malformed slug, so the attempt lands held
+    // on slug_missing — and the entry AFTER it is still processed.
+    expect(report.entries[0]!.class).toBe("completed_on_rerun");
+    expect(report.entries[0]!.issues?.join(" ")).toMatch(/slug/i);
+    expect(report.entries[1]!.class).toBe("created_draft");
+    const after = await db.storeCatalogueItem.findUniqueOrThrow({ where: { itemId: item.id } });
+    expect(after.productSlug).toBeNull();
+    expect(after.showOnWebsite).toBe(true);
+    expect(await auditActions(record.id)).toContain("seed_publish_attempt");
+  });
+
+  it("two subscription entries sharing one plan name in ONE file seed exactly one record (cold-review m1)", async () => {
+    const t = tag();
+    const sub: StoreSeedEntry = {
+      slug: `dup-plan-${t}`,
+      name: `Dup Plan ${t}`,
+      shelf: "subscriptions",
+      priceState: "on-quotation",
+      availability: "orderable",
+      publisher: "Acme Soft",
+      billingShape: "fixed",
+      termOptions: ["1 year"],
+      shortDescription: "A plan.",
+    };
+    const twin = { ...sub, slug: `dup-plan-b-${t}` };
+    const report = await runStoreCatalogueSeed([sub, twin], admin as never, { fetchPhoto: stubPhoto });
+    expect(report.entries[0]!.class).toBe("created_draft");
+    expect(report.entries[1]!.class).toBe("existing_skipped");
+    expect(await db.storeCatalogueItem.count({ where: { planName: sub.name } })).toBe(1);
+  });
+
   it("states the published count against the 15-SKU floor in every report", async () => {
     const report = await runStoreCatalogueSeed([], admin as never, { fetchPhoto: stubPhoto });
     expect(report.floor).toBe(15);
