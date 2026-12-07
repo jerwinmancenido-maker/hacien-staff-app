@@ -533,6 +533,10 @@ describe("leads intake — round-1 review follow-up", () => {
         }),
         field: "agreementAcceptedAt",
       },
+      {
+        body: envelope({ ...formRfqPayload(t), agreementPolicyVersions: "v".repeat(4001) }),
+        field: "agreementPolicyVersions",
+      },
     ];
     for (const c of cases) {
       const res = await postLead(request(key.token, { body: c.body, idem: idemKey() }));
@@ -653,6 +657,39 @@ describe("leads intake — round-1 review follow-up", () => {
     const lead = await db.lead.findFirst({ where: { email } });
     expect(lead?.matchedCustomerId).toBeNull();
     expect(lead?.matchedContactId).toBeNull();
+  });
+
+  it("record dedupe answers before validation: a re-post that fails today's caps still returns the original", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const first = await postLead(
+      request(key.token, { body: envelope(formRfqPayload(t)), idem }),
+    );
+    expect(first.status).toBe(201);
+    const firstJson = await first.json();
+
+    // Age the transport claim past the 24 h replay window, then re-post
+    // the same key carrying a value the widened validation refuses
+    // (negative attachment size): the record dedupe, not the validator,
+    // must answer — the key is the dedupe contract.
+    await db.apiCallLog.updateMany({
+      where: { apiKeyId: key.id, idempotencyKey: idem },
+      data: { at: new Date(Date.now() - IDEMPOTENCY_TTL_MS - 1000) },
+    });
+    const again = await postLead(
+      request(key.token, {
+        body: envelope({ ...formRfqPayload(t), attachmentSizeKb: -5 }),
+        idem,
+      }),
+    );
+    expect(again.status).toBe(200);
+    const againJson = await again.json();
+    expect(againJson.referenceNumber).toBe(firstJson.referenceNumber);
+    expect(againJson.duplicate).toBe(true);
+    expect(await db.lead.count({ where: { email: `form-${t}@example.com` } })).toBe(1);
   });
 
   it("match cascade: an ambiguous email falls through to a unique exact-name match", async () => {

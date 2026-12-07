@@ -233,7 +233,8 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
   }
   const agreementAcceptedAt =
     capped(fields, "agreementAcceptedAt", payload.agreementAcceptedAt, 64, "Agreement accepted at") || null;
-  const agreementPolicyVersions = optString(payload.agreementPolicyVersions) || null;
+  const agreementPolicyVersions =
+    capped(fields, "agreementPolicyVersions", payload.agreementPolicyVersions, LONG_CAP, "Agreement policy versions") || null;
 
   if (!submissionType || Object.keys(fields).length > 0) return null;
   return {
@@ -353,15 +354,20 @@ export async function createLeadFromApi(
   actor: ApiActor,
   opts: { idempotencyKey: string; now?: Date },
 ): Promise<LeadIntakeResult> {
+  const dedupeKey = opts.idempotencyKey;
+
+  // The permanent record dedupe answers BEFORE validation: a re-post of
+  // an already-received key (after the guard's 24 h transport window)
+  // returns the original record even if the payload would fail today's
+  // validation — the key, not the body, is the dedupe contract.
+  const existing = await db.lead.findUnique({ where: { dedupeKey }, select: leadSelect });
+  if (existing) return { lead: existing, duplicate: true };
+
   const fields: Fields = {};
   const parsed = parseLeadIntake(body, fields);
   if (!parsed) {
     throw new ApiError(400, "validation", "The lead could not be accepted.", fields);
   }
-  const dedupeKey = opts.idempotencyKey;
-
-  const existing = await db.lead.findUnique({ where: { dedupeKey }, select: leadSelect });
-  if (existing) return { lead: existing, duplicate: true };
 
   const now = opts.now ?? new Date();
   const { settings } = await getSettingsSnapshot();
