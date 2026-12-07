@@ -6,6 +6,38 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 25 — Website leads intake: website enquiries now land in the ERP (2026-12-07)
+
+Status: LIVE — deployed 2026-12-07.
+Deployed head: main eaf9c237b8590f966061721cc1b30396904b0364 (staging → main via PR #522; PR head 07b56e5).
+Deploy completed: 2026-12-07 17:28 PHT.
+Hostinger build: 01a24fd4-0421-7329-8721-c9beb4950ed8 (state completed).
+Archive: hsa-eaf9c23-20261207.zip (45,265,116 bytes, sha256 2936f0a4e88cf029d82df38a69b305f1de7b316d1a19d4a84fae28ec28eba54b).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. Keyless checks against the new leads routes returned the guard's 401 ("API key is not valid") on both the submission POST and the tracking GET — the routes are live and refusing; under Release 24 they did not exist (404). No live API key has been created and no live lead has been fired: the live key is Jerwin's step, and the joint live proof with the Website lane follows it.
+Backup: 0715fd56f6168a02a1bcf9a0854cd03e6d821a5a388cbc71037f858e8b7e80af — pre-r25-2026-12-07.sql.gz (98,763 bytes), the same-day pre-Release-25 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, User and Session tables present).
+Rollback: redeploy archive hsa-0969730-20261206.zip (Release 24). This release carries an additive migration (below); the new tables are ignored by the Release 24 code, with ONE caveat from the scenario hunt: if a LEAD DocumentSeries row has been created on live, the Release 24 Prisma client does not know that series — check before any rollback once leads exist.
+PRs: #515 (leads schema), #516 (intake endpoint), #517 (tracking reads), #518 (staff leads inbox), #519 (intake review fixes), #520 (idempotency replay fix) — all to staging — and #522 (release to main, including the APP_RELEASE 24 → 25 bump with its companion test pins and both release-branch fix rounds below).
+Migration: YES — 20261206183000_add_lead_tables, additive only (the new Lead tables); applied on live by the build's `prisma migrate deploy` step.
+Review: the leads train passed the full gate per PR on staging (PR #520 at head 60b4372d: Actions verify run 47739147024 SUCCESS), and the joint test fire with the Website lane passed all 9 cases against staging (real submission 201 + reference; replay with fresh per-attempt fields deduped, never 409, no serial consumed; same-key/changed-body 409 with the exact contract body; concurrent double-submit produced exactly one lead; tracking and timeline shapes exact; the /track page rendered against the real response; the Slice 3 cart re-walk passed; sends fail closed with no key). On PR #522 the cold review was CLEAR and the scenario hunt found one Major (M1, admin-triggered, in the leads tracking/settings area) — fixed on the release branch (73604617); the delta passes on that fix found a flaw in the fix itself (M1-F1: the pin sat in the shared settings schema, where an already-stored value could clash with it) — fixed in round 2, and delta round 2 closed CLEAR on both passes at the merged head. Noted Minors are recorded in PR #522 and do not block.
+The unlock for this release: Jerwin's "approve all" on 2026-12-07, given after the joint test fire passed. The website side already carries the sender (their PR #132, dormant in their v9.6); the chain goes live when Jerwin creates the live leads key in Settings → API Keys and the value is placed in the website's hPanel env — until then the intake sits dormant.
+
+### Added
+- The website leads intake: POST /api/v1/gateway/submissions accepts the website's lead submissions (quote requests, contact enquiries, callback requests, quick RFQs) under a Bearer API key holding the new leads:write scope, behind the existing API guard. An Idempotency-Key is required; an honest retry of the same submission returns the original reference instead of a duplicate or an error (#516, #520).
+- Public tracking reads for a lead reference — GET /api/v1/gateway/submissions/{ref}/tracking and GET /api/v1/timeline/public/references/{ref} — under the new leads:read scope, returning status and dates only (#517).
+- A staff Leads inbox in the ERP for the received leads, including the guarded proposal that matches a lead to an existing customer (#518).
+- Two new API key scopes, leads:write ("Leads — create (website intake)") and leads:read ("Leads — read tracking status"), so the website's key holds exactly those and nothing else (#515).
+
+### Changed
+- The sidebar release line now reads "Release 25" (APP_RELEASE 24 → 25 in `src/lib/release.ts`, in PR #522 with its companion test pins).
+- The API idempotency guard gained an opt-in exclusion list for per-attempt volatile fields; only the leads route uses it — the store-orders and customers routes still compare the full body exactly as before (#520).
+
+### Fixed
+- Honest website retries no longer hit a 409 wall: the idempotency comparison excludes the fields that legitimately change per attempt (the single-use Turnstile token, the anti-spam verification timestamp, the submitter IP, and the payload's submitted-at time), so a lost-response retry replays to the original lead; a changed stable field still conflicts with a 409 (#520).
+- Intake validation now matches the database columns exactly (length caps and integer ranges), so an oversized or out-of-range submission is refused with a clean 400 instead of a 500 that lost the lead; the inbox bulk change is capped and reported, and the customer-match cascade keeps its ambiguity guards (#519).
+- Two flaws caught by this release's own review passes and fixed on the release branch before deploy: the scenario hunt's Major in the leads tracking/settings area, and — found by the delta passes on the first fix — a pin placed in the shared settings schema that an already-stored value could clash with. The second fix round closed both; delta round 2 passed CLEAR (#522).
+
+### Removed
+- Nothing was removed: no feature, data, or setting was dropped by this release. Existing API routes are unchanged in behaviour, except for the opt-in idempotency exclusion that only the new leads route uses.
 ## Release 24 — Booklet serial release: an admin can free an orphaned booklet number (2026-12-06)
 
 Status: LIVE — deployed 2026-12-06.
