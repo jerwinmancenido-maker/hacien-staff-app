@@ -325,33 +325,43 @@ describe.skipIf(!hasDb)("store catalogue PR 4 (db)", () => {
     const supplier = await makeSupplier();
     const slug = `cat-${tag()}`;
     const vocab = await getVocabularyEditorState();
-    if (!vocab.slugs.includes(slug)) await saveVocabulary(admin as never, [...vocab.slugs, slug], vocab.baseVersionId);
-    const t = tag();
-    const item = await db.item.create({
-      data: { name: `PR4 Scrub Widget ${t}`, brand: "Acme", model: `W-${t}`, category: "Tools", sku: `SKU-${t}`, unit: "pc", kind: "GOODS", active: true },
-    });
-    const record = await svc.createRecord(
-      {
-        itemId: item.id,
-        publicShortDescription: "A sturdy widget.",
-        publicLongDescription: "The long story of the widget.",
-        seoTitle: "Widget — HACIEN",
-        seoDescription: "Buy the widget from HACIEN.",
-        availability: "ORDERABLE",
-        priceState: "INDICATIVE",
-        sellingPrice: "100.00",
-        storeCategorySlug: slug,
-        productSlug: `widget-${t}`,
-      } as never,
-      admin,
-    );
-    await svc.upsertPhoto(record.id, { storageKey: `c${tag()}${tag()}${tag()}${tag()}`, altText: "The widget on a bench" } as never, admin);
-    expect((await svc.explicitPublish(record.id, admin)).published).toBe(true);
-    await expect(svc.upsertSpec(record.id, { label: "Source", value: `Supplied by ${supplier.name}` }, admin)).rejects.toThrowError(
-      /supplier name/,
-    );
-    const ok = await svc.upsertSpec(record.id, { label: "Weight", value: "1 kg" }, admin);
-    expect(ok.label).toBe("Weight");
+    // The vocabulary is global settings state shared by every suite on
+    // this DB (the hazard pr2's restore discipline names): hand back the
+    // exact prior list even if this test fails mid-way, or later suites
+    // publish against a vocabulary that no longer holds their slugs.
+    const priorSlugs = [...vocab.slugs];
+    try {
+      if (!vocab.slugs.includes(slug)) await saveVocabulary(admin as never, [...vocab.slugs, slug], vocab.baseVersionId);
+      const t = tag();
+      const item = await db.item.create({
+        data: { name: `PR4 Scrub Widget ${t}`, brand: "Acme", model: `W-${t}`, category: "Tools", sku: `SKU-${t}`, unit: "pc", kind: "GOODS", active: true },
+      });
+      const record = await svc.createRecord(
+        {
+          itemId: item.id,
+          publicShortDescription: "A sturdy widget.",
+          publicLongDescription: "The long story of the widget.",
+          seoTitle: "Widget — HACIEN",
+          seoDescription: "Buy the widget from HACIEN.",
+          availability: "ORDERABLE",
+          priceState: "INDICATIVE",
+          sellingPrice: "100.00",
+          storeCategorySlug: slug,
+          productSlug: `widget-${t}`,
+        } as never,
+        admin,
+      );
+      await svc.upsertPhoto(record.id, { storageKey: `c${tag()}${tag()}${tag()}${tag()}`, altText: "The widget on a bench" } as never, admin);
+      expect((await svc.explicitPublish(record.id, admin)).published).toBe(true);
+      await expect(svc.upsertSpec(record.id, { label: "Source", value: `Supplied by ${supplier.name}` }, admin)).rejects.toThrowError(
+        /supplier name/,
+      );
+      const ok = await svc.upsertSpec(record.id, { label: "Weight", value: "1 kg" }, admin);
+      expect(ok.label).toBe("Weight");
+    } finally {
+      const now = await getVocabularyEditorState();
+      if (now.slugs.join("\n") !== priorSlugs.join("\n")) await saveVocabulary(admin as never, priorSlugs, now.baseVersionId);
+    }
   });
 
   it("the shared Activity component renders no specSource marker for a view-only user, nor with no viewer at all", async () => {
