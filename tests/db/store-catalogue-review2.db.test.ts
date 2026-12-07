@@ -61,7 +61,7 @@ function makeTwinPair() {
   // deterministically produce [base, base-2] — generateProductSlug
   // appends -2 on a snapshot hit, and nextSlugCandidate appends -2
   // from a letter-ending base on a snapshot miss.
-  const t = tag().replace(/[0-9]/g, (d) => "abcdefghij"[Number(d)]);
+  const t = tag().replace(/[0-9]/g, (d) => "abcdefghij".charAt(Number(d)));
   const name = `Twin Widget ${t}`;
   const baseSlug = slugify(`Acme TW-1 ${name}`);
   async function makeTwinItem() {
