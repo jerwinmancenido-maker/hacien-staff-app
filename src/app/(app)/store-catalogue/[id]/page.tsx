@@ -1,0 +1,193 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requirePagePermission } from "@/lib/auth/current-user";
+import { can } from "@/lib/permissions";
+import { formatPeso } from "@/lib/format";
+import { getSettingsSnapshot } from "@/lib/settings";
+import { getCatalogueEditData, listingState } from "@/lib/store-catalogue/views";
+import { Chip, PageHeader } from "@/components/ui";
+import { RecordBreadcrumbLabel } from "@/components/Sidebar";
+import { CatalogueEditForm, type CatalogueFormRecord } from "@/components/store-catalogue/CatalogueEditForm";
+import { CatalogueRecordActions } from "@/components/store-catalogue/CatalogueRecordActions";
+import { saveCatalogueRecordAction } from "../actions";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Catalogue record edit (catalogue plan §4.3): the record's scalar
+ * fields + price/priceState through the PR 1 service, the intent switch
+ * state in the settled texts, publish / unpublish / hide / unhide with
+ * the service's refusals shown as named issues, and the readiness
+ * checklist — publishIssues rendered as blocking vs warnings. Until
+ * PR 3 (photos) lands, NO record can publish: the missing photo is a
+ * blocking issue, shown honestly in the checklist — expected, not an
+ * error state. Specs/photos/preview/history editing are PR 3–4.
+ */
+export default async function StoreCatalogueEditPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requirePagePermission("view");
+  const { id } = await params;
+  const data = await getCatalogueEditData(id);
+  if (!data) notFound();
+  const { record, issues, collisionChip } = data;
+  const item = record.item;
+  const canEdit = can(user, "edit_data");
+  const canApprove = can(user, "approve");
+  const state = listingState(record, item);
+  const snapshot = await getSettingsSnapshot();
+  const vocabulary = snapshot.settings.storeCatalogue.categoryVocabulary;
+
+  const formRecord: CatalogueFormRecord = {
+    id: record.id,
+    shelf: record.shelf,
+    everPublished: record.everPublished,
+    publishedAt: record.publishedAt?.toISOString() ?? null,
+    updatedAt: record.updatedAt.toISOString(),
+    sellingPrice: record.sellingPrice != null ? record.sellingPrice.toFixed(2) : null,
+    priceState: record.priceState,
+    availability: record.availability,
+    specSource: canEdit ? record.specSource : null,
+    publicShortDescription: record.publicShortDescription,
+    publicLongDescription: record.publicLongDescription,
+    storeCategorySlug: record.storeCategorySlug,
+    seoTitle: record.seoTitle,
+    seoDescription: record.seoDescription,
+    productSlug: record.productSlug,
+    searchTerms: record.searchTerms,
+    planName: record.planName,
+    publisher: record.publisher,
+    termOptionsText: Array.isArray(record.termOptions) ? record.termOptions.map(String).join(", ") : "",
+    seatsMin: record.seatsMin,
+    seatsMax: record.seatsMax,
+    seatsStep: record.seatsStep,
+    billingShape: record.billingShape,
+    renewalBehaviour: record.renewalBehaviour,
+  };
+
+  const displayName = record.planName ?? item?.name ?? "Catalogue record";
+  // The settled gate-empty IN PREPARATION text (detail plan §5.2).
+  const stateNote =
+    state.key === "in_preparation" && issues.blocking.length === 0
+      ? "In preparation — no missing items; publishes on the next qualifying save"
+      : state.label;
+
+  return (
+    <>
+      <RecordBreadcrumbLabel label={displayName} />
+      <PageHeader
+        title={displayName}
+        subtitle={item ? [item.brand, item.model, item.sku ? `SKU ${item.sku}` : null].filter(Boolean).join(" · ") || "Store listing" : "Subscription plan record"}
+        actions={
+          <>
+            <Chip tone={state.key === "live" ? "green" : state.key === "deactivated" ? "red" : state.key === "in_preparation" ? "amber" : "grey"}>
+              {stateNote}
+            </Chip>
+            {item && (
+              <Link className="btn btn-secondary" href={`/items/${item.id}`}>
+                Edit item →
+              </Link>
+            )}
+            <Link className="btn btn-secondary" href="/store-catalogue">
+              ← Back to catalogue
+            </Link>
+          </>
+        }
+      />
+
+      {collisionChip && (
+        <div className="alert warn" role="alert">
+          This listing was unpublished because another live listing — {collisionChip.holderName ?? "a listing that has since changed"} —
+          now uses its SKU. Resolve the clash, then publish it again; publishing clears this note.
+        </div>
+      )}
+      {record.publishedAt && item && (
+        <p className="small faint">SKU locked while published — unpublish to change it (on the Item).</p>
+      )}
+      {record.priceState === "FIRM" && !canApprove && (
+        <div className="alert warn" role="alert">
+          Firm record — changes need an Approver to save.
+        </div>
+      )}
+
+      <div className="card">
+        <h2>Listing state</h2>
+        <p>
+          <strong>{stateNote}</strong>
+          {record.itemId != null && (
+            <span className="small faint">
+              {" "}
+              — the switch is the intent; the listing goes live only when the readiness list below is complete and an
+              Approver publishes it (or saves with the switch on).
+            </span>
+          )}
+        </p>
+        <CatalogueRecordActions
+          id={record.id}
+          published={!!record.publishedAt}
+          hidden={record.availability === "HIDDEN"}
+          intentOn={record.showOnWebsite}
+          canEdit={canEdit}
+          canApprove={canApprove}
+        />
+        <h3>Readiness — what publishing still needs</h3>
+        {issues.blocking.length === 0 ? (
+          <p className="small">Nothing blocking — this listing can publish.</p>
+        ) : (
+          <ul>
+            {issues.blocking.map((issue) => (
+              <li key={issue.code}>{issue.message}</li>
+            ))}
+          </ul>
+        )}
+        {issues.blocking.some((i) => i.code === "photo_missing") && (
+          <p className="small faint">
+            Photos arrive in the next build step (PR 3) — until then every listing shows the photo as still needed.
+            That is expected, not an error.
+          </p>
+        )}
+        {issues.warnings.length > 0 && (
+          <>
+            <h3>Advisory — never blocks publishing</h3>
+            <ul>
+              {issues.warnings.map((issue) => (
+                <li key={issue.code}>{issue.message}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+
+      <div className="card">
+        <CatalogueEditForm
+          record={formRecord}
+          action={saveCatalogueRecordAction.bind(null, record.id)}
+          canEdit={canEdit}
+          canSeeInternal={canEdit}
+          vocabulary={[...vocabulary]}
+          itemDefaultPrice={canEdit && item?.defaultUnitPrice != null ? formatPeso(item.defaultUnitPrice) : null}
+        />
+      </div>
+
+      {item && (
+        <div className="card">
+          <h2>Item identity (read-only here)</h2>
+          <dl className="kv kv-grid">
+            <dt>Name</dt>
+            <dd>{item.name}</dd>
+            <dt>Brand / model</dt>
+            <dd>{[item.brand, item.model].filter(Boolean).join(" · ") || "—"}</dd>
+            <dt>SKU</dt>
+            <dd>{item.sku ?? "—"}</dd>
+            <dt>Unit</dt>
+            <dd>{item.unit}</dd>
+            <dt>Active</dt>
+            <dd>{item.active ? "Yes" : "No — deactivated"}</dd>
+          </dl>
+          <p className="small faint">
+            Identity is edited on the Item, never duplicated here.{" "}
+            <Link href={`/items/${item.id}`}>Edit item →</Link>
+          </p>
+        </div>
+      )}
+    </>
+  );
+}

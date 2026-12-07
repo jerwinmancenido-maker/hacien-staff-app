@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { can, canSeeCosts } from "@/lib/permissions";
@@ -64,6 +65,10 @@ export default async function ItemPage({
         <ListQueryLink className="btn secondary" href="/items">
           ← Back to items
         </ListQueryLink>
+        {" "}
+        <Link className="btn secondary" href={`/store-catalogue/by-item/${item.id}`}>
+          Store catalogue →
+        </Link>
       </p>
       <PillTabs
         active={tab}
