@@ -29,6 +29,9 @@ type GuardOpts = {
   permission?: Permission;
   /** Claimed writes require Idempotency-Key. */
   idempotency?: "required";
+  /** Dot paths the idempotency body comparison ignores (opt-in per route;
+   * see hashRequestBody). Default: the whole body counts. */
+  idempotencyExcludePaths?: readonly string[];
 };
 
 /** Reject request bodies larger than this (content-length and actual bytes). */
@@ -123,7 +126,7 @@ export async function withApi(req: NextRequest, opts: GuardOpts, handler: (ctx: 
         logId,
         apiKeyId: auth.apiKeyId,
         idempotencyKey,
-        requestHash: hashRequestBody(body),
+        requestHash: hashRequestBody(body, opts.idempotencyExcludePaths),
         method,
         path,
       });

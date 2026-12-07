@@ -35,6 +35,23 @@ import { TIME_ZONE } from "../format";
 import { isValidEmail } from "../messaging/phone";
 import { getSettingsSnapshot } from "../settings";
 
+/**
+ * The idempotency body comparison for this route ignores these paths
+ * (guard opt-in, passed by the submissions route). The website derives
+ * its Idempotency-Key from the submission's stable content but rebuilds
+ * the envelope per attempt: a Turnstile token is single-use, the
+ * anti-spam block is re-minted (verifiedAt), the submitter ip can change
+ * between networks, and the payload carries a fresh submittedAt stamp.
+ * Excluding exactly those paths makes a volatile-only retry replay
+ * instead of conflicting; every other field still counts.
+ */
+export const LEAD_IDEMPOTENCY_EXCLUDE_PATHS = [
+  "turnstileToken",
+  "antiSpamVerification",
+  "submitterContext",
+  "payload.submittedAt",
+] as const;
+
 /** Soft-duplicate window: a second key with the same email + type inside
  *  24 h is flagged, never refused (plan §2.1; leads-local constant). */
 export const LEAD_DUPLICATE_WINDOW_MS = 24 * 60 * 60 * 1000;

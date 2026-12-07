@@ -27,9 +27,59 @@ type IdempotencyRow = {
   at: Date;
 };
 
-/** Same body with different key order hashes the same. */
-export function hashRequestBody(body: unknown): string {
-  return createHash("sha256").update(canonical(body)).digest("hex");
+/**
+ * Same body with different key order hashes the same. With `excludePaths`
+ * (opt-in, per route) the hash covers a projection of the body with those
+ * dot paths removed — for senders that rebuild per-attempt values under a
+ * stable Idempotency-Key. Without the option the whole body counts, as
+ * every route before the leads intake assumed.
+ */
+export function hashRequestBody(body: unknown, excludePaths?: readonly string[]): string {
+  const projected = excludePaths && excludePaths.length > 0 ? projectExcluding(body, excludePaths) : body;
+  return createHash("sha256").update(canonical(projected)).digest("hex");
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function cloneJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneJson);
+  if (isPlainRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = cloneJson(v);
+    return out;
+  }
+  return value;
+}
+
+/**
+ * A copy of the body with the named dot paths removed. Only the exact
+ * paths named are removed — the same key nested anywhere else still
+ * counts — a path that does not resolve (missing key, or a non-object in
+ * the way) removes nothing, and a non-object body is returned unchanged
+ * so the comparison falls back to the whole body.
+ */
+function projectExcluding(body: unknown, excludePaths: readonly string[]): unknown {
+  if (!isPlainRecord(body)) return body;
+  const root = cloneJson(body) as Record<string, unknown>;
+  for (const path of excludePaths) {
+    const parts = path.split(".").filter(Boolean);
+    const last = parts[parts.length - 1];
+    if (!last) continue;
+    let node = root;
+    let resolved = true;
+    for (const part of parts.slice(0, -1)) {
+      const next = node[part];
+      if (!isPlainRecord(next)) {
+        resolved = false;
+        break;
+      }
+      node = next;
+    }
+    if (resolved) delete node[last];
+  }
+  return root;
 }
 
 /**

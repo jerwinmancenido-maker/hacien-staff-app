@@ -20,6 +20,7 @@ const env = vi.hoisted(() => {
 import { POST as postLead } from "@/app/api/v1/gateway/submissions/route";
 import { API_BODY_MAX_BYTES } from "@/lib/api/guard";
 import { hashRequestBody, IDEMPOTENCY_TTL_MS } from "@/lib/api/idempotency";
+import { LEAD_IDEMPOTENCY_EXCLUDE_PATHS } from "@/lib/leads/intake";
 import { generateApiKey } from "@/lib/api/keys";
 import { db } from "@/lib/db";
 import { makeUser, tag } from "./fixtures";
@@ -372,6 +373,111 @@ describe("leads intake", () => {
     expect((await conflict.json()).error.code).toBe("idempotency_conflict");
   });
 
+  it("replays a retry that differs only in the Turnstile token", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const first = await postLead(
+      request(key.token, { body: envelope(chatQuotePayload(t), { turnstileToken: "token-attempt-1" }), idem }),
+    );
+    expect(first.status).toBe(201);
+    const firstJson = await first.json();
+    // The website rebuilds the envelope per attempt and a Turnstile token is
+    // single-use, so the retry necessarily carries a different one.
+    const retry = await postLead(
+      request(key.token, { body: envelope(chatQuotePayload(t), { turnstileToken: "token-attempt-2" }), idem }),
+    );
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("idempotency-replayed")).toBe("true");
+    expect(await retry.json()).toEqual(firstJson);
+    expect(await db.lead.count({ where: { email: `quote-${t}@example.com` } })).toBe(1);
+  });
+
+  it("replays a retry that differs only in antiSpamVerification.verifiedAt", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const antiSpam = (verifiedAt: string) => ({
+      antiSpamVerification: { verifiedAt, hostname: "haciensolutions.com" },
+    });
+    const first = await postLead(
+      request(key.token, { body: envelope(chatQuotePayload(t), antiSpam("2026-12-07T01:00:00.000Z")), idem }),
+    );
+    expect(first.status).toBe(201);
+    const firstJson = await first.json();
+    const retry = await postLead(
+      request(key.token, { body: envelope(chatQuotePayload(t), antiSpam("2026-12-07T01:00:07.000Z")), idem }),
+    );
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("idempotency-replayed")).toBe("true");
+    expect(await retry.json()).toEqual(firstJson);
+    expect(await db.lead.count({ where: { email: `quote-${t}@example.com` } })).toBe(1);
+  });
+
+  it("replays a retry that differs only in submitterContext.ip", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const first = await postLead(request(key.token, { body: envelope(chatQuotePayload(t)), idem }));
+    expect(first.status).toBe(201);
+    const firstJson = await first.json();
+    // A retry from a mobile network can arrive from a different address.
+    const retry = await postLead(
+      request(key.token, {
+        body: envelope(chatQuotePayload(t), { submitterContext: { ip: "198.51.100.7", formType: "chat" } }),
+        idem,
+      }),
+    );
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("idempotency-replayed")).toBe("true");
+    expect(await retry.json()).toEqual(firstJson);
+    expect(await db.lead.count({ where: { email: `quote-${t}@example.com` } })).toBe(1);
+  });
+
+  it("replays a retry that differs only in payload.submittedAt", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const stamped = (submittedAt: string) => ({ ...chatQuotePayload(t), submittedAt });
+    const first = await postLead(request(key.token, { body: envelope(stamped("2026-12-07T01:00:00.000Z")), idem }));
+    expect(first.status).toBe(201);
+    const firstJson = await first.json();
+    const retry = await postLead(request(key.token, { body: envelope(stamped("2026-12-07T01:00:05.000Z")), idem }));
+    expect(retry.status).toBe(201);
+    expect(retry.headers.get("idempotency-replayed")).toBe("true");
+    expect(await retry.json()).toEqual(firstJson);
+    expect(await db.lead.count({ where: { email: `quote-${t}@example.com` } })).toBe(1);
+  });
+
+  it("still conflicts when a retry changes a stable field (email)", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const idem = idemKey();
+    const first = await postLead(
+      request(key.token, { body: envelope(chatQuotePayload(t), { turnstileToken: "token-attempt-1" }), idem }),
+    );
+    expect(first.status).toBe(201);
+    const conflict = await postLead(
+      request(key.token, {
+        body: envelope({ ...chatQuotePayload(t), email: `other-${t}@example.com` }, { turnstileToken: "token-attempt-2" }),
+        idem,
+      }),
+    );
+    expect(conflict.status).toBe(409);
+    expect((await conflict.json()).error.code).toBe("idempotency_conflict");
+    expect(await db.lead.count({ where: { email: `other-${t}@example.com` } })).toBe(0);
+  });
+
   it("answers 409 while the same key is still in progress", async () => {
     if (!env.hasDb) return;
     const admin = await makeUser("costs");
@@ -387,7 +493,8 @@ describe("leads intake", () => {
         status: 0,
         kind: "write",
         idempotencyKey: idem,
-        requestHash: hashRequestBody(body),
+        // The hash the route itself stores for this body (projection applied).
+        requestHash: hashRequestBody(body, LEAD_IDEMPOTENCY_EXCLUDE_PATHS),
         at: new Date(),
       },
     });
