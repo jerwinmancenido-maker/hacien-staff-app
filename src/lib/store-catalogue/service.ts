@@ -973,8 +973,23 @@ export class StoreCatalogueService {
     opts: { surface: "panel" | "list" },
   ): Promise<SwitchResult> {
     const record = await db.$transaction(async (tx) => {
+      // The entry lock comes FIRST and kind/active are re-verified under
+      // it (the same treatment publish/unpublish got in fix 5): a kind
+      // edit to SERVICES or a deactivation that commits first WINS — its
+      // transaction holds this lock while it retires the record — so
+      // intent never lands on a retired record or a deactivated product
+      // off a stale pre-transaction read.
+      await lockCatalogueEntry(tx, id);
       const fresh = await loadRecord(tx, id);
       this.assertIntentSwitchApplies(fresh);
+      if (fresh.item && fresh.item.kind !== "GOODS") {
+        throw new CatalogueRuleError("Services are not store products — they have no website listing.");
+      }
+      if (fresh.item && !fresh.item.active) {
+        throw new CatalogueRuleError(
+          "This product is deactivated — reactivate it before switching its listing on.",
+        );
+      }
       return this.applyIntentOn(tx, fresh, actor);
     });
     if (opts.surface === "list" || record.itemId == null) {

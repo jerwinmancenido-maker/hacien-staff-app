@@ -44,17 +44,32 @@ export function ItemWebsiteSwitch({
   const router = useRouter();
   const [state, setState] = useState<FormState>({});
   const [pending, setPending] = useState(false);
+  // The confirm kind the SERVER armed after a stale render (the record
+  // became published after this page rendered): the next click confirms
+  // against the current state, not the rendered one (T7).
+  const [armedKind, setArmedKind] = useState<Exclude<WebsiteSwitchConfirm, null> | null>(null);
   const action = surface === "panel" ? setItemWebsiteIntentFromPanelAction : setItemWebsiteIntentFromListAction;
   const disabled = pending || (!intentOn && disableOn);
 
   async function onClick() {
-    if (intentOn && offConfirm && !window.confirm(CONFIRM_TEXT[offConfirm])) return;
+    const kind = armedKind ?? offConfirm;
+    if (intentOn && kind && !window.confirm(CONFIRM_TEXT[kind])) return;
     setPending(true);
-    const res = await action(itemId, !intentOn);
-    signalSessionExpired(res);
-    setPending(false);
-    setState(res);
-    if (res.ok) router.refresh();
+    try {
+      const res = await action(itemId, !intentOn, !!kind);
+      signalSessionExpired(res);
+      setState(res);
+      if (res.confirmKind) {
+        setArmedKind(res.confirmKind as Exclude<WebsiteSwitchConfirm, null>);
+      } else if (res.ok) {
+        setArmedKind(null);
+        router.refresh();
+      }
+    } catch {
+      setState({ message: "Something went wrong — reload the page and try again." });
+    } finally {
+      setPending(false);
+    }
   }
 
   return (

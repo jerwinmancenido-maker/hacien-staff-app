@@ -135,3 +135,26 @@ describe("websiteOffConfirm", () => {
     expect(websiteOffConfirm(record({ publishedAt: new Date() }), inactiveGoods)).toBe("not_served_deactivated");
   });
 });
+
+describe("websitePanelState — deactivated product, in preparation", () => {
+  it("names the other missing items without double-counting the deactivation", () => {
+    const state = websitePanelState(
+      record({ showOnWebsite: true }),
+      inactiveGoods,
+      issues([
+        { code: "photo_missing", message: "Add at least one photo before this can publish." },
+        { code: "item_inactive", message: "The product is deactivated." },
+      ]),
+    );
+    expect(state.text).toBe("In preparation — missing: photo");
+  });
+
+  it("deactivation alone is not a 'missing item' — the gate-empty string stands (the panel note covers deactivation)", () => {
+    const state = websitePanelState(
+      record({ showOnWebsite: true }),
+      inactiveGoods,
+      issues([{ code: "item_inactive", message: "The product is deactivated." }]),
+    );
+    expect(state.text).toBe("In preparation — no missing items; publishes on the next qualifying save");
+  });
+});

@@ -20,7 +20,19 @@ import { ItemWebsiteSwitch } from "@/components/ItemWebsiteSwitch";
  */
 export async function ItemWebsitePanel({ item, canEdit }: { item: Item; canEdit: boolean }) {
   const record = await db.storeCatalogueItem.findUnique({ where: { itemId: item.id } });
-  const issues = record && item.kind === "GOODS" ? await svc.publishIssues(record.id) : null;
+  // The gate evaluation must never take the whole Item page down: a
+  // settings/gate failure degrades the panel to the plain state with a
+  // pointer to the catalogue screen, and the trading form above keeps
+  // working.
+  let issues: Awaited<ReturnType<typeof svc.publishIssues>> | null = null;
+  let issuesFailed = false;
+  if (record && item.kind === "GOODS") {
+    try {
+      issues = await svc.publishIssues(record.id);
+    } catch {
+      issuesFailed = true;
+    }
+  }
   const state = websitePanelState(record, item, issues);
 
   // OFF on a published record asks first (T7/T8): the 404 wording when
@@ -35,9 +47,16 @@ export async function ItemWebsitePanel({ item, canEdit }: { item: Item; canEdit:
         <strong>{state.text}</strong>
       </p>
       {state.ignoredNote && <p className="small faint">{state.ignoredNote}</p>}
+      {issuesFailed && (
+        <p className="small faint">The readiness check could not run just now — open Complete website details to see the missing items.</p>
+      )}
       {item.kind === "SERVICES" ? (
         <>
-          <p className="small faint">Services are not store products — this product has no website listing and no switch.</p>
+          <p className="small faint">
+            {record?.publishedAt
+              ? "Services are not store products — this record is still marked live on the website. Retire it from the Store Catalogue screen."
+              : "Services are not store products — this product has no website listing and no switch."}
+          </p>
           {record && (
             <p className="small">
               <Link href={`/store-catalogue/${record.id}`}>Open the catalogue record →</Link>

@@ -172,7 +172,7 @@ run("E2 — the Item-side switch actions", () => {
     const pub = await svc.explicitPublish(record.id, admin as never);
     expect(pub.published).toBe(true);
     const before = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
-    const res = await setItemWebsiteIntentFromListAction(item.id, false);
+    const res = await setItemWebsiteIntentFromListAction(item.id, false, true);
     expect(res.ok).toBe(true);
     const fresh = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
     expect(fresh!.publishedAt).toBeNull();
@@ -190,7 +190,7 @@ run("E2 — the Item-side switch actions", () => {
     await setItemActiveWithReport(item.id, false, admin.id);
     const deactivated = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
     expect(deactivated!.publishedAt).not.toBeNull(); // T9: published state preserved
-    const res = await setItemWebsiteIntentFromListAction(item.id, false);
+    const res = await setItemWebsiteIntentFromListAction(item.id, false, true);
     expect(res.ok).toBe(true);
     const fresh = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
     expect(fresh!.publishedAt).toBeNull();
@@ -251,5 +251,54 @@ run("E2 — the create form's Show-on-website switch (§5.2)", () => {
     const item = await db.item.findFirst({ where: { name } });
     expect(item).not.toBeNull();
     expect(await db.storeCatalogueItem.findUnique({ where: { itemId: item!.id } })).toBeNull();
+  });
+});
+
+run("setIntentOn re-verifies kind and active under the entry lock", () => {
+  it("refuses when the Item has become SERVICES since the record was created — intent and disposition untouched", async () => {
+    const admin = await asUser("costs");
+    const { item, record } = await publishableItem(admin);
+    // The kind edit won the race: the Item is SERVICES by the time the
+    // switch-ON lands (its retirement already forced intent OFF).
+    await db.item.update({ where: { id: item.id }, data: { kind: "SERVICES" } });
+    await expect(svc.setIntentOn(record.id, admin as never, { surface: "list" })).rejects.toThrow(
+      /Services are not store products/,
+    );
+    const after = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
+    expect(after?.showOnWebsite).toBe(false);
+  });
+
+  it("refuses when the Item has been deactivated — intent untouched", async () => {
+    const admin = await asUser("costs");
+    const { item, record } = await publishableItem(admin);
+    await db.item.update({ where: { id: item.id }, data: { active: false } });
+    await expect(svc.setIntentOn(record.id, admin as never, { surface: "list" })).rejects.toThrow(/deactivated/);
+    const after = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
+    expect(after?.showOnWebsite).toBe(false);
+  });
+});
+
+run("switch OFF on a live record is confirmed at submit time (T7)", () => {
+  it("an unconfirmed OFF against a NOW-live record changes nothing and arms the confirmation; a confirmed OFF unpublishes", async () => {
+    const admin = await asUser("costs");
+    const { item, record } = await publishableItem(admin);
+    await svc.setIntentOn(record.id, admin as never, { surface: "list" });
+    const pub = await svc.explicitPublish(record.id, admin as never);
+    expect(pub.published).toBe(true);
+
+    // The stale-render click: OFF with no confirmation — nothing changes.
+    const first = await setItemWebsiteIntentFromListAction(item.id, false);
+    expect(first.ok).toBeFalsy();
+    expect(first.confirmKind).toBe("live");
+    const still = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
+    expect(still?.publishedAt).not.toBeNull();
+    expect(still?.showOnWebsite).toBe(true);
+
+    // The confirmed second press takes it down.
+    const second = await setItemWebsiteIntentFromListAction(item.id, false, true);
+    expect(second.ok).toBe(true);
+    const after = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
+    expect(after?.publishedAt).toBeNull();
+    expect(after?.showOnWebsite).toBe(false);
   });
 });

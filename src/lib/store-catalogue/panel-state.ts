@@ -85,19 +85,17 @@ export function websitePanelState(
     case "deactivated":
       return { key: base.key, text: "Not showing — product deactivated", ignoredNote, showSwitch };
     case "in_preparation": {
-      if (!item.active) {
-        const missing = missingLabels(issues);
-        return {
-          key: base.key,
-          text: `In preparation — the product is deactivated, so it can't publish yet${missing.length ? `. Missing: ${missing.join(", ")}` : ""}`,
-          ignoredNote,
-          showSwitch,
-        };
-      }
       // Without gate data (the Items-list row) the plain state stands;
       // the panel passes real issues and gets the settled strings.
       if (!issues) return { key: base.key, text: "In preparation", ignoredNote, showSwitch };
-      const missing = missingLabels(issues);
+      // A deactivated product's item_inactive issue is NOT a "missing
+      // item" in this list: the panel's own deactivation note (and the
+      // T9 string for the published case) already carries it — naming
+      // it here too would double-count it in one sentence.
+      const effective = item.active
+        ? issues
+        : { ...issues, blocking: issues.blocking.filter((i) => i.code !== "item_inactive") };
+      const missing = missingLabels(effective);
       return {
         key: base.key,
         text: missing.length

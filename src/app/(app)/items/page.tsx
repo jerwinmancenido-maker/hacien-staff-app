@@ -147,7 +147,10 @@ export default async function ItemsPage({
                       {item.details ? <div className="small faint">{item.details}</div> : null}
                       <div className="small" data-no-row-click>
                         {item.kind === "SERVICES" ? (
-                          <span className="faint">—</span>
+                          <>
+                            <span className="faint">—</span>{" "}
+                            <Link href={`/store-catalogue/by-item/${item.id}`}>Store catalogue →</Link>
+                          </>
                         ) : (
                           <>
                             <span className="faint">
