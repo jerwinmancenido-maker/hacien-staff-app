@@ -1,21 +1,24 @@
 "use client";
 
 /**
- * Settings catalog renderer — PR 0 spike.
+ * Settings catalog renderer.
  *
  * A thin registry: each catalog name maps to a wrapper over the app's
  * existing React component or pattern, so rendering (and all MASTER
  * v1.5 styling) stays inside the app's own components. Specs carry
  * structure, bindings and action names only.
  *
- * Spike scope (plan §3): the §6.1 Users surface. Row-template entries
- * (PrimaryCell / ChipSet / RowMenu) are interpreted by the RecordList
- * wrapper, the same way RecordList itself renders a row's avatar,
- * title, chips and menu from a RecordItem. Bespoke existing cards whose
- * internals are not decomposed into catalog children (the Access review
- * card) are supplied by the host through `hostContent`, keyed by spec
- * node id — the registry resolves the node to the existing component
- * that realizes it today. PR 1 settles the foundation pattern.
+ * Row-template entries (PrimaryCell / ChipSet / RowMenu) are
+ * interpreted by the RecordList wrapper, the same way RecordList
+ * itself renders a row's avatar, title, chips and menu from a
+ * RecordItem. Bespoke existing cards whose internals are not
+ * decomposed into catalog children (the Access review card) are
+ * supplied by the host through `hostContent`, keyed by spec node
+ * id — the registry resolves the node to the existing component
+ * that realizes it today. The PR 0 spike proved this renderer
+ * against the §6.1 Users spec (captures on file); its proof route
+ * was retired in PR 0's fix round. PR 1 builds the catalog
+ * foundation on this pattern.
  */
 
 import type { ReactNode } from "react";
