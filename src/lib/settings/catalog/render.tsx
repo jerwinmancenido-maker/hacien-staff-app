@@ -33,16 +33,6 @@
  * Bespoke existing cards whose internals are not decomposed into
  * catalog children (the Access review card) are supplied by the host
  * through `hostContent`, keyed by spec node id.
- *
- * The shell (PR 2) adds two host slots, both keyed off the shell node's
- * own id: `hostContent[<shell id>]` is the section body — the cards stay
- * host content until their own card PRs spec them (PRs 3-10) — rendered
- * inside the page column after the shell's spec children; and
- * `hostContent[`<shell id>:actions`]` is the header actions slot (the
- * users section's Add user button), rendered by the real PageHeader the
- * shell wrapper renders. The shell owns the layout structure: the
- * SectionNav child sits in the layout's nav column, every other child
- * (the SectionIntro) in the page column.
  */
 
 import type { ReactNode } from "react";
@@ -51,7 +41,7 @@ import { RecordList, type RecordItem } from "@/components/RecordList";
 import { FileInput } from "@/components/FileInput";
 import { ListPager } from "@/components/ListPager";
 import { DataTable, type Column as DataColumn, type Row as DataRow } from "@/components/DataTable";
-import { PageHeader, type ChipTone } from "@/components/ui";
+import type { ChipTone } from "@/components/ui";
 import {
   SETTINGS_CATALOG,
   type Binding,
@@ -185,31 +175,17 @@ function SettingsCardView({ node, ctx, groupKey }: ViewProps) {
   );
 }
 
-function SettingsShellView({ node, ctx }: ViewProps) {
+function SettingsShellView({ node, ctx, groupKey }: ViewProps) {
   const versionLine = str(resolveValue(node.props?.versionLine ?? "", ctx.model));
-  const children = (node.children ?? [])
-    .map((id) => ctx.byId.get(id))
-    .filter((c): c is SpecComponent => Boolean(c));
-  const navChildren = children.filter((c) => c.component === "SectionNav");
-  const pageChildren = children.filter((c) => c.component !== "SectionNav");
   return (
     <div className="settings-shell">
-      <PageHeader
-        title="Settings"
-        subtitle={versionLine}
-        actions={ctx.hostContent?.[`${node.id}:actions`]}
-      />
-      <div className="settings-layout">
-        {navChildren.map((c) => (
-          <NodeView key={c.id} node={c} ctx={ctx} />
-        ))}
-        <div className="settings-page">
-          {pageChildren.map((c) => (
-            <NodeView key={c.id} node={c} ctx={ctx} />
-          ))}
-          {ctx.hostContent?.[node.id]}
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Settings</h1>
+          <p className="small muted">{versionLine}</p>
         </div>
       </div>
+      <Children node={node} ctx={ctx} groupKey={groupKey} />
     </div>
   );
 }
@@ -226,7 +202,7 @@ function SectionNavView({ node, ctx }: ViewProps) {
         <Link
           key={item.key}
           href={`/settings?tab=${item.key}`}
-          className={`settings-nav-link${item.key === activeKey ? " active" : ""}`}
+          className={item.key === activeKey ? "active" : undefined}
         >
           {item.label}
         </Link>

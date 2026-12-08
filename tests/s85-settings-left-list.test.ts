@@ -6,10 +6,6 @@ import { describe, expect, it } from "vitest";
 import { desktopCss } from "./desktop-css";
 
 const page = readFileSync("src/app/(app)/settings/page.tsx", "utf8");
-// PR 2: the shell frame (nav, layout, intro) renders through the catalog
-// renderer now — its markup lives in render.tsx; page.tsx keeps the
-// section data and bodies.
-const render = readFileSync("src/lib/settings/catalog/render.tsx", "utf8");
 const css = desktopCss(readFileSync("src/app/globals.css", "utf8"));
 const form = (f: string) => readFileSync(`src/app/(app)/settings/${f}`, "utf8");
 
@@ -26,8 +22,8 @@ const SECTIONS = [
 describe("S-85 settings left list", () => {
   it("lists the seven sections in a left nav, not top pill tabs", () => {
     for (const label of SECTIONS) expect(page).toContain(`label: "${label}"`);
-    expect(render).toContain('className="settings-nav"');
-    expect(render).toContain('className="settings-layout"');
+    expect(page).toContain('className="settings-nav"');
+    expect(page).toContain('className="settings-layout"');
     expect(page).not.toContain("PillTabs");
     expect(page).not.toContain("settings-pill-tabs");
   });
@@ -49,7 +45,7 @@ describe("S-85 settings left list", () => {
   });
 
   it("shows a short plain help line per section", () => {
-    expect(render).toContain("settings-section-intro");
+    expect(page).toContain("settings-section-intro");
     expect(page).toContain("Records are never deleted.");
   });
 

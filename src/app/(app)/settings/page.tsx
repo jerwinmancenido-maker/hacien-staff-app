@@ -20,7 +20,7 @@ import {
   incomeTaxMethodSelectYears,
 } from "@/lib/tax/income-tax-method";
 import { RecordList, type RecordItem } from "@/components/RecordList";
-import { Chip, EmptyState } from "@/components/ui";
+import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { readableDiffValue } from "@/components/DiffView";
 import { PlusIcon } from "@/components/Icons";
 import { SettingsForm } from "./SettingsForm";
@@ -38,8 +38,6 @@ import { ApiKeysTab, type ApiKeyRow } from "./ApiKeysTab";
 import { listApiKeys } from "@/lib/api/keys-admin";
 import { apiKeyPepper } from "@/lib/api/keys";
 import { API_BOT_EMAIL } from "@/lib/api/bot-user";
-import { SpecSurface } from "@/lib/settings/catalog/render";
-import { settingsShellModel, settingsShellSpec } from "@/lib/settings/catalog/specs/shell";
 
 // S-85: Settings is a left list of sections. Old ?tab= keys still resolve
 // to their section, so bookmarks and links keep working.
@@ -95,15 +93,32 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const businesses = section === "businesses" ? await listBusinesses() : [];
   const save = (key: string) => saveSettingsAction.bind(null, key);
 
-  const activeSection = SECTIONS.find((t) => t.key === section) ?? SECTIONS[0];
-  const versionLine = `Version ${snap.version} · in effect since ${formatDateTime(snap.effectiveFrom)}. Every save makes a new version; existing documents keep theirs.`;
-  // PR 2: the frame — shell, section nav, section intro — renders from
-  // the settings.shell spec through the catalog renderer. The section
-  // bodies stay host content under the shell's id until their own card
-  // PRs spec them (PRs 3-10); the header's Add user button rides the
-  // shell's actions slot.
-  const body = (
-    <>
+  return (
+    <div className="settings-shell">
+      <PageHeader
+        title="Settings"
+        subtitle={`Version ${snap.version} · in effect since ${formatDateTime(snap.effectiveFrom)}. Every save makes a new version; existing documents keep theirs.`}
+        actions={
+          section === "users" && (
+            <Link className="btn" href="/settings/users/new">
+              <PlusIcon /> Add user
+            </Link>
+          )
+        }
+      />
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Settings sections">
+          {SECTIONS.map((t) => (
+            <Link key={t.key} className={`settings-nav-link${section === t.key ? " active" : ""}`} href={`/settings?tab=${t.key}`}>
+              {t.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="settings-page">
+          <div className="card settings-section-intro">
+            <h2 className="settings-section-title">{SECTIONS.find((t) => t.key === section)?.label}</h2>
+            <p className="small muted">{SECTIONS.find((t) => t.key === section)?.help}</p>
+          </div>
         {section === "users" && <UsersTab />}
 
         {section === "quote-terms" && (
@@ -556,27 +571,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <ChangeLog />
           </>
         )}
-    </>
-  );
-  return (
-    <SpecSurface
-      spec={settingsShellSpec(versionLine)}
-      model={settingsShellModel({
-        navItems: SECTIONS.map((t) => ({ key: t.key, label: t.label })),
-        activeSection: section,
-        introTitle: activeSection.label,
-        introHelp: activeSection.help,
-      })}
-      hostContent={{
-        shell: body,
-        "shell:actions":
-          section === "users" ? (
-            <Link className="btn" href="/settings/users/new">
-              <PlusIcon /> Add user
-            </Link>
-          ) : undefined,
-      }}
-    />
+      </div>
+    </div>
+    </div>
   );
 }
 
