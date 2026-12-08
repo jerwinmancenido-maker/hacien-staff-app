@@ -55,10 +55,9 @@ function normalize(value: unknown): unknown {
 }
 
 /** Value shown in the activity diff. Bank numbers are last-4 only. */
-export function auditDisplayValue(key: string, value: unknown): unknown {
-  if (key === "bankAccountNumber" && typeof value === "string") return maskBankAccountNumber(value);
-  return value;
-}
+// The display rule lives in ./audit-display (pure, client-safe);
+// re-exported here so existing imports from this module keep working.
+export { auditDisplayValue } from "./audit-display";
 
 function sanitizeAuditPlain(obj: Plain | null | undefined): Plain | null {
   if (!obj) return null;
