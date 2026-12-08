@@ -382,6 +382,9 @@ export class StoreCatalogueService {
     if (existing && input.shelf && input.shelf !== existing.shelf && existing.everPublished) {
       throw new CatalogueRuleError("This record has been published, so its shelf can't change. Start a new record on the other shelf instead.", "shelf");
     }
+    if (existing && shelf === "SUBSCRIPTIONS" && existing.shelf !== "SUBSCRIPTIONS" && existing.faqs.length > 0) {
+      throw new CatalogueRuleError("This listing has FAQs \u2014 plans do not carry FAQs. Delete the FAQs before switching this record to Subscriptions.", "shelf");
+    }
     const itemId = input.itemId !== undefined ? input.itemId : (existing?.itemId ?? null);
     if (shelf === "PRODUCTS" && !itemId) {
       throw new CatalogueRuleError("A products record needs a linked Item.", "itemId");
@@ -1729,9 +1732,9 @@ export class StoreCatalogueService {
     await db.$transaction(async (tx) => {
       await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
-      if (record.shelf === "SUBSCRIPTIONS") {
-        throw new CatalogueRuleError("FAQs belong to product listings \u2014 plans are not shown on the store, so they do not carry FAQs.");
-      }
+      // No shelf guard on delete: removing an FAQ is cleanup, not
+      // authoring — a plan that somehow carries FAQ rows (a shelf
+      // switch, older data) must always be able to shed them.
       const existing = record.faqs.find((f) => f.id === faqId);
       if (!existing) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
       await this.assertChildScrubClear(tx, record, {

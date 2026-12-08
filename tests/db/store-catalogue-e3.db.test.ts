@@ -233,7 +233,25 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
     const plan = await svc.createRecord({ shelf: "SUBSCRIPTIONS", planName: `E3 Plan ${tag()}` } as never, admin);
     await expect(svc.upsertFaq(plan.id, { question: "Q?", answer: "A." }, admin)).rejects.toThrow(/product listings/);
     await expect(svc.swapFaqOrder(plan.id, "any", "up", admin)).rejects.toThrow(/product listings/);
-    await expect(svc.deleteFaq(plan.id, "any", admin)).rejects.toThrow(/product listings/);
+    // Delete is exempt from the guard: a plan that somehow carries an
+    // FAQ row (older data) must always be able to shed it.
+    const orphan = await db.storeCatalogueFaq.create({
+      data: { catalogueItemId: plan.id, question: "Orphan?", answer: "Left behind.", sortOrder: 0 },
+    });
+    await svc.deleteFaq(plan.id, orphan.id, admin);
+    expect(await db.storeCatalogueFaq.findUnique({ where: { id: orphan.id } })).toBeNull();
+
+    // And the trap cannot form through the shelf switch either: a
+    // product record carrying FAQs refuses to become a plan until
+    // they are deleted; after deletion the switch goes through.
+    const { record: switchable } = await makeProductRecord(admin);
+    const faq = await svc.upsertFaq(switchable.id, { question: "Q?", answer: "A." }, admin);
+    await expect(
+      svc.updateRecord(switchable.id, { shelf: "SUBSCRIPTIONS", itemId: null, planName: `E3 Switched ${tag()}` } as never, admin),
+    ).rejects.toThrow(/Delete the FAQs/);
+    await svc.deleteFaq(switchable.id, faq.id, admin);
+    const switched = await svc.updateRecord(switchable.id, { shelf: "SUBSCRIPTIONS", itemId: null, planName: `E3 Switched ${tag()}` } as never, admin);
+    expect(switched.shelf).toBe("SUBSCRIPTIONS");
   });
 
   it("an FAQ naming a supplier is refused on a published record (the child scrub covers FAQs)", async () => {

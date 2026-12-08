@@ -122,7 +122,8 @@ export function CataloguePreview({
               </p>
               {preview.previousSlugs.length > 0 ? (
                 <p className="small faint" style={{ marginBottom: 2 }}>
-                  Earlier addresses that now redirect here: {preview.previousSlugs.map((s) => `haciensolutions.com/store/${s}`).join(", ")}
+                  {preview.slug ? "Earlier addresses that now redirect here: " : "Earlier addresses (they redirect here again once this listing is live): "}
+                  {preview.previousSlugs.map((s) => `haciensolutions.com/store/${s}`).join(", ")}
                 </p>
               ) : null}
               <p style={{ marginTop: 0, marginBottom: 2 }}>
