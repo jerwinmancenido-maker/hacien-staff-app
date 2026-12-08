@@ -43,6 +43,8 @@ import { featuresSpec, featuresTabSpec } from "@/lib/settings/catalog/specs/feat
 import { ALERTS_SPEC, ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
 import { IDENTITY_SPEC, IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
 import { PRINT_SPEC } from "@/lib/settings/catalog/specs/print";
+import { approvalSpec, approvalTabSpec } from "@/lib/settings/catalog/specs/approval";
+import { LISTS_SPEC, LISTS_TAB_SPEC } from "@/lib/settings/catalog/specs/lists";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -111,6 +113,14 @@ describe("the plan's specs validate clean", () => {
   });
   it("§6.4 Print & company (document of record for the bespoke host, PR 7)", () => {
     expect(validateSpec(PRINT_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Approval rules (full + the tab spec the page renders; HIGH RISK surface, PR 8)", () => {
+    expect(validateSpec(approvalSpec("Now ₱500,000.00", "At ₱100,000.00 or less"), SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(approvalTabSpec("Now ₱500,000.00", "At ₱100,000.00 or less"), SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Lists (full + the tab spec the page renders, PR 8)", () => {
+    expect(validateSpec(LISTS_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(LISTS_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
   });
 });
 

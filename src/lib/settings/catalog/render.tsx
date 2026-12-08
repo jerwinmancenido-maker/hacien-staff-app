@@ -64,6 +64,7 @@ import {
   DiffRow,
   FormActions,
   InlineNote,
+  LinesField,
   LinkedGroupToggle,
   MaskedField,
   MoneyField,
@@ -426,8 +427,10 @@ function ToggleRowView({ node, ctx, groupKey }: ViewProps) {
 function LinesFieldView({ node, ctx, groupKey }: ViewProps) {
   const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
   const text = Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : "";
+  // The catalog LinesField (§5 #21, fixed in PR 8): the box fits its
+  // content (auto-grow); the spec's rows is the floor, default 3.
   return (
-    <textarea
+    <LinesField
       id={fieldName(node, groupKey)}
       name={fieldName(node, groupKey)}
       defaultValue={text}
