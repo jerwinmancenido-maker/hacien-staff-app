@@ -32,6 +32,7 @@ export function ItemWebsiteSwitch({
   surface,
   offConfirm = null,
   disableOn = false,
+  offRequiresApprover = false,
 }: {
   itemId: string;
   intentOn: boolean;
@@ -40,6 +41,11 @@ export function ItemWebsiteSwitch({
   offConfirm?: WebsiteSwitchConfirm;
   /** A deactivated product's ON is disabled — reactivation is the only path back (§5.2). */
   disableOn?: boolean;
+  /** The record is published and the viewer is not an Approver:
+   * switching OFF would unpublish, an Approver action (§5.5) — the
+   * service refuses it, and the switch shows that instead of offering
+   * a click that can only fail. */
+  offRequiresApprover?: boolean;
 }) {
   const router = useRouter();
   const [state, setState] = useState<FormState>({});
@@ -49,7 +55,8 @@ export function ItemWebsiteSwitch({
   // against the current state, not the rendered one (T7).
   const [armedKind, setArmedKind] = useState<Exclude<WebsiteSwitchConfirm, null> | null>(null);
   const action = surface === "panel" ? setItemWebsiteIntentFromPanelAction : setItemWebsiteIntentFromListAction;
-  const disabled = pending || (!intentOn && disableOn);
+  const offGated = intentOn && offRequiresApprover;
+  const disabled = pending || offGated || (!intentOn && disableOn);
 
   async function onClick() {
     const kind = armedKind ?? offConfirm;
@@ -82,10 +89,17 @@ export function ItemWebsiteSwitch({
         className={intentOn ? "btn btn-danger" : "btn"}
         onClick={onClick}
         disabled={disabled}
-        title={!intentOn && disableOn ? "Reactivate the product before switching its listing on." : undefined}
+        title={
+          offGated
+            ? "Only an Approver can switch off a published listing."
+            : !intentOn && disableOn
+              ? "Reactivate the product before switching its listing on."
+              : undefined
+        }
       >
         {pending ? "Working…" : intentOn ? "Switch off" : "Switch on"}
       </button>
+      {offGated && <span className="small faint">Only an Approver can switch off a published listing.</span>}
       {state.message && (
         <span role={state.ok ? "status" : "alert"} className="small" style={state.ok ? undefined : { color: "var(--red)" }}>
           {state.message}

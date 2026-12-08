@@ -1083,6 +1083,11 @@ export class StoreCatalogueService {
    *  - published but NOT currently served → intent OFF + publishedAt
    *    cleared + slug-history row, in the same audited action, NO stamp;
    *  - unpublished → intent OFF only.
+   *
+   * The two published cases UNPUBLISH, and unpublishing is an Approver
+   * action (§5.5) — a non-Approver actor is refused, decided on the
+   * locked record below. The unpublished case stays edit_data:
+   * withdrawing intent changes nothing public.
    */
   async setIntentOff(id: string, actor: CatalogueActor): Promise<{ changed: boolean; record: StoreCatalogueItem }> {
     return db.$transaction(async (tx) => {
@@ -1094,6 +1099,23 @@ export class StoreCatalogueService {
       await lockCatalogueEntry(tx, id);
       const locked = await loadRecord(tx, id);
       this.assertIntentSwitchApplies(locked);
+      // The approve gate (fix round on PR #532): an OFF on a PUBLISHED
+      // record unpublishes it — publishedAt cleared, slug-history row,
+      // and a stamp when it was being served — and unpublishing is an
+      // Approver action (§5.5: "approve publishes/unpublishes"; the
+      // deliberate unpublish() primitive above refuses non-Approvers
+      // the same way, for every published record, served or not — a
+      // published-but-not-served OFF still cancels the listing's
+      // return-to-live). The check reads the LOCKED record, so the
+      // decision is made on the state this write will actually act on:
+      // a publish that lands first wins the entry lock, and this OFF
+      // then meets the published record and is refused — the authority
+      // no longer depends on any surface's submit-time confirmation.
+      if (locked.publishedAt && !can(actor, "approve")) {
+        throw new CatalogueRuleError(
+          "Only an Approver can switch off a published listing — switching off unpublishes it. Ask an Approver to switch it off.",
+        );
+      }
       if (locked.publishedAt) {
         await this.applyUnpublish(tx, locked, actor, { intentOff: true });
         await this.stampIfServedLocked(tx, locked);
