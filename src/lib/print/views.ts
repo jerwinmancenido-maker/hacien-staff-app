@@ -39,6 +39,7 @@ import {
 import { buildPaymentSchedule } from "./payment-schedule";
 import { validityDaysFromDates } from "@/lib/quotes/validity";
 import { HIDE_STATUS_ON_PRINT, taxFooterLines, THANK_YOU, type PrintDocKind } from "./tax-wording";
+import { defaultQuoteTermsText } from "./quote-terms";
 import type { ProfessionalPrintModel, PrintLineItem, PrintLotPart, PrintMoneyLine, PrintSignatory } from "./types";
 
 function assertCosts(viewer: PermissionUser) {
@@ -133,6 +134,7 @@ async function letterhead(settingsVersionId?: string | null) {
   return {
     company: printCompanyBlock(company, effective.wording),
     print,
+    quotes: effective.quotes,
     identity: effective.identity,
     wording: effective.wording,
     footerIdentity: printFooterIdentity(company, effective.identity),
@@ -310,7 +312,7 @@ export async function getQuotePrintModel(id: string): Promise<{ doc: Professiona
       withholding,
     }),
     totalInWords: amountInWords(total),
-    terms: printedTermsLabel(q.terms) ?? (letter.print.quoteTerms || null),
+    terms: printedTermsLabel(q.terms) ?? (defaultQuoteTermsText(letter) || null),
     // Modular terms (lawyer/CPA sign-off 2026-11-06): point 2 follows the
     // quote's payment terms, point 3 the per-quote lead time, point 5 the
     // goods/services variant, point 6 only for business customers. A quote

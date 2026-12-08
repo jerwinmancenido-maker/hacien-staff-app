@@ -2418,6 +2418,28 @@ tr.inactive .cell-primary .sub {
 .print-collapse-chevron.is-open {
   transform: rotate(90deg);
 }
+/* PR 7: the panel summary hint sits at the far end of the toggle row. */
+.print-collapse-hint {
+  margin-left: auto;
+  font-weight: 400;
+  text-align: right;
+}
+/* PR 7: payment accounts are single-column rows (plan §6.4), so a long
+   account name is never clipped by the two-column form grid. */
+.print-account-row {
+  display: grid;
+  gap: calc(10px * var(--ui-scale, 1));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: calc(12px * var(--ui-scale, 1));
+  margin-bottom: calc(12px * var(--ui-scale, 1));
+}
+.masked-account-row {
+  display: flex;
+  gap: calc(10px * var(--ui-scale, 1));
+  align-items: center;
+  flex-wrap: wrap;
+}
 .print-collapse-body.is-collapsed,
 .print-field-visually-hidden {
   /* Keep mounted for form submit; hide from layout/AT when collapsed. */

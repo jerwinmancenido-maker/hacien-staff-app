@@ -46,6 +46,7 @@ export function StickySaveBar({
   scopeLabel,
   submitLabel = "Save changes",
   busy = false,
+  disabled = false,
 }: {
   scopeLabel: string;
   submitLabel?: string;
@@ -58,6 +59,13 @@ export function StickySaveBar({
    * spurious conflict.)
    */
   busy?: boolean;
+  /**
+   * An extra host-side lock on the save button, beyond dirty + busy
+   * (PR 7: the Print & company form's oversized-logo file error locks
+   * its save, exactly as its conventional top save did). Default off —
+   * no behaviour change for the cards that don't pass it.
+   */
+  disabled?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [dirty, setDirty] = useState(false);
@@ -80,7 +88,7 @@ export function StickySaveBar({
   return (
     <div ref={ref} className="sticky-save-bar">
       <span className="small muted">{scopeLabel}</span>
-      <button type="submit" className="btn" disabled={!dirty || busy}>
+      <button type="submit" className="btn" disabled={!dirty || busy || disabled}>
         {busy ? "Saving…" : submitLabel}
       </button>
     </div>

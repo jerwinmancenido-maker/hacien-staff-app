@@ -63,14 +63,22 @@ describe("S-85 settings left list", () => {
 });
 
 describe("S-85 Save in the sticky top bar", () => {
-  it.each(["SettingsForm.tsx", "NumberingForm.tsx", "PrintCompanyForm.tsx"])(
-    "%s has Save in a top bar",
-    (f) => {
-      const src = form(f);
-      expect(src).toContain('className="edit-topbar"');
-      expect(src).toContain('type="submit"');
-    },
-  );
+  it.each(["SettingsForm.tsx", "NumberingForm.tsx"])("%s has Save in a top bar", (f) => {
+    const src = form(f);
+    expect(src).toContain('className="edit-topbar"');
+    expect(src).toContain('type="submit"');
+  });
+
+  it("PrintCompanyForm.tsx carries the catalog StickySaveBar instead (Settings PR 7)", () => {
+    // The plan supersedes the top bar for THIS form (plan §8 PR 7,
+    // O1): the card's save sits in the catalog StickySaveBar at its
+    // foot, with its scope label. The other forms keep their top
+    // bars until their own card PRs move them.
+    const src = form("PrintCompanyForm.tsx");
+    expect(src).not.toContain('className="edit-topbar"');
+    expect(src).toContain("StickySaveBar");
+    expect(src).toContain('scopeLabel="Saves Print & company only"');
+  });
 
   it("UserForm.tsx carries FormActions at the bottom instead (Settings PR 3)", () => {
     // The plan supersedes the top bar for THIS form only (§6.4, O10):

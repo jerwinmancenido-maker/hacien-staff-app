@@ -19,7 +19,7 @@ import {
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/ui";
 
-const ACTIONS: AuditAction[] = ["create", "update", "archive", "restore", "void", "login", "login_failed", "settings_change", "email_draft", "download", "delete"];
+const ACTIONS: AuditAction[] = ["create", "update", "archive", "restore", "void", "login", "login_failed", "settings_change", "email_draft", "download", "delete", "reveal"];
 const PAGE_SIZE = 50;
 
 type Search = { entity?: string; action?: string; user?: string; from?: string; to?: string; page?: string };

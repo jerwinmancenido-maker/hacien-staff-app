@@ -42,6 +42,7 @@ import { TAX_CALENDAR_SPEC } from "@/lib/settings/catalog/specs/tax-calendar";
 import { featuresSpec, featuresTabSpec } from "@/lib/settings/catalog/specs/features";
 import { ALERTS_SPEC, ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
 import { IDENTITY_SPEC, IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
+import { PRINT_SPEC } from "@/lib/settings/catalog/specs/print";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -107,6 +108,9 @@ describe("the plan's specs validate clean", () => {
   it("§6.4 App identity (full + tab)", () => {
     expect(validateSpec(IDENTITY_SPEC, SETTINGS_CATALOG)).toEqual([]);
     expect(validateSpec(IDENTITY_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Print & company (document of record for the bespoke host, PR 7)", () => {
+    expect(validateSpec(PRINT_SPEC, SETTINGS_CATALOG)).toEqual([]);
   });
 });
 

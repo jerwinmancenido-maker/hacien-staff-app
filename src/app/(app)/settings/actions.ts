@@ -8,8 +8,11 @@ import { requireActionPermission } from "@/lib/auth/current-user";
 import { runAction } from "@/lib/actions";
 import { ROLES, type Role } from "@/lib/permissions";
 import { getSettingsSnapshot, saveSettings } from "@/lib/settings";
-import { settingsValueFromForm } from "@/lib/settings/form";
-import { isSettingsKey, paymentTermPresetsSchema } from "@/lib/settings/schema";
+import { printSectionValueFromForm, settingsValueFromForm } from "@/lib/settings/form";
+import { legacyClearDecision } from "@/lib/settings/quote-terms-migration";
+import { writeAudit } from "@/lib/audit";
+import { maskAccountLast4 } from "@/lib/print/account-number";
+import { isSettingsKey, paymentTermPresetsSchema, settingsSections } from "@/lib/settings/schema";
 import { saveWithholdingRates } from "@/lib/services/withholding";
 import { saveBusiness, setBusinessActive } from "@/lib/services/businesses";
 import { createUser, resendInvite, setUserActive, updateUser, userSchema } from "@/lib/services/users";
@@ -31,6 +34,39 @@ export async function saveSettingsAction(key: string, _prev: FormState, form: Fo
     });
     const result = await saveSettings({ key, value, userId: user.id, baseVersionId });
     if (!result.ok) return { values, fieldErrors: result.fieldErrors, message: "Fix the fields marked below." };
+    if (key === "quotes") {
+      // PR 7 review fix: the first quotes save after the O4 relocation
+      // makes the new home authoritative — when the save supersedes
+      // the legacy print leaf, clear that leaf in the same change, so
+      // a cleared home can never silently resurrect the old text (see
+      // legacyClearDecision for the exact rule; a genuine conflict is
+      // left for the operator migration). Best-effort: the quotes
+      // save has landed either way, and a lost race just leaves the
+      // fallback feeding prints until the next quotes save retries.
+      const asTerms = (v: unknown): string => {
+        const t = (v as { quoteTerms?: unknown } | null)?.quoteTerms;
+        return typeof t === "string" ? t : "";
+      };
+      const snap = await getSettingsSnapshot();
+      const legacyText = snap.settings.print.quoteTerms ?? "";
+      // Delta re-review Minor: on a NO-OP save (result.changed false),
+      // result.version is the latest stored version, whose before/after
+      // belong to whatever section changed last — not to this quotes
+      // value. A no-op means the home did not move, so read both sides
+      // from the fresh snapshot on that path; a genuine home/legacy
+      // conflict then survives a no-op save untouched.
+      const currentHome = snap.settings.quotes.quoteTerms ?? "";
+      const homeBefore = result.changed ? asTerms(result.version.before) : currentHome;
+      const homeAfter = result.changed ? asTerms(result.version.after) : currentHome;
+      if (legacyClearDecision({ legacyText, homeBefore, homeAfter })) {
+        await saveSettings({
+          key: "print",
+          value: { ...snap.settings.print, quoteTerms: "" },
+          userId: user.id,
+          baseVersionId: snap.versionId,
+        }).catch(() => undefined);
+      }
+    }
     revalidatePath("/", "layout");
     return { ok: true, message: result.changed ? `Saved as version ${result.version.version}. New documents use it from now on.` : "Nothing changed." };
   }, values);
@@ -74,15 +110,39 @@ export async function savePrintCompanyAction(_prev: FormState, form: FormData): 
       }
     }
 
+    // PR 7: the print value is built against the stored section, so a
+    // field the form no longer posts (the relocated quoteTerms leaf;
+    // an unrevealed account's full number) is preserved, never wiped.
+    const snap = await getSettingsSnapshot();
+
     const companyValue = {
       ...(settingsValueFromForm("company", get) as Record<string, unknown>),
       logoStorageKey,
     };
+    const printValue = printSectionValueFromForm(get, snap.settings.print);
+
+    // PR 7 scenario-hunt fix (1g): validate BOTH sections before
+    // committing either. The two saves are separate transactions, so
+    // validating only at save time let a print-side validation error
+    // land AFTER the company half had already committed — a silent
+    // partial save whose retry then died on the version pin the
+    // first half had moved. The schemas and error mapping are the
+    // service's own, so the errors shown are identical; the saves
+    // below re-validate as before (a conflict can still occur, and
+    // is reported as one).
+    const companyCheck = settingsSections.company.safeParse(companyValue);
+    if (!companyCheck.success) {
+      return { values, fieldErrors: zodFieldErrors(companyCheck.error), message: "Fix the fields marked below." };
+    }
+    const printCheck = settingsSections.print.safeParse(printValue);
+    if (!printCheck.success) {
+      return { values, fieldErrors: zodFieldErrors(printCheck.error), message: "Fix the fields marked below." };
+    }
+
     const companyResult = await saveSettings({ key: "company", value: companyValue, userId: user.id, baseVersionId });
     if (!companyResult.ok) return { values, fieldErrors: companyResult.fieldErrors, message: "Fix the fields marked below." };
     baseVersionId = companyResult.version.id;
 
-    const printValue = settingsValueFromForm("print", get);
     const printResult = await saveSettings({ key: "print", value: printValue, userId: user.id, baseVersionId });
     if (!printResult.ok) return { values, fieldErrors: printResult.fieldErrors, message: "Fix the fields marked below." };
 
@@ -135,6 +195,35 @@ export async function savePaymentTermPresetsAction(_prev: FormState, form: FormD
         : "Nothing changed.",
     };
   });
+}
+
+/**
+ * PR 7 (plan §4): reveal one stored full receiving-account number to a
+ * settings manager, on demand. The number itself never rides the
+ * settings page payload — the form holds only the masked form — so
+ * this action is the single path that returns it, and every reveal is
+ * audit-logged (who, when, which account — named by bank/provider and
+ * last 4; the number itself is never written to the log).
+ */
+export async function revealAccountNumberAction(kind: "banks" | "eWallets", index: number): Promise<string | null> {
+  const user = await requireActionPermission("manage_settings");
+  const snap = await getSettingsSnapshot();
+  const row = snap.settings.print[kind][index];
+  const full = (row?.accountNumberFull ?? "").trim();
+  if (!row || !full) return null;
+  const label = kind === "banks" ? (row as { bankName: string }).bankName : (row as { provider: string }).provider;
+  await writeAudit(db, {
+    userId: user.id,
+    entityType: "Settings",
+    entityId: snap.versionId,
+    action: "reveal",
+    after: {
+      field: `print.${kind}.${index}.accountNumberFull`,
+      account: `${label} ${maskAccountLast4((row.accountLast4 ?? "").trim())}`,
+    },
+    diff: false,
+  });
+  return full;
 }
 
 export async function saveWithholdingAction(_prev: FormState, form: FormData): Promise<FormState> {
