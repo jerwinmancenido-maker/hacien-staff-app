@@ -3,17 +3,30 @@
 // List table: whole row clickable (mouse or Enter), sticky header, sortable columns.
 // Cells are rendered on the server and passed in; sorting uses `sort` values.
 // Rows with href include a real <a> so open-in-new-tab / middle-click work.
+//
+// Settings PR 5 (§5 #25): the component carries the catalog's two table
+// contracts itself — `stickyHeader` (its thead stays pinned inside its
+// own scroll wrap; the .dt-sticky-header rule in globals.css) and
+// `blankKinds` (a null cell renders the glyph for its kind — "unset"
+// vs "notApplicable" — instead of an ambiguous empty cell). Both are
+// opt-in: a caller that passes neither gets exactly the old rendering.
 
 import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 export type Column = { key: string; label: string; numeric?: boolean; sortable?: boolean; className?: string };
+export type BlankKind = "unset" | "notApplicable";
 export type Row = {
   id: string;
   href?: string;
   inactive?: boolean;
   cells: Record<string, ReactNode>;
   sort?: Record<string, string | number | null>;
+  /** Per-cell blank kind for null cells, when the table sets blankKinds. Default "unset". */
+  blankKinds?: Partial<Record<string, BlankKind>>;
+  /** Extra data-* attributes for the row element (PR 5: the tax
+   * calendar's rows carry their obligation key/schedule for CSS). */
+  data?: Record<string, string>;
 };
 
 const INTERACTIVE = "a, button, input, select, textarea, label, [data-no-row-click]";
@@ -23,7 +36,23 @@ function cellClass(c: Column) {
   return parts.length ? parts.join(" ") : undefined;
 }
 
-export function DataTable({ columns, rows, label, wrapClassName }: { columns: Column[]; rows: Row[]; label: string; wrapClassName?: string }) {
+export function DataTable({
+  columns,
+  rows,
+  label,
+  wrapClassName,
+  stickyHeader,
+  blankKinds,
+}: {
+  columns: Column[];
+  rows: Row[];
+  label: string;
+  wrapClassName?: string;
+  /** Pin the header inside the scroll wrap (catalog §5 #25). */
+  stickyHeader?: boolean;
+  /** Glyphs for blank cells: a null cell renders its kind's glyph. */
+  blankKinds?: Record<BlankKind, string>;
+}) {
   const router = useRouter();
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [dir, setDir] = useState<1 | -1>(1);
@@ -55,7 +84,7 @@ export function DataTable({ columns, rows, label, wrapClassName }: { columns: Co
   }
 
   return (
-    <div className={`table-wrap${wrapClassName ? ` ${wrapClassName}` : ""}`}>
+    <div className={`table-wrap${stickyHeader ? " dt-sticky-header" : ""}${wrapClassName ? ` ${wrapClassName}` : ""}`}>
       <table className="list" aria-label={label}>
         <thead>
           <tr>
@@ -86,6 +115,7 @@ export function DataTable({ columns, rows, label, wrapClassName }: { columns: Co
           {sorted.map((row) => (
             <tr
               key={row.id}
+              {...Object.fromEntries(Object.entries(row.data ?? {}).map(([k, v]) => [`data-${k}`, v]))}
               className={`${row.href ? "clickable row-has-link" : ""}${row.inactive ? " inactive" : ""}`}
               tabIndex={row.href ? 0 : undefined}
               onClick={(e) => open(row, e)}
@@ -93,12 +123,17 @@ export function DataTable({ columns, rows, label, wrapClassName }: { columns: Co
                 if (e.key === "Enter") open(row, e);
               }}
             >
-              {columns.map((c, i) => (
-                <td key={c.key} className={cellClass(c)} data-col={c.key} data-label={c.label || undefined}>
-                  {i === 0 && row.href ? <a href={row.href} className="row-stretched-link" tabIndex={-1} aria-hidden /> : null}
-                  {row.cells[c.key]}
-                </td>
-              ))}
+              {columns.map((c, i) => {
+                const cell = row.cells[c.key];
+                const blankKind: BlankKind | null =
+                  cell == null && blankKinds ? (row.blankKinds?.[c.key] ?? "unset") : null;
+                return (
+                  <td key={c.key} className={cellClass(c)} data-col={c.key} data-label={c.label || undefined}>
+                    {i === 0 && row.href ? <a href={row.href} className="row-stretched-link" tabIndex={-1} aria-hidden /> : null}
+                    {blankKind ? <span className="dt-blank">{blankKinds![blankKind]}</span> : cell}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>

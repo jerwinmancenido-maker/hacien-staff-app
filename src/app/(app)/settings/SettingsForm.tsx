@@ -66,6 +66,7 @@ type SettingsFormProps = {
       fields: FieldSpec[];
       spec?: undefined;
       model?: undefined;
+      hiddenFields?: undefined;
     }
   | {
       fields?: undefined;
@@ -81,6 +82,14 @@ type SettingsFormProps = {
       spec: SurfaceSpec;
       /** The spec's data model (the section's stored values). */
       model?: Record<string, unknown>;
+      /**
+       * Host-owned hidden inputs rendered beside baseVersionId in
+       * spec mode (PR 5): values the section's save parser requires
+       * but no catalog field renders — the Tax year card's
+       * method-by-year preservation payload. They post exactly as the
+       * conventional kind:"hidden" fields did.
+       */
+      hiddenFields?: { name: string; value: string }[];
     }
 );
 
@@ -93,6 +102,7 @@ export function SettingsForm({
   showDocumentsOnlyFooter = true,
   spec,
   model,
+  hiddenFields,
 }: SettingsFormProps) {
   const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [confirming, setConfirming] = useState(false);
@@ -160,6 +170,10 @@ export function SettingsForm({
           </div>
         )}
         <input type="hidden" name="baseVersionId" value={versionId} />
+        {spec &&
+          (hiddenFields ?? []).map((h) => (
+            <input key={h.name} type="hidden" name={h.name} value={h.value} />
+          ))}
         <div className="form-grid">
           {spec ? (
             <SpecSurface spec={spec} model={specModel} barKey={String(saveCount)} saveBusy={pending} />

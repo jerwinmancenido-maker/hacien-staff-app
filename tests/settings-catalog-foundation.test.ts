@@ -37,6 +37,8 @@ import { createElement } from "react";
 import { USERS_SPEC } from "@/lib/settings/catalog/specs/users";
 import { BOOKLET_SPEC } from "@/lib/settings/catalog/specs/booklet";
 import { WITHHOLDING_SPEC } from "@/lib/settings/catalog/specs/withholding";
+import { taxYearSpec, taxYearTabSpec } from "@/lib/settings/catalog/specs/tax-year";
+import { TAX_CALENDAR_SPEC } from "@/lib/settings/catalog/specs/tax-calendar";
 import { featuresSpec, featuresTabSpec } from "@/lib/settings/catalog/specs/features";
 import { ALERTS_SPEC, ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
 import { IDENTITY_SPEC, IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
@@ -83,6 +85,13 @@ describe("the plan's specs validate clean", () => {
   });
   it("§6.2 Withholding (HIGH RISK surface)", () => {
     expect(validateSpec(WITHHOLDING_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Tax year (full + the tab spec the page renders)", () => {
+    expect(validateSpec(taxYearSpec([2025, 2026, 2027], 2026, "Now ₱3,000,000.00"), SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(taxYearTabSpec([2025, 2026, 2027], 2026, "Now ₱3,000,000.00"), SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Tax calendar", () => {
+    expect(validateSpec(TAX_CALENDAR_SPEC, SETTINGS_CATALOG)).toEqual([]);
   });
   it("§6.3 Booklet, expanded per group", () => {
     expect(validateSpec(BOOKLET_SPEC, SETTINGS_CATALOG)).toEqual([]);
