@@ -45,6 +45,7 @@ import {
   type CatalogEntry,
   type PropSchema,
   type PropValue,
+  type SpecComponent,
   type SurfaceSpec,
 } from "./catalog";
 
@@ -228,23 +229,27 @@ export function validateSpec(
   // broken spec must come back as a list of problems (SpecSurface then
   // refuses it) — not as a TypeError from inside the guard itself.
   const rawComponents = Array.isArray(spec.components) ? spec.components : [];
-  const components = rawComponents.filter((c) => {
+  // Sanitised COPIES: the validator never mutates the caller's spec (a
+  // frozen or reused spec object must survive validation untouched).
+  const components: SpecComponent[] = [];
+  for (const c of rawComponents) {
     if (!c || typeof c !== "object" || typeof c.id !== "string" || typeof c.component !== "string") {
       issues.push("a component entry is malformed (each entry needs a string id and component)");
-      return false;
+      continue;
     }
-    if (c.children !== undefined && !Array.isArray(c.children)) {
+    let children = c.children;
+    if (children !== undefined && !Array.isArray(children)) {
       issues.push(`component "${c.id}": children must be an array of component ids`);
-      c.children = [];
-    } else if (Array.isArray(c.children)) {
-      const before = c.children.length;
-      c.children = c.children.filter((child) => typeof child === "string");
-      if (c.children.length !== before) {
+      children = [];
+    } else if (Array.isArray(children)) {
+      const filtered = children.filter((child) => typeof child === "string");
+      if (filtered.length !== children.length) {
         issues.push(`component "${c.id}": a child entry is not a component id string`);
       }
+      children = filtered;
     }
-    return true;
-  });
+    components.push(children === c.children ? c : { ...c, children });
+  }
   const safeSpec: SurfaceSpec = {
     ...spec,
     components,

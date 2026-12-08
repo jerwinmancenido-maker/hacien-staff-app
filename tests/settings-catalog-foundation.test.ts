@@ -486,3 +486,84 @@ describe("renderer totality: hostile host data renders empty, never crashes", ()
     expect(html).toContain("Admin");
   });
 });
+
+describe("renderer totality, round 2: null ELEMENTS inside host arrays", () => {
+  it("SectionNav skips a null item", () => {
+    const spec = specWith(
+      [
+        {
+          id: "nav",
+          component: "SectionNav",
+          props: { items: { path: "/nav/items" }, activeKey: { path: "/nav/active" } },
+        },
+      ],
+      { dataModel: { nav: { path: "/nav" } } },
+    );
+    const html = renderToStaticMarkup(
+      createElement(SpecSurface, {
+        spec,
+        model: { nav: { items: [null, { key: "company", label: "Company" }], active: "company" } },
+      }),
+    );
+    expect(html).toContain("Company");
+  });
+
+  it("BreadcrumbTrail skips a null crumb", () => {
+    const spec = specWith(
+      [{ id: "crumbs", component: "BreadcrumbTrail", props: { crumbs: { path: "/nav/crumbs" } } }],
+      { dataModel: { nav: { path: "/nav" } } },
+    );
+    const html = renderToStaticMarkup(
+      createElement(SpecSurface, {
+        spec,
+        model: { nav: { crumbs: [null, { label: "Settings", href: "/settings" }] } },
+      }),
+    );
+    expect(html).toContain("Settings");
+  });
+
+  it("SelectField skips a null option", () => {
+    const spec = specWith(
+      [
+        {
+          id: "f",
+          component: "SelectField",
+          props: { name: "choice", options: { path: "/nav/options" } },
+        },
+      ],
+      { dataModel: { nav: { path: "/nav" } } },
+    );
+    const html = renderToStaticMarkup(
+      createElement(SpecSurface, {
+        spec,
+        model: { nav: { options: [null, { value: "a", label: "Alpha" }] } },
+      }),
+    );
+    expect(html).toContain("Alpha");
+  });
+});
+
+describe("the guard is total: the caller's spec is never mutated", () => {
+  it("validates a deep-frozen spec without throwing", () => {
+    const spec = clone(BOOKLET_SPEC);
+    const freezeDeep = (v: unknown): void => {
+      if (typeof v === "object" && v !== null) {
+        Object.values(v).forEach(freezeDeep);
+        Object.freeze(v);
+      }
+    };
+    freezeDeep(spec);
+    expect(() => validateSpec(spec, SETTINGS_CATALOG)).not.toThrow();
+    expect(validateSpec(spec, SETTINGS_CATALOG)).toEqual([]);
+  });
+
+  it("reports a frozen spec's malformed children as an issue, not a throw", () => {
+    const spec = specWith([
+      { id: "card", component: "SettingsCard", props: { title: "T" }, children: "note" as never },
+      { id: "note", component: "InlineNote", props: { text: "hi" } },
+    ]);
+    Object.freeze(spec.components[0]);
+    expect(() => validateSpec(spec, SETTINGS_CATALOG)).not.toThrow();
+    expect(issuesText(spec)).toContain("children must be an array");
+  });
+});

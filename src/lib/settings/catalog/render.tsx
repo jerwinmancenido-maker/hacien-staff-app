@@ -192,7 +192,9 @@ function SettingsShellView({ node, ctx, groupKey }: ViewProps) {
 
 function SectionNavView({ node, ctx }: ViewProps) {
   const resolvedNav = resolveValue(node.props?.items ?? "", ctx.model);
-  const items = (Array.isArray(resolvedNav) ? resolvedNav : []) as Array<{ key: string; label: string }>;
+  const items = (Array.isArray(resolvedNav) ? resolvedNav : []).filter(
+    (i): i is { key: string; label: string } => typeof i === "object" && i !== null,
+  );
   const activeKey = resolveValue(node.props?.activeKey ?? "", ctx.model) as string;
   return (
     <nav className="settings-nav" aria-label="Settings sections">
@@ -211,7 +213,9 @@ function SectionNavView({ node, ctx }: ViewProps) {
 
 function BreadcrumbTrailView({ node, ctx }: ViewProps) {
   const resolvedCrumbs = resolveValue(node.props?.crumbs ?? "", ctx.model);
-  const crumbs = (Array.isArray(resolvedCrumbs) ? resolvedCrumbs : []) as Array<{ label: string; href: string }>;
+  const crumbs = (Array.isArray(resolvedCrumbs) ? resolvedCrumbs : []).filter(
+    (c): c is { label: string; href: string } => typeof c === "object" && c !== null,
+  );
   return (
     <nav className="small muted" aria-label="Breadcrumb">
       {crumbs.map((crumb, i) => (
@@ -331,10 +335,9 @@ function MoneyFieldView({ node, ctx, groupKey }: ViewProps) {
 function SelectFieldView({ node, ctx, groupKey }: ViewProps) {
   const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
   const resolvedOptions = resolveValue(node.props?.options ?? [], ctx.model);
-  const options = (Array.isArray(resolvedOptions) ? resolvedOptions : []) as Array<{
-    value: string;
-    label: string;
-  }>;
+  const options = (Array.isArray(resolvedOptions) ? resolvedOptions : []).filter(
+    (o): o is { value: string; label: string } => typeof o === "object" && o !== null,
+  );
   const unsetLabel = strOpt(node.props?.unsetLabel);
   return (
     <select
@@ -624,7 +627,9 @@ function DataTableView({ node, ctx }: ViewProps) {
   // PR 5's DataTable adoption; the core (columns, rows, label) renders
   // through the shared component today.
   const resolvedColumns = resolveValue(node.props?.columns ?? [], ctx.model);
-  const columns = (Array.isArray(resolvedColumns) ? resolvedColumns : []).map(
+  const columns = (Array.isArray(resolvedColumns) ? resolvedColumns : [])
+    .filter((c): c is Record<string, unknown> => typeof c === "object" && c !== null)
+    .map(
     (c): DataColumn => ({
       key: String(c.key),
       label: String(c.label),
