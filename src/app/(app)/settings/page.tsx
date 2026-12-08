@@ -19,7 +19,6 @@ import {
   incomeTaxMethodForYear,
   incomeTaxMethodSelectYears,
 } from "@/lib/tax/income-tax-method";
-import { RecordList, type RecordItem } from "@/components/RecordList";
 import { Chip, EmptyState } from "@/components/ui";
 import { readableDiffValue } from "@/components/DiffView";
 import { PlusIcon } from "@/components/Icons";
@@ -40,6 +39,8 @@ import { apiKeyPepper } from "@/lib/api/keys";
 import { API_BOT_EMAIL } from "@/lib/api/bot-user";
 import { SpecSurface } from "@/lib/settings/catalog/render";
 import { settingsShellModel, settingsShellSpec } from "@/lib/settings/catalog/specs/shell";
+import { USERS_TAB_SPEC } from "@/lib/settings/catalog/specs/users";
+import { userListRow } from "./users-model";
 
 // S-85: Settings is a left list of sections. Old ?tab= keys still resolve
 // to their section, so bookmarks and links keep working.
@@ -612,57 +613,22 @@ async function UsersTab() {
     );
   }
 
-  const items: RecordItem[] = users.map((u) => ({
-    id: u.id,
-    href: `/settings/users/${u.id}`,
-    inactive: !u.active,
-    avatarName: u.name,
-    title: u.name,
-    subtitle: u.email,
-    chips: [
-      { label: roleLabel(u), tone: "grey" },
-      {
-        label: u.canSeeCosts ? "Can see costs" : "Cost hidden",
-        tone: u.canSeeCosts ? "blue" : "grey",
-      },
-      ...(u.email === API_BOT_EMAIL
-        ? [{ label: "API bot – can't sign in", tone: "grey" as const }]
-        : !u.active
-        ? [{ label: "Turned off", tone: "red" as const }]
-        : u.passwordHash
-        ? [{ label: "Active", tone: "green" as const }]
-        : [{ label: "Invited", tone: "blue" as const }]),
-    ],
-    meta: [
-      { label: "Role", value: roleLabel(u) },
-      { label: "Email", value: u.email },
-      { label: "Costs", value: u.canSeeCosts ? "Yes" : "No" },
-    ],
-    menuItems: u.email === API_BOT_EMAIL ? [] : [{ label: "Edit user", href: `/settings/users/${u.id}` }],
-    sortValues: {
-      name: u.name,
-      roles: roleLabel(u),
-      costs: u.canSeeCosts ? 0 : 1,
-      status: u.active ? 0 : 1,
-    },
-  }));
-
+  // PR 3: the Users list renders from the §6.1 spec through the catalog
+  // renderer. Rows are host-owned data (the userListRow mapping); the
+  // Access review card rides as host content under its spec node id;
+  // users.edit resolves to the real edit route per row. Every row —
+  // including the API bot's — carries the Edit user menu (O7, §5 #27):
+  // the bot's edit route is its [id] page, which explains its locked
+  // state. The section intro is the shell's (PR 2), never repeated here.
   return (
-    <>
-      <AccessReviewCard lastReviewedAt={lastReview?.reviewedAt ?? null} />
-      <RecordList
-      listKey="users"
-      label="Users"
-      items={items}
-      sortColumns={[
-        { key: "name", label: "Name" },
-        { key: "roles", label: "Role" },
-        { key: "costs", label: "Costs" },
-        { key: "status", label: "Status" },
-      ]}
-      defaultSortKey="name"
-      />
-    </>
+    <SpecSurface
+      spec={USERS_TAB_SPEC}
+      model={{ users: { items: users.map(userListRow) } }}
+      hostContent={{
+        accessReview: <AccessReviewCard lastReviewedAt={lastReview?.reviewedAt ?? null} />,
+      }}
+      actionHrefs={{ "users.edit": "/settings/users/{id}" }}
+    />
   );
 }
 

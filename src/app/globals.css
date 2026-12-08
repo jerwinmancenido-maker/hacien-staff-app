@@ -3337,10 +3337,17 @@ tr:has(.more-menu-dropdown),
 /* Style C: Tile grid */
 .record-tile-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(280px * var(--ui-scale, 1)), 1fr));
+  /* D2 (Settings plan §5 #26): a track can never exceed the grid's own
+     width — min(…, 100%) caps the 280px minimum on narrow screens, so
+     the last tile in a row is never pushed past the card edge. */
+  grid-template-columns: repeat(auto-fill, minmax(min(calc(280px * var(--ui-scale, 1)), 100%), 1fr));
   gap: calc(14px * var(--ui-scale, 1));
 }
 .record-tile-card {
+  /* Grid items shrink below their content size; without this a long
+     unbroken email sets the tile's minimum width and shoves its
+     content — menu button included — outside the tile (D2). */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -3378,6 +3385,13 @@ tr:has(.more-menu-dropdown),
   display: flex;
   align-items: center;
   gap: calc(12px * var(--ui-scale, 1));
+  min-width: 0;
+}
+.tile-identity > div {
+  min-width: 0;
+}
+.tile-head > [data-no-row-click] {
+  flex-shrink: 0;
 }
 .tile-title {
   font-size: calc(15px * var(--ui-text-scale, 1));
@@ -3394,6 +3408,9 @@ tr:has(.more-menu-dropdown),
   font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
   margin-top: calc(2px * var(--ui-scale, 1));
+  /* D2: an email is one unbroken word — it wraps inside its tile
+     (same rule as .tile-title, finding 1669) instead of overflowing. */
+  overflow-wrap: anywhere;
 }
 .tile-chips {
   display: flex;
@@ -3418,6 +3435,8 @@ tr:has(.more-menu-dropdown),
 .tile-meta-val {
   color: var(--text-2);
   font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .tile-foot {
   display: flex;

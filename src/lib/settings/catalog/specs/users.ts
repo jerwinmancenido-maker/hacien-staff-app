@@ -67,3 +67,14 @@ export const USERS_SPEC: SurfaceSpec = {
     "users.reviewed": { handler: "markAccessReviewedAction (existing, Access review card)" },
   },
 };
+
+/**
+ * The spec as the settings page renders it (PR 3): the shell (PR 2)
+ * already renders the section's one SectionIntro, so the tab spec omits
+ * the intro node — R-O3's single-instance rule. The Access review node
+ * stays: the page supplies the real card as host content under its id.
+ */
+export const USERS_TAB_SPEC: SurfaceSpec = {
+  ...USERS_SPEC,
+  components: USERS_SPEC.components.filter((c) => c.id !== "intro"),
+};
