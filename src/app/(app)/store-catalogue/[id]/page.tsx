@@ -181,11 +181,12 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
         />
       </div>
 
-      {record.shelf !== "SUBSCRIPTIONS" ? (
+      {record.shelf !== "SUBSCRIPTIONS" || record.faqs.length > 0 ? (
       <div className="card">
         <CatalogueFaqs
           recordId={record.id}
           canEdit={canEdit}
+          cleanupOnly={record.shelf === "SUBSCRIPTIONS"}
           faqs={record.faqs.map((f) => ({ id: f.id, question: f.question, answer: f.answer, sortOrder: f.sortOrder }))}
         />
       </div>

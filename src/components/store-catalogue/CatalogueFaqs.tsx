@@ -98,15 +98,36 @@ function FaqForm({
   );
 }
 
-export function CatalogueFaqs({ recordId, faqs, canEdit }: { recordId: string; faqs: CatalogueFaqView[]; canEdit: boolean }) {
+export function CatalogueFaqs({
+  recordId,
+  faqs,
+  canEdit,
+  cleanupOnly = false,
+}: {
+  recordId: string;
+  faqs: CatalogueFaqView[];
+  canEdit: boolean;
+  // Plans never carry FAQs (the service refuses the writes); a plan
+  // that still holds rows from before that rule is shown this card in
+  // cleanup mode — delete-only — so the rows can always be shed.
+  cleanupOnly?: boolean;
+}) {
   const ordered = [...faqs].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
   return (
     <div>
       <h2>FAQs</h2>
-      <p className="small faint">
-        The store shows these in order under “Questions about this product”. Keep them about this product only — never
-        restate the warranty or delivery lines; those live on the policy pages, and the product page already shows them.
-      </p>
+      {cleanupOnly ? (
+        <p className="small faint">
+          This plan carries FAQ rows left over from before plans stopped carrying them. Plans are never shown on the
+          store, so these rows are never used — delete them to clean up. Until they are gone, they can hold back other
+          saves on this record.
+        </p>
+      ) : (
+        <p className="small faint">
+          The store shows these in order under “Questions about this product”. Keep them about this product only — never
+          restate the warranty or delivery lines; those live on the policy pages, and the product page already shows them.
+        </p>
+      )}
       {ordered.length === 0 ? (
         <p className="small faint">No FAQs yet. Add the questions buyers actually ask about this product.</p>
       ) : (
@@ -121,7 +142,7 @@ export function CatalogueFaqs({ recordId, faqs, canEdit }: { recordId: string; f
               <p className="small" style={{ whiteSpace: "pre-wrap" }}>
                 {faq.answer}
               </p>
-              {canEdit && (
+              {canEdit && !cleanupOnly && (
                 <>
                   <FaqForm recordId={recordId} faq={faq} submitLabel="Save FAQ" />
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
@@ -136,11 +157,21 @@ export function CatalogueFaqs({ recordId, faqs, canEdit }: { recordId: string; f
                   </div>
                 </>
               )}
+              {canEdit && cleanupOnly && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                  <FaqActionButton
+                    label="Delete FAQ"
+                    className="btn btn-danger"
+                    confirmText={`Delete the FAQ “${faq.question}”?`}
+                    run={() => deleteCatalogueFaqAction(recordId, faq.id)}
+                  />
+                </div>
+              )}
             </div>
           ))}
         </div>
       )}
-      {canEdit && (
+      {canEdit && !cleanupOnly && (
         <div style={{ marginTop: 16 }}>
           <h3>Add an FAQ</h3>
           <FaqForm recordId={recordId} faq={null} submitLabel="Add FAQ" />

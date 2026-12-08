@@ -219,6 +219,14 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
     expect(html).toContain("The widget, front view.");
     expect(html).toContain("Main photo");
     expect(html).toContain("legacy-printpro");
+    // The slug-less variant of the redirect line must not claim the
+    // redirects are live now.
+    const slugless = cataloguePreview({ ...fresh!, productSlug: null, slugHistory });
+    const sluglessHtml = renderToStaticMarkup(
+      CataloguePreview({ preview: slugless, photos: [], published: false }),
+    );
+    expect(sluglessHtml).toContain("redirect here again once this listing is live");
+    expect(sluglessHtml).not.toContain("now redirect here");
     expect(html).not.toContain(`DETAILS-MARKER-${t}`);
     expect(html).not.toContain(`SOURCE-MARKER-${t}`);
   });
@@ -252,6 +260,27 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
     await svc.deleteFaq(switchable.id, faq.id, admin);
     const switched = await svc.updateRecord(switchable.id, { shelf: "SUBSCRIPTIONS", itemId: null, planName: `E3 Switched ${tag()}` } as never, admin);
     expect(switched.shelf).toBe("SUBSCRIPTIONS");
+  });
+
+  it("a published plan with a supplier-naming orphan FAQ: saves refuse until the FAQ is deleted, then they pass", async () => {
+    const admin = await makeUser("costs");
+    const supplier = await makeSupplier();
+    const plan = await svc.createRecord({ shelf: "SUBSCRIPTIONS", planName: `E3 Trapped Plan ${tag()}` } as never, admin);
+    // The legacy state, built directly (no service path can create
+    // it any more): the plan is published and carries an FAQ naming
+    // a supplier.
+    await db.storeCatalogueItem.update({ where: { id: plan.id }, data: { publishedAt: new Date() } });
+    const orphan = await db.storeCatalogueFaq.create({
+      data: { catalogueItemId: plan.id, question: `Is it supplied by ${supplier.name}?`, answer: "Yes.", sortOrder: 0 },
+    });
+    // The record save refuses on the scrub, naming the FAQ field...
+    await expect(svc.updateRecord(plan.id, { planName: `E3 Trapped Plan Renamed ${tag()}` } as never, admin)).rejects.toThrow(/supplier/i);
+    // ...the delete escape works even on the published plan...
+    await svc.deleteFaq(plan.id, orphan.id, admin);
+    expect(await db.storeCatalogueFaq.findUnique({ where: { id: orphan.id } })).toBeNull();
+    // ...and the same save now goes through.
+    const saved = await svc.updateRecord(plan.id, { planName: `E3 Trapped Plan Renamed ${tag()}` } as never, admin);
+    expect(saved.shelf).toBe("SUBSCRIPTIONS");
   });
 
   it("an FAQ naming a supplier is refused on a published record (the child scrub covers FAQs)", async () => {
