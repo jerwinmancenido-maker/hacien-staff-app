@@ -148,12 +148,15 @@ export function MoneyField({
   name,
   defaultValue,
   ariaLabel,
+  id,
 }: {
   /** The posted field name (group-composed by the renderer). */
   name: string;
   /** The model value, in pesos. */
   defaultValue?: number | string | null;
   ariaLabel?: string;
+  /** The visible input's id (a FieldRow label points at it). */
+  id?: string;
 }) {
   const initial = (() => {
     if (defaultValue === null || defaultValue === undefined || defaultValue === "") return null;
@@ -241,6 +244,7 @@ export function MoneyField({
       <input
         type="text"
         inputMode="decimal"
+        id={id}
         aria-label={ariaLabel}
         aria-invalid={invalid || undefined}
         value={text}

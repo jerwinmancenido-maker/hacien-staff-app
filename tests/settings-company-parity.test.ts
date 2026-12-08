@@ -31,6 +31,9 @@ import { ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
 import { IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
 import { alertsModel, featuresModel, identityModel } from "@/app/(app)/settings/company-model";
 import type { SurfaceSpec } from "@/lib/settings/catalog/catalog";
+import { SpecSurface } from "@/lib/settings/catalog/render";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { BusinessRow } from "@/lib/services/businesses";
 import type { FormState } from "@/lib/validation/forms";
 import { extractFormFields, extractText } from "./settings-parity-harness";
@@ -386,5 +389,63 @@ describe("D5: the Businesses add-row labels carry reserved label space", () => {
     const before = html.slice(Math.max(0, addName - 200), addName);
     expect(before).toContain('for="name"');
     expect(before).not.toContain('class="small" style="flex:2 1 220px"');
+  });
+});
+
+// --------------------------------------- cold-review fixes (PR #542 round 2)
+// The legs above render the initial OK state. These render the
+// surfaces with an errors model — the failed-save state — and pin the
+// label association the conventional form has always had.
+
+describe("spec-rendered fields: label association + error presentation", () => {
+  it("App identity: every label resolves to its input; the error row is marked", () => {
+    const html = renderToStaticMarkup(
+      createElement(SpecSurface, {
+        spec: IDENTITY_TAB_SPEC,
+        model: {
+          ...identityModel(FIXTURE.identity),
+          errors: { policiesUrl: "Enter the policies page URL." },
+        },
+      }),
+    );
+    for (const name of [
+      "policiesUrl",
+      "policiesDisplayHost",
+      "policyVersionLine",
+      "smsSenderId",
+      "csvFilePrefix",
+      "appTitle",
+      "appShortName",
+    ]) {
+      expect(html, `label for ${name}`).toContain(`for="${name}"`);
+      expect(html, `input id ${name}`).toContain(`id="${name}"`);
+    }
+    expect(html).toContain("Enter the policies page URL.");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("has-error");
+  });
+
+  it("Email alerts: the addresses label resolves to its textarea, per group", () => {
+    const html = renderToStaticMarkup(
+      createElement(SpecSurface, {
+        spec: ALERTS_TAB_SPEC,
+        model: {
+          ...alertsModel(FIXTURE.alerts),
+          errors: { goodsReceived: { emails: "Check the addresses." } },
+        },
+      }),
+    );
+    expect(html).toContain('for="goodsReceived.emails"');
+    expect(html).toContain('id="goodsReceived.emails"');
+    expect(html).toContain('for="collection.emails"');
+    expect(html).toContain('id="collection.emails"');
+    expect(html).toContain("Check the addresses.");
+    expect(html).toContain('role="alert"');
+  });
+
+  it("the save bar spans the form grid (its CSS carries the span)", () => {
+    const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+    const block = css.slice(css.indexOf(".sticky-save-bar {"), css.indexOf("}", css.indexOf(".sticky-save-bar {")));
+    expect(block).toContain("grid-column: 1 / -1");
   });
 });

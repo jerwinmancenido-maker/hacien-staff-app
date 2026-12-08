@@ -51,6 +51,39 @@ function specErrorsModel(fieldErrors: Record<string, string>): Record<string, un
   return root;
 }
 
+type SettingsFormProps = {
+  title: string;
+  /** Used in the confirm question: "Change {label}?" */
+  label: string;
+  /** Settings version the form was rendered from; refreshed after each save. */
+  versionId: string;
+  action: (state: FormState, form: FormData) => Promise<FormState>;
+  /** Hide on Tax calendar (not document settings). Default true. */
+  showDocumentsOnlyFooter?: boolean;
+} & (
+  | {
+      /** The conventional field array. */
+      fields: FieldSpec[];
+      spec?: undefined;
+      model?: undefined;
+    }
+  | {
+      fields?: undefined;
+      /**
+       * Spec mode (Settings PR 4): render the card's fields from a
+       * catalog spec instead of the fields array. This component stays
+       * the host — its <form>, confirm dialog, version pin and save
+       * state are the surface the spec renders into (render.tsx's host
+       * contract). The spec's fields are uncontrolled, like the
+       * conventional ones, so a failed save keeps what the user typed
+       * without any value echo.
+       */
+      spec: SurfaceSpec;
+      /** The spec's data model (the section's stored values). */
+      model?: Record<string, unknown>;
+    }
+);
+
 export function SettingsForm({
   title,
   label,
@@ -60,29 +93,7 @@ export function SettingsForm({
   showDocumentsOnlyFooter = true,
   spec,
   model,
-}: {
-  title: string;
-  /** Used in the confirm question: "Change {label}?" */
-  label: string;
-  /** The conventional field array. Omit when `spec` is given. */
-  fields?: FieldSpec[];
-  /** Settings version the form was rendered from; refreshed after each save. */
-  versionId: string;
-  action: (state: FormState, form: FormData) => Promise<FormState>;
-  /** Hide on Tax calendar (not document settings). Default true. */
-  showDocumentsOnlyFooter?: boolean;
-  /**
-   * Spec mode (Settings PR 4): render the card's fields from a catalog
-   * spec instead of the fields array. This component stays the host —
-   * its <form>, confirm dialog, version pin and save state are the
-   * surface the spec renders into (render.tsx's host contract). The
-   * spec's fields are uncontrolled, like the conventional ones, so a
-   * failed save keeps what the user typed without any value echo.
-   */
-  spec?: SurfaceSpec;
-  /** The spec's data model (the section's stored values). */
-  model?: Record<string, unknown>;
-}) {
+}: SettingsFormProps) {
   const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [confirming, setConfirming] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
