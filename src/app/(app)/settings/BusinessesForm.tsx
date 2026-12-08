@@ -4,6 +4,7 @@
 // transactions are recorded in this app (Reconciliation Plan 2026-11-19).
 // The app's own company is the permanent default and is not listed here.
 
+import { Field } from "@/components/Field";
 import { useFormAction } from "@/components/useFormAction";
 import type { FormState } from "@/lib/validation/forms";
 import type { BusinessRow } from "@/lib/services/businesses";
@@ -93,16 +94,16 @@ export function BusinessesForm({
           Add a business
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label className="small" style={{ flex: "2 1 220px" }}>
-            Business name
-            <input name="name" placeholder="e.g. Example Trading Corp." />
-            {e.name && <span className="field-error">{e.name}</span>}
-          </label>
-          <label className="small" style={{ flex: "1 1 110px" }}>
-            Short label
-            <input name="shortLabel" placeholder="e.g. ETC" />
-            {e.shortLabel && <span className="field-error">{e.shortLabel}</span>}
-          </label>
+          <div style={{ flex: "2 1 220px" }}>
+            <Field label="Business name" name="name" error={e.name}>
+              <input id="name" name="name" placeholder="e.g. Example Trading Corp." />
+            </Field>
+          </div>
+          <div style={{ flex: "1 1 110px" }}>
+            <Field label="Short label" name="shortLabel" error={e.shortLabel}>
+              <input id="shortLabel" name="shortLabel" placeholder="e.g. ETC" />
+            </Field>
+          </div>
           <button className="btn" type="submit" disabled={add.pending}>
             {add.pending ? "Adding…" : "Add business"}
           </button>

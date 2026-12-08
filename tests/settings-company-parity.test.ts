@@ -25,7 +25,12 @@ import { describe, expect, it } from "vitest";
 
 import { SettingsForm, type FieldSpec } from "@/app/(app)/settings/SettingsForm";
 import { BusinessesForm } from "@/app/(app)/settings/BusinessesForm";
-import { ALERT_EVENTS, SETTINGS_LABELS } from "@/lib/settings/schema";
+import { ALERT_EVENTS, SETTINGS_LABELS, type Settings } from "@/lib/settings/schema";
+import { featuresTabSpec } from "@/lib/settings/catalog/specs/features";
+import { ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
+import { IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
+import { alertsModel, featuresModel, identityModel } from "@/app/(app)/settings/company-model";
+import type { SurfaceSpec } from "@/lib/settings/catalog/catalog";
 import type { BusinessRow } from "@/lib/services/businesses";
 import type { FormState } from "@/lib/validation/forms";
 import { extractFormFields, extractText } from "./settings-parity-harness";
@@ -35,7 +40,7 @@ const VERSION_ID = "v-fixture-4";
 
 // ------------------------------------------------------------------ fixture
 
-const FIXTURE = {
+const FIXTURE: Pick<Settings, "features" | "alerts" | "identity"> = {
   features: {
     payablesEnabled: true,
     cashEnabled: false,
@@ -49,11 +54,11 @@ const FIXTURE = {
     customerDeliveryEmailEnabled: true,
   },
   alerts: {
-    goodsReceived: { enabled: true, channel: "email" as const, roles: ["admin", "approver"] as string[], emails: ["ops@example.com", "team@example.com"] },
-    supplierPayment: { enabled: false, channel: "email" as const, roles: ["admin"] as string[], emails: [] as string[] },
-    collection: { enabled: true, channel: "email" as const, roles: [] as string[], emails: ["solo@example.com"] },
-    quoteApproved: { enabled: false, channel: "email" as const, roles: ["staff"] as string[], emails: [] as string[] },
-    salesOrderConfirmed: { enabled: true, channel: "email" as const, roles: ["admin", "approver", "staff"] as string[], emails: [] as string[] },
+    goodsReceived: { enabled: true, channel: "email", roles: ["admin", "approver"], emails: ["ops@example.com", "team@example.com"] },
+    supplierPayment: { enabled: false, channel: "email", roles: ["admin"], emails: [] },
+    collection: { enabled: true, channel: "email", roles: [], emails: ["solo@example.com"] },
+    quoteApproved: { enabled: false, channel: "email", roles: ["staff"], emails: [] },
+    salesOrderConfirmed: { enabled: true, channel: "email", roles: ["admin", "approver", "staff"], emails: [] },
   },
   identity: {
     policiesUrl: "https://example.com/policies",
@@ -259,5 +264,127 @@ describe("parity baseline: Businesses forms post what they post today", () => {
     expect(text).toContain("Business name");
     expect(text).toContain("Short label");
     expect(text).toContain("Add business");
+  });
+});
+
+// ------------------------------------------------------------- spec path (PR 4)
+// The same golden maps, posted by the spec-rendered cards through the
+// real SettingsForm spec mode + the page's real model builders.
+
+function specCard(
+  title: string,
+  label: string,
+  spec: SurfaceSpec,
+  model: Record<string, unknown>,
+  showDocumentsOnlyFooter = true,
+): string {
+  return renderToStaticMarkup(
+    createElement(SettingsForm, {
+      title,
+      label,
+      versionId: VERSION_ID,
+      action: noopAction,
+      spec,
+      model,
+      showDocumentsOnlyFooter,
+    }),
+  );
+}
+
+describe("parity: the spec-rendered cards post the golden maps", () => {
+  it("Features: golden map + the bar + the one named label delta", () => {
+    const html = specCard(
+      "Features",
+      SETTINGS_LABELS.features,
+      featuresTabSpec(FIXTURE.identity.appShortName),
+      featuresModel(FIXTURE.features),
+    );
+    expectGolden(extractFormFields(html), GOLDEN_FEATURES);
+    const text = extractText(html);
+    // O1: the card's save is its sticky bar, labelled with its scope.
+    expect(text).toContain("Saves Features only");
+    // The documents-only note stays (it is not the save button).
+    expect(text).toContain("Changes apply to new documents only.");
+    // The named delta (O10): the disambiguated Books label, and NOT
+    // the conventional one it replaces.
+    expect(text).toContain("Enable Books — read-only BIR registers / export");
+    expect(text).not.toContain("Enable Books (read-only registers / export)");
+    // Every other toggle keeps its conventional label.
+    for (const label of [
+      "Enable Payables (supplier payments)",
+      "Enable Cash (accounts, expenses, transfers)",
+      "Enable Payables 2307 to issue (withholding agent)",
+      "Enable CSV import (Item catalog)",
+      "Enable Period close (Books — lock a month against new postings)",
+      "Enable Warranty claims (supplier claims on receiving lines)",
+      "Email the team when goods are received",
+      "Email the customer when a payment is applied to their billing",
+      "Email the customer when a delivery is recorded on their order",
+    ]) {
+      expect(text).toContain(label);
+    }
+  });
+
+  it("Email alerts: golden map + the bar + no top bar at all", () => {
+    const html = specCard(
+      "Email alerts",
+      SETTINGS_LABELS.alerts,
+      ALERTS_TAB_SPEC,
+      alertsModel(FIXTURE.alerts),
+      false,
+    );
+    expectGolden(extractFormFields(html), GOLDEN_ALERTS);
+    const text = extractText(html);
+    expect(text).toContain("Saves Email alerts only");
+    for (const ev of ALERT_EVENTS) expect(text).toContain(ev.label);
+    // showDocumentsOnlyFooter=false + a bar in the spec: the whole top
+    // bar steps aside (no note, no top save button).
+    expect(html).not.toContain("edit-topbar");
+  });
+
+  it("App identity: golden map + the top save stays (R-O1 exception)", () => {
+    const html = specCard(
+      "App identity",
+      SETTINGS_LABELS.identity,
+      IDENTITY_TAB_SPEC,
+      identityModel(FIXTURE.identity),
+    );
+    expectGolden(extractFormFields(html), GOLDEN_IDENTITY);
+    const text = extractText(html);
+    expect(text).toContain("Save changes");
+    expect(text).not.toContain("Saves App identity only");
+    for (const label of [
+      "Policies page URL",
+      "Policies link, shown as text",
+      "Policy version line",
+      "SMS sender ID (default)",
+      "CSV export filename prefix",
+      "App title",
+      "App short name",
+    ]) {
+      expect(text).toContain(label);
+    }
+  });
+});
+
+describe("D5: the Businesses add-row labels carry reserved label space", () => {
+  it("labels are block labels associated by htmlFor, not wrapping the input", () => {
+    const html = renderBusinesses();
+    // The app's Field renders <label for="name">…</label> with the
+    // input as its sibling — the label gets its own line above the
+    // input (the reserved space), instead of the inline wrapping
+    // label whose text shared the input's line (the D5 defect).
+    expect(html).toContain('for="name"');
+    expect(html).toContain('for="shortLabel"');
+    expect(html).toContain('id="name"');
+    expect(html).toContain('id="shortLabel"');
+    // The wrapping pattern is gone from the add form (the per-row
+    // forms keep it — the census baseline — so this asserts on the
+    // add form's own inputs via their placeholders).
+    const addName = html.indexOf('placeholder="e.g. Example Trading Corp."');
+    expect(addName).toBeGreaterThan(-1);
+    const before = html.slice(Math.max(0, addName - 200), addName);
+    expect(before).toContain('for="name"');
+    expect(before).not.toContain('class="small" style="flex:2 1 220px"');
   });
 });

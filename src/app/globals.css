@@ -11464,18 +11464,6 @@ a.home-count {
   background: var(--card);
   border-top: 1px solid var(--border);
 }
-.field-group {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  padding: calc(12px * var(--ui-scale, 1));
-  margin: 0 0 calc(14px * var(--ui-scale, 1));
-  min-width: 0;
-}
-.field-group legend {
-  padding: 0 calc(6px * var(--ui-scale, 1));
-  font-weight: 600;
-  color: var(--text);
-}
 .collapsible-panel {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);

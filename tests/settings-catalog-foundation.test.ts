@@ -37,6 +37,9 @@ import { createElement } from "react";
 import { USERS_SPEC } from "@/lib/settings/catalog/specs/users";
 import { BOOKLET_SPEC } from "@/lib/settings/catalog/specs/booklet";
 import { WITHHOLDING_SPEC } from "@/lib/settings/catalog/specs/withholding";
+import { featuresSpec, featuresTabSpec } from "@/lib/settings/catalog/specs/features";
+import { ALERTS_SPEC, ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
+import { IDENTITY_SPEC, IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -83,6 +86,18 @@ describe("the plan's specs validate clean", () => {
   });
   it("§6.3 Booklet, expanded per group", () => {
     expect(validateSpec(BOOKLET_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Features (full + the tab spec the page renders)", () => {
+    expect(validateSpec(featuresSpec("ACME"), SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(featuresTabSpec("ACME"), SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Email alerts (full + tab)", () => {
+    expect(validateSpec(ALERTS_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(ALERTS_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 App identity (full + tab)", () => {
+    expect(validateSpec(IDENTITY_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(IDENTITY_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
   });
 });
 

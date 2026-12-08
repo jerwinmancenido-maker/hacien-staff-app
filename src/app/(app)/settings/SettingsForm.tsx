@@ -6,6 +6,8 @@
 import { useCallback, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { SpecSurface } from "@/lib/settings/catalog/render";
+import type { SurfaceSpec } from "@/lib/settings/catalog/catalog";
 import type { FormState } from "@/lib/validation/forms";
 
 export type FieldSpec = {
@@ -22,23 +24,64 @@ export type FieldSpec = {
   options?: { value: string; label: string }[];
 };
 
+/**
+ * Spec mode's error model: the save's field errors, keyed by posted
+ * name ("goodsReceived.emails.0", "policiesUrl"), become the nested
+ * object the specs' FieldRow error bindings resolve
+ * ("/errors/goodsReceived/emails"). Array-index segments collapse onto
+ * their field — an error about one address line belongs to the
+ * addresses field — and the first message for a path wins.
+ */
+function specErrorsModel(fieldErrors: Record<string, string>): Record<string, unknown> {
+  const root: Record<string, unknown> = {};
+  for (const [key, message] of Object.entries(fieldErrors)) {
+    const segs = key.split(".").filter((s) => !/^\d+$/.test(s));
+    if (segs.length === 0) continue;
+    let node = root;
+    for (const seg of segs.slice(0, -1)) {
+      const next = node[seg];
+      node = (typeof next === "object" && next !== null ? next : (node[seg] = {})) as Record<
+        string,
+        unknown
+      >;
+    }
+    const leaf = segs[segs.length - 1]!;
+    if (typeof node[leaf] !== "string") node[leaf] = message;
+  }
+  return root;
+}
+
 export function SettingsForm({
   title,
   label,
-  fields,
+  fields = [],
   versionId,
   action,
   showDocumentsOnlyFooter = true,
+  spec,
+  model,
 }: {
   title: string;
   /** Used in the confirm question: "Change {label}?" */
   label: string;
-  fields: FieldSpec[];
+  /** The conventional field array. Omit when `spec` is given. */
+  fields?: FieldSpec[];
   /** Settings version the form was rendered from; refreshed after each save. */
   versionId: string;
   action: (state: FormState, form: FormData) => Promise<FormState>;
   /** Hide on Tax calendar (not document settings). Default true. */
   showDocumentsOnlyFooter?: boolean;
+  /**
+   * Spec mode (Settings PR 4): render the card's fields from a catalog
+   * spec instead of the fields array. This component stays the host —
+   * its <form>, confirm dialog, version pin and save state are the
+   * surface the spec renders into (render.tsx's host contract). The
+   * spec's fields are uncontrolled, like the conventional ones, so a
+   * failed save keeps what the user typed without any value echo.
+   */
+  spec?: SurfaceSpec;
+  /** The spec's data model (the section's stored values). */
+  model?: Record<string, unknown>;
 }) {
   const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [confirming, setConfirming] = useState(false);
@@ -53,6 +96,12 @@ export function SettingsForm({
     [trackFormRef],
   );
   const e = state.fieldErrors ?? {};
+  // R-O1: one save per card. When the spec carries the card's
+  // StickySaveBar, the top save button steps aside (the bar is the
+  // save); a spec without a bar (App identity, a named R-O1 exception)
+  // keeps the top button exactly as built.
+  const specHasBar = spec?.components.some((c) => c.component === "StickySaveBar") ?? false;
+  const specModel = spec ? { ...model, errors: specErrorsModel(e) } : undefined;
 
   const valueOf = (f: FieldSpec) => {
     const echoed = state.values?.[f.name];
@@ -71,12 +120,16 @@ export function SettingsForm({
           setConfirming(true);
         }}
       >
-        <div className="edit-topbar">
-          {showDocumentsOnlyFooter && (<span className="small faint">Changes apply to new documents only.</span>)}
-          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
-            {pending ? "Saving…" : "Save changes"}
-          </button>
-        </div>
+        {(!spec || showDocumentsOnlyFooter || !specHasBar) && (
+          <div className="edit-topbar">
+            {showDocumentsOnlyFooter && (<span className="small faint">Changes apply to new documents only.</span>)}
+            {(!spec || !specHasBar) && (
+              <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
+                {pending ? "Saving…" : "Save changes"}
+              </button>
+            )}
+          </div>
+        )}
         {state.message && (
           <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
             {state.message}
@@ -84,7 +137,10 @@ export function SettingsForm({
         )}
         <input type="hidden" name="baseVersionId" value={versionId} />
         <div className="form-grid">
-          {fields.map((f, i) => {
+          {spec ? (
+            <SpecSurface spec={spec} model={specModel} barKey={versionId} />
+          ) : (
+            fields.map((f, i) => {
             if (f.kind === "hidden") {
               return <input key={f.name} type="hidden" name={f.name} value={valueOf(f)} />;
             }
@@ -148,8 +204,9 @@ export function SettingsForm({
                   )}
                 </div>
               </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </form>
       <ConfirmDialog

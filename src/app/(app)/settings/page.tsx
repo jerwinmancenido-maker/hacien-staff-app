@@ -7,7 +7,7 @@ import { getSettingsSnapshot } from "@/lib/settings";
 import { changedLeaves } from "@/lib/settings/form";
 import { listWithholdingRates, WITHHOLDING_SETTINGS_KEY } from "@/lib/services/withholding";
 import { fromScaled, toScaled } from "@/lib/quotes/calc";
-import { ALERT_EVENTS, SETTINGS_LABELS, isSettingsKey } from "@/lib/settings/schema";
+import { SETTINGS_LABELS, isSettingsKey } from "@/lib/settings/schema";
 import { formatDateTime, formatPeso } from "@/lib/format";
 import {
   BOOKS_OF_ACCOUNTS_TYPE_LABELS,
@@ -23,6 +23,10 @@ import { Chip, EmptyState } from "@/components/ui";
 import { readableDiffValue } from "@/components/DiffView";
 import { PlusIcon } from "@/components/Icons";
 import { SettingsForm } from "./SettingsForm";
+import { featuresTabSpec } from "@/lib/settings/catalog/specs/features";
+import { ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
+import { IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
+import { alertsModel, featuresModel, identityModel } from "./company-model";
 import { TaxCalendarForm } from "./TaxCalendarForm";
 import { NumberingForm } from "./NumberingForm";
 import { PrintCompanyForm } from "./PrintCompanyForm";
@@ -306,78 +310,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             label={SETTINGS_LABELS.features}
             versionId={snap.versionId}
             action={save("features")}
-            fields={[
-              {
-                name: "payablesEnabled",
-                label: "Enable Payables (supplier payments)",
-                kind: "checkbox",
-                value: s.features.payablesEnabled,
-                hint: "OFF by default.",
-              },
-              {
-                name: "cashEnabled",
-                label: "Enable Cash (accounts, expenses, transfers)",
-                kind: "checkbox",
-                value: s.features.cashEnabled,
-                hint: "OFF by default.",
-              },
-              {
-                name: "booksEnabled",
-                label: "Enable Books (read-only registers / export)",
-                kind: "checkbox",
-                value: s.features.booksEnabled,
-                hint: "OFF by default. Draft BIR format — confirm with accountant/RDO.",
-              },
-              {
-                name: "payables2307Enabled",
-                label: "Enable Payables 2307 to issue (withholding agent)",
-                kind: "checkbox",
-                value: s.features.payables2307Enabled,
-                hint: `OFF by default. Leave OFF — ${s.identity.appShortName} does not withhold tax from suppliers unless tagged by BIR as a withholding agent.`,
-              },
-              {
-                name: "itemsImportEnabled",
-                label: "Enable CSV import (Item catalog)",
-                kind: "checkbox",
-                value: s.features.itemsImportEnabled,
-                hint: "OFF by default. Turn on to import items from a .csv file on the Items page.",
-              },
-              {
-                name: "periodCloseEnabled",
-                label: "Enable Period close (Books — lock a month against new postings)",
-                kind: "checkbox",
-                value: s.features.periodCloseEnabled,
-                hint: "OFF by default. Turn on to close and reopen months on the Books page. Closing a month refuses new postings dated in it until an Admin reopens it.",
-              },
-              {
-                name: "warrantyClaimsEnabled",
-                label: "Enable Warranty claims (supplier claims on receiving lines)",
-                kind: "checkbox",
-                value: s.features.warrantyClaimsEnabled,
-                hint: "OFF by default. Turn on to file and track supplier warranty claims from the Receiving pages.",
-              },
-              {
-                name: "receivingEmailEnabled",
-                label: "Email the team when goods are received",
-                kind: "checkbox",
-                value: s.features.receivingEmailEnabled,
-                hint: "ON by default. Who receives it is set under Email alerts below (default: the PO's creator and every active Admin/Approver). The bell also shows goods received in the last 7 days.",
-              },
-              {
-                name: "customerPaymentEmailEnabled",
-                label: "Email the customer when a payment is applied to their billing",
-                kind: "checkbox",
-                value: s.features.customerPaymentEmailEnabled,
-                hint: "OFF by default. Turn on to send one receipt email per billing a collection settles, sent to the customer's main contact email — what was applied (cash, plus withholding tax if any) and the balance left on that billing.",
-              },
-              {
-                name: "customerDeliveryEmailEnabled",
-                label: "Email the customer when a delivery is recorded on their order",
-                kind: "checkbox",
-                value: s.features.customerDeliveryEmailEnabled,
-                hint: "OFF by default. Turn on to send one email per delivery, sent to the customer's main contact email — the DR number, what was delivered, and what remains to deliver.",
-              },
-            ]}
+            spec={featuresTabSpec(s.identity.appShortName)}
+            model={featuresModel(s.features)}
           />
         )}
 
@@ -394,29 +328,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               versionId={snap.versionId}
               action={save("alerts")}
               showDocumentsOnlyFooter={false}
-              fields={ALERT_EVENTS.flatMap((ev) => {
-                const rule = s.alerts[ev.key];
-                return [
-                  {
-                    group: ev.label,
-                    name: `${ev.key}.enabled`,
-                    label: "Send this alert",
-                    kind: "checkbox" as const,
-                    value: rule.enabled,
-                    hint: ev.help,
-                  },
-                  { name: `${ev.key}.role.admin`, label: "Admins", kind: "checkbox" as const, value: rule.roles.includes("admin") },
-                  { name: `${ev.key}.role.approver`, label: "Approvers", kind: "checkbox" as const, value: rule.roles.includes("approver") },
-                  { name: `${ev.key}.role.staff`, label: "Staff", kind: "checkbox" as const, value: rule.roles.includes("staff") },
-                  {
-                    name: `${ev.key}.emails`,
-                    label: "Extra email addresses (one per line)",
-                    kind: "lines" as const,
-                    value: rule.emails,
-                    full: true,
-                  },
-                ];
-              })}
+              spec={ALERTS_TAB_SPEC}
+              model={alertsModel(s.alerts)}
             />
           </>
         )}
@@ -437,15 +350,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             label={SETTINGS_LABELS.identity}
             versionId={snap.versionId}
             action={save("identity")}
-            fields={[
-              { name: "policiesUrl", label: "Policies page URL", kind: "text", value: s.identity.policiesUrl, hint: "Printed as a QR code and link on quote and sales-order prints.", full: true },
-              { name: "policiesDisplayHost", label: "Policies link, shown as text", kind: "text", value: s.identity.policiesDisplayHost },
-              { name: "policyVersionLine", label: "Policy version line", kind: "text", value: s.identity.policyVersionLine, hint: "Footer line on customer-facing prints. Bumping a version waits for the retained lawyer's confirmation.", full: true },
-              { name: "smsSenderId", label: "SMS sender ID (default)", kind: "text", value: s.identity.smsSenderId, hint: "The UNISMS_SENDER_ID environment setting still overrides this at send time." },
-              { name: "csvFilePrefix", label: "CSV export filename prefix", kind: "text", value: s.identity.csvFilePrefix, hint: "Downloads are named <prefix>-<register>-…. Leave blank for no prefix." },
-              { name: "appTitle", label: "App title", kind: "text", value: s.identity.appTitle, hint: "Browser tab title, and the installed app's full name." },
-              { name: "appShortName", label: "App short name", kind: "text", value: s.identity.appShortName, hint: "The installed app's short name." },
-            ]}
+            spec={IDENTITY_TAB_SPEC}
+            model={identityModel(s.identity)}
           />
         )}
 
