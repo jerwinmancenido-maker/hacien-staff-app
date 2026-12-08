@@ -1,30 +1,63 @@
 "use client";
 
 /**
- * Settings catalog renderer.
+ * Settings catalog renderer (PR 0 spike pattern; PR 1 full registry).
  *
  * A thin registry: each catalog name maps to a wrapper over the app's
  * existing React component or pattern, so rendering (and all MASTER
  * v1.5 styling) stays inside the app's own components. Specs carry
  * structure, bindings and action names only.
  *
- * Row-template entries (PrimaryCell / ChipSet / RowMenu) are
- * interpreted by the RecordList wrapper, the same way RecordList
- * itself renders a row's avatar, title, chips and menu from a
- * RecordItem. Bespoke existing cards whose internals are not
- * decomposed into catalog children (the Access review card) are
- * supplied by the host through `hostContent`, keyed by spec node
- * id — the registry resolves the node to the existing component
- * that realizes it today. The PR 0 spike proved this renderer
- * against the §6.1 Users spec (captures on file); its proof route
- * was retired in PR 0's fix round. PR 1 builds the catalog
- * foundation on this pattern.
+ * SpecSurface validates before it renders (validateSpec against the
+ * catalog) and throws on an invalid spec: validation is the runtime
+ * rule, not a test-only courtesy, so no future non-static spec source
+ * can reach this renderer unchecked (PR #538 debt (e)). Styling
+ * injection is impossible regardless — no wrapper spreads spec props
+ * onto a DOM node, and every className below is hard-coded.
+ *
+ * Host-owned surface state (catalog header, debt (a)): a list's view
+ * mode and its rows' fields are the host's — RecordList resolves the
+ * view itself and consumes rows in its RecordItem shape; the wrappers
+ * pass host rows through untouched. Row-template entries (PrimaryCell
+ * / ChipSet / RowMenu) are interpreted by the RecordList wrapper, the
+ * same way RecordList itself renders a row's avatar, title, chips and
+ * menu from a RecordItem.
+ *
+ * The form element is the host's: a form surface's host wraps
+ * SpecSurface in the <form> whose action posts the save, exactly as
+ * the conventional cards sit inside their forms today. Field wrappers
+ * are uncontrolled (defaultValue / defaultChecked) so typed values
+ * survive a data-model update (plan §3); a field's posted name
+ * composes from its enclosing FieldGroup (catalog header, §6.3).
+ *
+ * Bespoke existing cards whose internals are not decomposed into
+ * catalog children (the Access review card) are supplied by the host
+ * through `hostContent`, keyed by spec node id.
  */
 
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { RecordList, type RecordItem } from "@/components/RecordList";
+import { ListPager } from "@/components/ListPager";
+import { DataTable, type Column as DataColumn, type Row as DataRow } from "@/components/DataTable";
 import type { ChipTone } from "@/components/ui";
-import type { Binding, PropValue, SpecComponent, SurfaceSpec } from "./catalog";
+import {
+  SETTINGS_CATALOG,
+  type Binding,
+  type PropValue,
+  type SpecComponent,
+  type SurfaceSpec,
+} from "./catalog";
+import { validateSpec } from "./validate";
+import {
+  DiffRow,
+  FormActions,
+  InlineNote,
+  LinkedGroupToggle,
+  MaskedField,
+  MoneyField,
+  StickySaveBar,
+} from "./components";
 
 export function resolvePath(model: unknown, path: string): unknown {
   let cur: unknown = model;
@@ -76,9 +109,40 @@ type Ctx = {
   byId: Map<string, SpecComponent>;
   hostContent?: Record<string, ReactNode>;
   actionHrefs?: Record<string, string>;
+  actionHandlers?: Record<string, () => unknown>;
+  onRevealValue?: (nodeId: string) => Promise<string | null> | string | null;
 };
 
-function SectionIntroView({ node, ctx }: { node: SpecComponent; ctx: Ctx }) {
+type ViewProps = { node: SpecComponent; ctx: Ctx; groupKey?: string };
+
+const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const strOpt = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" ? value : undefined;
+
+/** "/booklet/salesInvoice" → "salesInvoice" (the posted-name prefix). */
+function groupKeyOf(rootPath: string): string {
+  return rootPath.split("/").filter(Boolean).slice(1).join(".");
+}
+
+function fieldName(node: SpecComponent, groupKey?: string): string {
+  const name = str(node.props?.name);
+  return groupKey ? `${groupKey}.${name}` : name;
+}
+
+function Children({ node, ctx, groupKey }: ViewProps) {
+  return (
+    <>
+      {(node.children ?? []).map((id) => {
+        const child = ctx.byId.get(id);
+        return child ? <NodeView key={id} node={child} ctx={ctx} groupKey={groupKey} /> : null;
+      })}
+    </>
+  );
+}
+
+// ---- Shell + structure -----------------------------------------------------
+
+function SectionIntroView({ node, ctx }: ViewProps) {
   const title = resolveValue(node.props?.title ?? "", ctx.model) as string;
   const help = node.props?.help ? (resolveValue(node.props.help, ctx.model) as string) : undefined;
   return (
@@ -89,21 +153,337 @@ function SectionIntroView({ node, ctx }: { node: SpecComponent; ctx: Ctx }) {
   );
 }
 
-function SettingsCardView({ node, ctx }: { node: SpecComponent; ctx: Ctx }) {
+function SettingsCardView({ node, ctx, groupKey }: ViewProps) {
   const hosted = ctx.hostContent?.[node.id];
   if (hosted) return <>{hosted}</>;
   const title = resolveValue(node.props?.title ?? "", ctx.model) as string;
+  const scopeNote = strOpt(node.props?.scopeNote);
   return (
     <div className="card settings-section">
       <div className="card-head">
         <h2 className="settings-section-title">{title}</h2>
+        {scopeNote && <p className="small muted">{scopeNote}</p>}
       </div>
-      {(node.children ?? []).map((id) => (
-        <NodeView key={id} node={ctx.byId.get(id)!} ctx={ctx} />
-      ))}
+      <Children node={node} ctx={ctx} groupKey={groupKey} />
     </div>
   );
 }
+
+function SettingsShellView({ node, ctx, groupKey }: ViewProps) {
+  const versionLine = str(resolveValue(node.props?.versionLine ?? "", ctx.model));
+  return (
+    <div className="settings-shell">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Settings</h1>
+          <p className="small muted">{versionLine}</p>
+        </div>
+      </div>
+      <Children node={node} ctx={ctx} groupKey={groupKey} />
+    </div>
+  );
+}
+
+function SectionNavView({ node, ctx }: ViewProps) {
+  const items = (resolveValue(node.props?.items ?? "", ctx.model) as Array<{ key: string; label: string }>) ?? [];
+  const activeKey = resolveValue(node.props?.activeKey ?? "", ctx.model) as string;
+  return (
+    <nav className="settings-nav" aria-label="Settings sections">
+      {items.map((item) => (
+        <Link
+          key={item.key}
+          href={`/settings?tab=${item.key}`}
+          className={item.key === activeKey ? "active" : undefined}
+        >
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function BreadcrumbTrailView({ node, ctx }: ViewProps) {
+  const crumbs = (resolveValue(node.props?.crumbs ?? "", ctx.model) as Array<{ label: string; href: string }>) ?? [];
+  return (
+    <nav className="small muted" aria-label="Breadcrumb">
+      {crumbs.map((crumb, i) => (
+        <span key={`${crumb.href}-${i}`}>
+          {i > 0 && <span aria-hidden="true"> / </span>}
+          <Link href={crumb.href}>{crumb.label}</Link>
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+function CollapsiblePanelView({ node, ctx, groupKey }: ViewProps) {
+  const title = str(resolveValue(node.props?.title ?? "", ctx.model));
+  const summaryHint = strOpt(node.props?.summaryHint);
+  const expanded = node.props?.expanded
+    ? Boolean(resolveValue(node.props.expanded, ctx.model))
+    : undefined;
+  return (
+    <details className="collapsible-panel" open={expanded}>
+      <summary>
+        <span>{title}</span>
+        {summaryHint && <span className="small muted"> {summaryHint}</span>}
+      </summary>
+      <Children node={node} ctx={ctx} groupKey={groupKey} />
+    </details>
+  );
+}
+
+function PreviewPaneView({ node, ctx, groupKey }: ViewProps) {
+  const hosted = ctx.hostContent?.[node.id];
+  if (hosted) return <>{hosted}</>;
+  return (
+    <div className="preview-pane">
+      <Children node={node} ctx={ctx} groupKey={groupKey} />
+    </div>
+  );
+}
+
+function FieldGroupView({ node, ctx }: ViewProps) {
+  const root = str(node.props?.root);
+  const legend = strOpt(node.props?.legend);
+  const innerKey = root ? groupKeyOf(root) : undefined;
+  return (
+    <fieldset className="field-group">
+      {legend && <legend>{legend}</legend>}
+      <Children node={node} ctx={ctx} groupKey={innerKey} />
+    </fieldset>
+  );
+}
+
+function FieldRowView({ node, ctx, groupKey }: ViewProps) {
+  const label = str(resolveValue(node.props?.label ?? "", ctx.model));
+  const hint = strOpt(node.props?.hint);
+  const error = node.props?.error
+    ? strOpt(resolveValue(node.props.error, ctx.model))
+    : undefined;
+  return (
+    <div className="field">
+      <span className="field-label-row">
+        <label>{label}</label>
+      </span>
+      <Children node={node} ctx={ctx} groupKey={groupKey} />
+      {error ? (
+        <span className="small form-error-text">{error}</span>
+      ) : hint ? (
+        <span className="small muted">{hint}</span>
+      ) : null}
+    </div>
+  );
+}
+
+// ---- Fields ------------------------------------------------------------------
+
+function TextFieldView({ node, ctx, groupKey }: ViewProps) {
+  const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
+  return (
+    <input
+      type="text"
+      name={fieldName(node, groupKey)}
+      defaultValue={typeof value === "string" || typeof value === "number" ? String(value) : ""}
+      placeholder={strOpt(node.props?.placeholder)}
+      title={strOpt(node.props?.formatHint)}
+    />
+  );
+}
+
+function NumberFieldView({ node, ctx, groupKey }: ViewProps) {
+  const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
+  const prefix = strOpt(node.props?.prefix);
+  const suffix = strOpt(node.props?.suffix);
+  return (
+    <>
+      {prefix && <span className="small muted">{prefix} </span>}
+      <input
+        type="number"
+        inputMode="decimal"
+        name={fieldName(node, groupKey)}
+        defaultValue={typeof value === "number" || typeof value === "string" ? String(value) : ""}
+        min={typeof node.props?.min === "number" ? node.props.min : undefined}
+      />
+      {suffix && <span className="small muted"> {suffix}</span>}
+    </>
+  );
+}
+
+function MoneyFieldView({ node, ctx, groupKey }: ViewProps) {
+  const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
+  return (
+    <MoneyField
+      name={fieldName(node, groupKey)}
+      defaultValue={typeof value === "number" || typeof value === "string" ? value : null}
+    />
+  );
+}
+
+function SelectFieldView({ node, ctx, groupKey }: ViewProps) {
+  const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
+  const options =
+    (resolveValue(node.props?.options ?? [], ctx.model) as Array<{ value: string; label: string }>) ?? [];
+  const unsetLabel = strOpt(node.props?.unsetLabel);
+  return (
+    <select
+      name={fieldName(node, groupKey)}
+      defaultValue={typeof value === "string" ? value : ""}
+    >
+      {unsetLabel && <option value="">{unsetLabel}</option>}
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function ToggleRowView({ node, ctx, groupKey }: ViewProps) {
+  // The settings toggle as built (SettingsForm's checkbox pattern):
+  // a hidden "false" input plus the checkbox's "true", so the field
+  // always posts; the label rides the .check pattern, the description
+  // is the row's hint line.
+  const name = fieldName(node, groupKey);
+  const checked = node.props?.value ? Boolean(resolveValue(node.props.value, ctx.model)) : false;
+  const description = strOpt(node.props?.description);
+  return (
+    <div className="field">
+      <label className="check" htmlFor={name}>
+        <input type="hidden" name={name} value="false" />
+        <input id={name} name={name} type="checkbox" value="true" defaultChecked={checked} />
+        <span className="check-label-text">{str(node.props?.label)}</span>
+      </label>
+      {description && <span className="small muted">{description}</span>}
+    </div>
+  );
+}
+
+function LinesFieldView({ node, ctx, groupKey }: ViewProps) {
+  const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
+  const text = Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : "";
+  return (
+    <textarea
+      name={fieldName(node, groupKey)}
+      defaultValue={text}
+      rows={typeof node.props?.rows === "number" ? node.props.rows : 3}
+    />
+  );
+}
+
+function FileInputView({ node, ctx, groupKey }: ViewProps) {
+  const currentLabel = node.props?.currentLabel
+    ? strOpt(resolveValue(node.props.currentLabel, ctx.model))
+    : undefined;
+  return (
+    <>
+      <input type="file" name={fieldName(node, groupKey)} accept={strOpt(node.props?.accept)} />
+      {currentLabel && <span className="small muted">{currentLabel}</span>}
+    </>
+  );
+}
+
+function MaskedFieldView({ node, ctx }: ViewProps) {
+  const maskedValue = str(resolveValue(node.props?.maskedValue ?? "", ctx.model));
+  const revealable = node.props?.revealable === true;
+  return (
+    <MaskedField
+      maskedValue={maskedValue}
+      revealable={revealable}
+      onReveal={revealable && ctx.onRevealValue ? () => ctx.onRevealValue!(node.id) : undefined}
+    />
+  );
+}
+
+function LinkedGroupToggleView({ node, ctx }: ViewProps) {
+  const groupKeyFor = (nodeId: string): string => {
+    const target = ctx.byId.get(nodeId);
+    return target ? groupKeyOf(str(target.props?.root)) : nodeId;
+  };
+  return (
+    <LinkedGroupToggle
+      label={str(node.props?.label)}
+      sourceGroupKey={groupKeyFor(str(node.props?.sourceGroup))}
+      targetGroupKeys={((node.props?.targetGroups as string[]) ?? []).map(groupKeyFor)}
+      fields={(node.props?.fields as string[]) ?? []}
+    />
+  );
+}
+
+// ---- Buttons + save bars ------------------------------------------------------
+
+function actionButton(
+  node: SpecComponent,
+  ctx: Ctx,
+  className: string,
+  label: string,
+  opts?: { confirm?: string; busy?: boolean },
+) {
+  const actionName = strOpt(node.props?.action) ?? strOpt(node.props?.submitAction);
+  const href = actionName ? ctx.actionHrefs?.[actionName] : undefined;
+  const handler = actionName ? ctx.actionHandlers?.[actionName] : undefined;
+  if (href) {
+    return (
+      <Link href={href} className={className}>
+        {label}
+      </Link>
+    );
+  }
+  const onClick = handler
+    ? () => {
+        if (opts?.confirm && typeof window !== "undefined" && !window.confirm(opts.confirm)) return;
+        handler();
+      }
+    : undefined;
+  return (
+    <button type="button" className={className} onClick={onClick} disabled={!onClick || opts?.busy}>
+      {label}
+    </button>
+  );
+}
+
+function PrimaryButtonView({ node, ctx }: ViewProps) {
+  const busy = node.props?.busy ? Boolean(resolveValue(node.props.busy, ctx.model)) : false;
+  return actionButton(node, ctx, "btn", str(node.props?.label), { busy });
+}
+
+function SmallButtonView({ node, ctx }: ViewProps) {
+  return actionButton(node, ctx, "btn btn-sm", str(node.props?.label));
+}
+
+function SecondaryButtonView({ node, ctx }: ViewProps) {
+  return actionButton(node, ctx, "btn btn-secondary", str(node.props?.label));
+}
+
+function DestructiveButtonView({ node, ctx }: ViewProps) {
+  return actionButton(node, ctx, "btn btn-danger", str(node.props?.label), {
+    confirm: strOpt(node.props?.confirm),
+  });
+}
+
+function StickySaveBarView({ node }: ViewProps) {
+  return <StickySaveBar scopeLabel={str(node.props?.scopeLabel)} />;
+}
+
+function FormActionsView({ node, ctx }: ViewProps) {
+  const cancelAction = strOpt(node.props?.cancelAction);
+  const cancelHref = cancelAction ? ctx.actionHrefs?.[cancelAction] : undefined;
+  const cancelHandler = cancelAction ? ctx.actionHandlers?.[cancelAction] : undefined;
+  return (
+    <FormActions
+      submitLabel={str(node.props?.submitLabel)}
+      cancelHref={cancelHref}
+      onCancel={cancelHandler ? () => void cancelHandler() : undefined}
+    />
+  );
+}
+
+function InlineNoteView({ node, ctx }: ViewProps) {
+  return <InlineNote text={str(resolveValue(node.props?.text ?? "", ctx.model))} />;
+}
+
+// ---- Lists, tables, audit ------------------------------------------------------
 
 const SORT_LABELS: Record<string, string> = {
   name: "Name",
@@ -112,7 +492,11 @@ const SORT_LABELS: Record<string, string> = {
   status: "Status",
 };
 
-function RecordListView({ node, ctx }: { node: SpecComponent; ctx: Ctx }) {
+function sortLabel(key: string): string {
+  return SORT_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+}
+
+function RecordListView({ node, ctx }: ViewProps) {
   const template = node.children?.map((id) => ctx.byId.get(id)!).find((c) => c.component === "PrimaryCell");
   if (!template) return null;
   const templateChildren = (template.children ?? [])
@@ -132,13 +516,25 @@ function RecordListView({ node, ctx }: { node: SpecComponent; ctx: Ctx }) {
     const chips = chipsNode
       ? (resolveValue(chipsNode.props?.chips ?? [], ctx.model, row) as Array<{ label: string; tone?: string }>)
       : undefined;
-    const menuItems = (
-      (menuNode?.props?.items as Array<{ label: string; action?: string; danger?: boolean }>) ?? []
-    ).map((mi) => {
+    const menuData = menuNode
+      ? ((resolveValue(
+          menuNode.props?.items ?? [],
+          ctx.model,
+          row,
+        ) as Array<{ label: string; action?: string; danger?: boolean; href?: string }>) ?? [])
+      : [];
+    const menuItems = menuData.map((mi) => {
       const templateHref = mi.action ? ctx.actionHrefs?.[mi.action] : undefined;
+      const href =
+        mi.href ?? (templateHref ? templateHref.replace("{id}", String(row.id ?? "")) : undefined);
+      const hasHandler = mi.action ? Boolean(ctx.actionHandlers?.[mi.action]) : false;
       return {
         label: mi.label,
-        href: templateHref ? templateHref.replace("{id}", String(row.id ?? "")) : undefined,
+        href,
+        danger: mi.danger,
+        // An action with no route and no handler would be a dead
+        // control; render it disabled instead (fail-visible).
+        disabled: Boolean(mi.action) && !href && !hasHandler,
       };
     });
     const firstHref = menuItems.find((m) => m.href)?.href;
@@ -158,7 +554,7 @@ function RecordListView({ node, ctx }: { node: SpecComponent; ctx: Ctx }) {
 
   const sortColumns = ((node.props?.sortColumns as string[]) ?? []).map((key) => ({
     key,
-    label: SORT_LABELS[key] ?? key,
+    label: sortLabel(key),
   }));
 
   return (
@@ -167,19 +563,144 @@ function RecordListView({ node, ctx }: { node: SpecComponent; ctx: Ctx }) {
       label={listKey === "users" ? "Users" : listKey}
       items={items}
       sortColumns={sortColumns}
-      defaultSortKey="name"
+      defaultSortKey={sortColumns[0]?.key}
     />
   );
 }
 
-function NodeView({ node, ctx }: { node: SpecComponent; ctx: Ctx }) {
+function DataTableView({ node, ctx }: ViewProps) {
+  // The shared DataTable takes pre-rendered cells + sort values; the
+  // wrapper projects the model's row objects into that shape.
+  // stickyHeader / blankKinds are catalogued (§5 #25) and land with
+  // PR 5's DataTable adoption; the core (columns, rows, label) renders
+  // through the shared component today.
+  const columns = (resolveValue(node.props?.columns ?? [], ctx.model) as Array<Record<string, unknown>>).map(
+    (c): DataColumn => ({
+      key: String(c.key),
+      label: String(c.label),
+      numeric: c.numeric === true,
+      sortable: c.sortable !== false,
+    }),
+  );
+  const rawRows = node.props?.rows
+    ? ((resolveValue(node.props.rows, ctx.model) as Array<Record<string, unknown>>) ?? [])
+    : [];
+  if (rawRows.length === 0 && node.props?.emptyText) {
+    return <p className="small muted">{str(node.props.emptyText)}</p>;
+  }
+  const rows: DataRow[] = rawRows.map((row, i) => {
+    const cells: Record<string, ReactNode> = {};
+    const sort: Record<string, string | number | null> = {};
+    for (const c of columns) {
+      const value = row[c.key];
+      cells[c.key] = value === null || value === undefined ? "" : String(value);
+      sort[c.key] = typeof value === "number" || typeof value === "string" ? value : null;
+    }
+    return {
+      id: String(row.id ?? i),
+      inactive: Boolean(row.inactive),
+      cells,
+      sort,
+    };
+  });
+  return (
+    <DataTable
+      columns={columns}
+      rows={rows}
+      label={strOpt(node.props?.label) ?? ctx.spec.surface}
+    />
+  );
+}
+
+function ListPagerView({ node, ctx }: ViewProps) {
+  const page = Number(resolveValue(node.props?.page ?? 1, ctx.model)) || 1;
+  const totalPages = Number(resolveValue(node.props?.totalPages ?? 1, ctx.model)) || 1;
+  const total = node.props?.total ? Number(resolveValue(node.props.total, ctx.model)) || 0 : 0;
+  const hrefTemplate = str(node.props?.hrefFor);
+  return (
+    <ListPager
+      page={page}
+      totalPages={totalPages}
+      total={total}
+      noun={strOpt(node.props?.noun) ?? "entries"}
+      jumpAction={str(node.props?.jumpAction)}
+      hrefFor={(p) => hrefTemplate.replace("{page}", String(p))}
+    />
+  );
+}
+
+function DiffRowView({ node, ctx }: ViewProps) {
+  return (
+    <DiffRow
+      fieldPath={str(node.props?.fieldPath)}
+      before={node.props?.before ? resolveValue(node.props.before, ctx.model) : undefined}
+      after={node.props?.after ? resolveValue(node.props.after, ctx.model) : undefined}
+      expandable={node.props?.expandable !== false}
+    />
+  );
+}
+
+function NodeView(props: ViewProps) {
+  const { node } = props;
   switch (node.component) {
     case "SectionIntro":
-      return <SectionIntroView node={node} ctx={ctx} />;
+      return <SectionIntroView {...props} />;
     case "SettingsCard":
-      return <SettingsCardView node={node} ctx={ctx} />;
+      return <SettingsCardView {...props} />;
+    case "SettingsShell":
+      return <SettingsShellView {...props} />;
+    case "SectionNav":
+      return <SectionNavView {...props} />;
+    case "BreadcrumbTrail":
+      return <BreadcrumbTrailView {...props} />;
+    case "CollapsiblePanel":
+      return <CollapsiblePanelView {...props} />;
+    case "PreviewPane":
+      return <PreviewPaneView {...props} />;
+    case "FieldGroup":
+      return <FieldGroupView {...props} />;
+    case "FieldRow":
+      return <FieldRowView {...props} />;
+    case "TextField":
+      return <TextFieldView {...props} />;
+    case "NumberField":
+      return <NumberFieldView {...props} />;
+    case "MoneyField":
+      return <MoneyFieldView {...props} />;
+    case "SelectField":
+      return <SelectFieldView {...props} />;
+    case "ToggleRow":
+      return <ToggleRowView {...props} />;
+    case "LinesField":
+      return <LinesFieldView {...props} />;
+    case "FileInput":
+      return <FileInputView {...props} />;
+    case "MaskedField":
+      return <MaskedFieldView {...props} />;
+    case "LinkedGroupToggle":
+      return <LinkedGroupToggleView {...props} />;
+    case "PrimaryButton":
+      return <PrimaryButtonView {...props} />;
+    case "SmallButton":
+      return <SmallButtonView {...props} />;
+    case "SecondaryButton":
+      return <SecondaryButtonView {...props} />;
+    case "DestructiveButton":
+      return <DestructiveButtonView {...props} />;
+    case "StickySaveBar":
+      return <StickySaveBarView {...props} />;
+    case "FormActions":
+      return <FormActionsView {...props} />;
+    case "InlineNote":
+      return <InlineNoteView {...props} />;
     case "RecordList":
-      return <RecordListView node={node} ctx={ctx} />;
+      return <RecordListView {...props} />;
+    case "DataTable":
+      return <DataTableView {...props} />;
+    case "ListPager":
+      return <ListPagerView {...props} />;
+    case "DiffRow":
+      return <DiffRowView {...props} />;
     default:
       // Row-template entries (PrimaryCell / ChipSet / RowMenu) render
       // through their parent wrapper, never standalone.
@@ -192,15 +713,23 @@ export function SpecSurface({
   model,
   hostContent,
   actionHrefs,
+  actionHandlers,
+  onRevealValue,
 }: {
   spec: SurfaceSpec;
   model: unknown;
   hostContent?: Record<string, ReactNode>;
   actionHrefs?: Record<string, string>;
+  actionHandlers?: Record<string, () => unknown>;
+  onRevealValue?: (nodeId: string) => Promise<string | null> | string | null;
 }) {
+  const issues = validateSpec(spec, SETTINGS_CATALOG);
+  if (issues.length > 0) {
+    throw new Error(`SpecSurface: spec "${spec.surface}" is invalid: ${issues.join("; ")}`);
+  }
   const byId = new Map(spec.components.map((c) => [c.id, c]));
   const childIds = new Set(spec.components.flatMap((c) => c.children ?? []));
-  const ctx: Ctx = { spec, model, byId, hostContent, actionHrefs };
+  const ctx: Ctx = { spec, model, byId, hostContent, actionHrefs, actionHandlers, onRevealValue };
   return (
     <>
       {spec.components

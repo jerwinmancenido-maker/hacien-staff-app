@@ -1,6 +1,6 @@
 // Renders an audit/settings before → after diff compactly.
 
-import { auditDisplayValue } from "@/lib/audit";
+import { auditDisplayValue } from "@/lib/audit-display";
 
 type Json = unknown;
 
