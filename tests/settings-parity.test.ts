@@ -302,6 +302,27 @@ describe("parity: Users list, Compact view (b) — the view-state proof", () => 
   });
 });
 
+// ---------------------------------------------------------------- MoneyField edges
+
+import { MoneyField } from "@/lib/settings/catalog/components";
+
+describe("MoneyField: an unparseable model value is preserved, never silently emptied", () => {
+  it("posts the legacy value back unchanged", () => {
+    const html = renderToStaticMarkup(
+      createElement(MoneyField, { name: "totalAbove", defaultValue: 10.005 }),
+    );
+    const fields = extractFormFields(html);
+    expect(fields.get("totalAbove")).toEqual(["10.005"]);
+  });
+
+  it("posts the raw peso string for an exact value", () => {
+    const html = renderToStaticMarkup(
+      createElement(MoneyField, { name: "totalAbove", defaultValue: 3000000 }),
+    );
+    expect(extractFormFields(html).get("totalAbove")).toEqual(["3000000"]);
+  });
+});
+
 // ---------------------------------------------------------------- survival pins
 
 describe("form-state survival (§3) — structural pins", () => {

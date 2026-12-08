@@ -17,13 +17,23 @@
  * - the style denylist is normalised — a DataTable column's
  *   "Class-Name" is caught like a top-level style key.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const nav = vi.hoisted(() => ({ params: new URLSearchParams("view=a") }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => "/settings",
+  useSearchParams: () => nav.params,
+}));
 import {
   SETTINGS_CATALOG,
   type SpecComponent,
   type SurfaceSpec,
 } from "@/lib/settings/catalog/catalog";
 import { validateSpec } from "@/lib/settings/catalog/validate";
+import { SpecSurface } from "@/lib/settings/catalog/render";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
 import { USERS_SPEC } from "@/lib/settings/catalog/specs/users";
 import { BOOKLET_SPEC } from "@/lib/settings/catalog/specs/booklet";
 import { WITHHOLDING_SPEC } from "@/lib/settings/catalog/specs/withholding";
@@ -257,6 +267,29 @@ describe("FieldGroup roots and LinkedGroupToggle references", () => {
     toggle.props!.targetGroups = ["gDR", "nope"];
     expect(issuesText(spec)).toContain('names group "nope"');
   });
+
+  it("rejects a LinkedGroupToggle whose source is also its target", () => {
+    const spec = clone(BOOKLET_SPEC);
+    const toggle = spec.components.find((c) => c.id === "sameAs")!;
+    toggle.props!.targetGroups = ["gSI", "gDR"];
+    expect(issuesText(spec)).toContain("cannot mirror itself");
+  });
+
+  it("rejects linking a field that is not a plain input in the source group", () => {
+    const spec = clone(BOOKLET_SPEC);
+    const toggle = spec.components.find((c) => c.id === "sameAs")!;
+    // isNonVat is a ToggleRow in the same groups — mirroring it would
+    // silently do nothing at runtime, so the spec is refused.
+    toggle.props!.fields = ["atpNo", "isNonVat"];
+    expect(issuesText(spec)).toContain("plain text/number inputs only");
+  });
+
+  it("rejects linking a field the source group does not have", () => {
+    const spec = clone(BOOKLET_SPEC);
+    const toggle = spec.components.find((c) => c.id === "sameAs")!;
+    toggle.props!.fields = ["atpNo", "vatNo"];
+    expect(issuesText(spec)).toContain("not a field of source group");
+  });
 });
 
 describe("prop schema discipline", () => {
@@ -303,6 +336,55 @@ describe("prop schema discipline", () => {
   });
 });
 
+describe("the guard is total: malformed input is an issue, never a throw", () => {
+  it("survives a null component entry", () => {
+    const spec = specWith([null as never, { id: "n", component: "InlineNote", props: { text: "hi" } }]);
+    expect(issuesText(spec)).toContain("malformed");
+  });
+
+  it("survives a dataModel entry without a path (FieldGroup root check)", () => {
+    const spec = specWith(
+      [{ id: "g", component: "FieldGroup", props: { legend: "G", root: "/booklet/x" }, children: [] }],
+      { dataModel: { booklet: {} as never } },
+    );
+    expect(issuesText(spec)).toContain("not declared in the spec dataModel");
+  });
+
+  it("survives a null spec and non-array children", () => {
+    expect(() => validateSpec(null as never, SETTINGS_CATALOG)).not.toThrow();
+    expect(validateSpec(null as never, SETTINGS_CATALOG).length).toBeGreaterThan(0);
+    const spec = specWith([
+      { id: "card", component: "SettingsCard", props: { title: "T" }, children: "note" as never },
+      { id: "note", component: "InlineNote", props: { text: "hi" } },
+    ]);
+    expect(issuesText(spec)).toContain("children must be an array");
+  });
+
+  it("names a twice-listed child as listed twice, not as two parents", () => {
+    const spec = specWith([
+      { id: "card", component: "SettingsCard", props: { title: "T" }, children: ["note", "note"] },
+      { id: "note", component: "InlineNote", props: { text: "hi" } },
+    ]);
+    expect(issuesText(spec)).toContain('lists child "note" twice');
+  });
+
+  it("walks a pathologically deep children chain without overflowing", () => {
+    const components: SpecComponent[] = [];
+    const depth = 5000;
+    for (let i = 0; i < depth; i += 1) {
+      components.push({
+        id: `n${i}`,
+        component: "SettingsCard",
+        props: { title: `Card ${i}` },
+        children: i + 1 < depth ? [`n${i + 1}`] : [],
+      });
+    }
+    const spec = specWith(components);
+    expect(() => validateSpec(spec, SETTINGS_CATALOG)).not.toThrow();
+    expect(validateSpec(spec, SETTINGS_CATALOG)).toEqual([]);
+  });
+});
+
 describe("rule 3 bites, normalised (debt (c))", () => {
   it("catches a styling key inside a DataTable column, in any spelling", () => {
     const spec = clone(WITHHOLDING_SPEC);
@@ -317,5 +399,90 @@ describe("rule 3 bites, normalised (debt (c))", () => {
     ]);
     const text = issuesText(spec);
     expect(text).toContain("styling key");
+  });
+});
+
+describe("binding path hygiene (scenario hunt, round 2)", () => {
+  it("refuses dot and prototype segments in bindings", () => {
+    for (const path of ["/users/../secret", "/users/./name", "/users/__proto__", "/users/constructor"]) {
+      const spec = specWith(
+        [{ id: "f", component: "TextField", props: { name: "x", label: "X", value: { path } } }],
+        { dataModel: { users: { path: "/users" } } },
+      );
+      expect(issuesText(spec), path).toContain("plain data keys");
+    }
+  });
+
+  it("refuses empty segments in bindings", () => {
+    const spec = specWith(
+      [{ id: "f", component: "TextField", props: { name: "x", label: "X", value: { path: "/users//name" } } }],
+      { dataModel: { users: { path: "/users" } } },
+    );
+    expect(issuesText(spec)).toContain("empty segment");
+  });
+
+  it("refuses a non-finite number prop", () => {
+    const spec = specWith([
+      { id: "f", component: "NumberField", props: { name: "x", label: "X", min: Number.NaN } },
+    ]);
+    expect(issuesText(spec)).toContain("finite number");
+  });
+
+  it("requires the row wildcard in row-template bindings", () => {
+    const spec = clone(USERS_SPEC);
+    const cell = spec.components.find((c) => c.component === "PrimaryCell")!;
+    (cell.props!.name as { path: string }).path = "/users/name";
+    expect(issuesText(spec)).toContain("row wildcard");
+  });
+});
+
+describe("renderer totality: hostile host data renders empty, never crashes", () => {
+  it("RecordList rows resolving to a non-array render an empty list", () => {
+    const html = renderToStaticMarkup(
+      createElement(SpecSurface, { spec: USERS_SPEC, model: { users: { items: { nope: true } } } }),
+    );
+    expect(html).toContain("record-list");
+  });
+
+  it("a null row inside the rows array is skipped, the rest render", () => {
+    const model = {
+      users: {
+        items: [
+          null,
+          { id: "u1", name: "Ana", email: "ana@example.com", chips: [], sortValues: { name: "Ana" } },
+        ],
+      },
+    };
+    const html = renderToStaticMarkup(createElement(SpecSurface, { spec: USERS_SPEC, model }));
+    expect(html).toContain("Ana");
+  });
+
+  it("DataTable rows resolving to a non-array render an empty table", () => {
+    const html = renderToStaticMarkup(
+      createElement(SpecSurface, {
+        spec: WITHHOLDING_SPEC,
+        model: { withholding: { rates: { x: 1 } } },
+      }),
+    );
+    expect(html).toContain("<table");
+  });
+
+  it("a chip with an unlisted tone falls back to the default tone", () => {
+    const model = {
+      users: {
+        items: [
+          {
+            id: "u1",
+            name: "Ana",
+            email: "ana@example.com",
+            chips: [{ label: "Admin", tone: "INJECTED" }],
+            sortValues: { name: "Ana" },
+          },
+        ],
+      },
+    };
+    const html = renderToStaticMarkup(createElement(SpecSurface, { spec: USERS_SPEC, model }));
+    expect(html).not.toContain("INJECTED");
+    expect(html).toContain("Admin");
   });
 });

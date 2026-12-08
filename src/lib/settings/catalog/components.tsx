@@ -152,37 +152,120 @@ export function MoneyField({
       return null;
     }
   })();
+  // A model value that is not exact money (a legacy sub-centavo
+  // amount) is NOT silently emptied: the field shows it and posts it
+  // back unchanged, so a save the person never touched cannot wipe
+  // it. It stays visibly odd until someone corrects it deliberately.
+  const preserved =
+    initial === null && defaultValue !== null && defaultValue !== undefined && defaultValue !== ""
+      ? String(defaultValue)
+      : null;
   // The visible text is component state, seeded once from the model
   // value: a later model update re-rendering the surface never
-  // rewrites what a person has typed (plan §3 survival rule).
-  const [raw, setRaw] = useState<string>(initial ? initial.toPesosString() : "");
-  const [text, setText] = useState<string>(initial ? initial.format() : "");
+  // rewrites what a person has typed (plan §3 survival rule). An
+  // UNTOUCHED field does adopt a late-arriving model value (a surface
+  // that mounts before its data lands must not post "" over the
+  // stored amount). The posted value is a hidden input holding the
+  // last valid amount: seen and posted can diverge only while typing,
+  // and blur — or the form's own submit — reconciles them (below), so
+  // an unparseable edit can never silently post a stale amount: it
+  // either parses, clears, or reverts with a visible note.
+  const [raw, setRaw] = useState<string>(initial ? initial.toPesosString() : (preserved ?? ""));
+  const [text, setText] = useState<string>(initial ? initial.format() : (preserved ?? ""));
+  const [invalid, setInvalid] = useState(false);
+  const touched = useRef(false);
+  const hiddenRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef(text);
+  const rawRef = useRef(raw);
+  // Keep the refs current from an effect (never during render): the
+  // submit listener and the blur-revert read them.
+  useEffect(() => {
+    textRef.current = text;
+    rawRef.current = raw;
+  });
+
+  useEffect(() => {
+    if (touched.current) return;
+    setText(initial ? initial.format() : (preserved ?? ""));
+    setRaw(initial ? initial.toPesosString() : (preserved ?? ""));
+    setInvalid(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultValue]);
+
+  // Enter-to-submit never fires blur: reconcile the hidden input with
+  // the visible text at the moment the form actually submits.
+  useEffect(() => {
+    const form = hiddenRef.current?.form;
+    if (!form) return;
+    const sync = () => {
+      const hidden = hiddenRef.current;
+      if (!hidden) return;
+      const current = textRef.current;
+      if (current.trim() === "") hidden.value = "";
+      else {
+        const parsed = Money.tryParse(current);
+        if (parsed) hidden.value = parsed.toPesosString();
+        else hidden.value = rawRef.current;
+      }
+    };
+    form.addEventListener("submit", sync);
+    return () => form.removeEventListener("submit", sync);
+  }, []);
+
+  const revertToPosted = () => {
+    const posted = rawRef.current;
+    if (posted === "") {
+      setText("");
+    } else {
+      const money = Money.tryParse(posted);
+      setText(money ? money.format() : posted);
+    }
+  };
 
   return (
     <>
-      <input type="hidden" name={name} value={raw} readOnly />
+      <input ref={hiddenRef} type="hidden" name={name} value={raw} readOnly />
       <input
         type="text"
         inputMode="decimal"
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
         value={text}
         onChange={(e) => {
+          touched.current = true;
           const next = e.target.value;
           setText(next);
           const parsed = Money.tryParse(next);
-          if (parsed) setRaw(parsed.toPesosString());
+          if (parsed) {
+            setRaw(parsed.toPesosString());
+            setInvalid(false);
+          } else if (next.trim() === "") {
+            setInvalid(false);
+          } else {
+            setInvalid(true);
+          }
         }}
         onBlur={() => {
           const parsed = Money.tryParse(text);
           if (parsed) {
             setRaw(parsed.toPesosString());
             setText(parsed.format());
+            setInvalid(false);
           } else if (text.trim() === "") {
             setRaw("");
             setText("");
+            setInvalid(false);
+          } else if (touched.current) {
+            // Unparseable edit: revert the visible text to the posted
+            // value so what the person sees is what will be saved.
+            revertToPosted();
+            setInvalid(true);
           }
         }}
       />
+      {invalid ? (
+        <span className="error small">Not a valid amount — the last valid value is kept.</span>
+      ) : null}
     </>
   );
 }
@@ -207,6 +290,11 @@ export function MaskedField({
 }) {
   const [revealed, setRevealed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // The busy guard is a ref, not just state: two clicks landing before
+  // the disabling re-render must not both call the host's reveal (each
+  // call can write an audit entry host-side).
+  const busyRef = useRef(false);
   return (
     <span className="masked-field">
       <span>{revealed ?? maskedValue}</span>
@@ -216,12 +304,20 @@ export function MaskedField({
           className="btn-sm btn-secondary"
           disabled={busy || !onReveal}
           onClick={async () => {
-            if (!onReveal) return;
+            if (!onReveal || busyRef.current) return;
+            busyRef.current = true;
             setBusy(true);
+            setFailed(false);
             try {
               const value = await onReveal();
               if (value) setRevealed(value);
+              else setFailed(true);
+            } catch {
+              // A failed reveal says so — silence would read as
+              // "nothing happened" and invite blind retries.
+              setFailed(true);
             } finally {
+              busyRef.current = false;
               setBusy(false);
             }
           }}
@@ -229,6 +325,7 @@ export function MaskedField({
           Reveal
         </button>
       )}
+      {failed ? <span className="error small">Couldn’t reveal — try again.</span> : null}
     </span>
   );
 }
@@ -264,8 +361,20 @@ export function LinkedGroupToggle({
   const [on, setOn] = useState<boolean | null>(null);
   const onRef = useRef(false);
 
-  const fieldOf = (form: HTMLFormElement, groupKey: string, field: string) =>
-    form.elements.namedItem(`${groupKey}.${field}`) as HTMLInputElement | null;
+  // Only plain visible inputs mirror: a name shared by several
+  // controls (a ToggleRow's hidden+checkbox pair resolves to a
+  // RadioNodeList) and a MoneyField's React-controlled hidden input
+  // are not writable DOM state — writing them would not stick. The
+  // linked set (§6.3: atpNo, atpDate, printer) is plain text inputs;
+  // a future link set naming another field kind must teach this
+  // component that kind first, not discover the gap in production.
+  const fieldOf = (form: HTMLFormElement, groupKey: string, field: string) => {
+    const found = form.elements.namedItem(`${groupKey}.${field}`);
+    if (!found || found instanceof RadioNodeList) return null;
+    if (!(found instanceof HTMLInputElement)) return null;
+    if (found.type === "hidden" || found.type === "checkbox" || found.type === "radio") return null;
+    return found;
+  };
 
   const apply = (form: HTMLFormElement, mirror: boolean) => {
     for (const target of targetGroupKeys) {

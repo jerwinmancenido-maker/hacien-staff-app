@@ -14,6 +14,25 @@
  *
  * The harness is deliberately markup-shape-agnostic: it reads what a
  * browser would submit and what a person would read, not class names.
+ *
+ * KNOWN BLIND SPOTS (named for the card PRs that cite parity as proof;
+ * each card PR that leans on a blind spot must check it directly):
+ * - Input types are not compared (text vs number vs hidden with the
+ *   same name/value passes) — browser validation and keyboards differ.
+ * - A select's full option list (values, labels, order, disabled
+ *   options) is not compared; only the posted (selected) value is.
+ * - File inputs are skipped entirely (accept, presence, current-file
+ *   labels unchecked).
+ * - extractText cannot see href targets, element semantics, label
+ *   association (htmlFor/id), heading levels or aria attributes, and
+ *   it counts text inside closed <details>/hidden elements.
+ * - Validation attributes (required, min/max, step, pattern,
+ *   maxlength, inputMode, placeholder, textarea rows) are uncompared.
+ * - Cross-field document order is grouped away (per-name order only).
+ * What IS FormData-faithful: disabled controls never post (excluded
+ * below — read-only controls DO post, the LinkedGroupToggle payload
+ * rule depends on that distinction), and checkboxes post only when
+ * checked.
  */
 
 function decodeEntities(text: string): string {
@@ -43,6 +62,9 @@ export function extractFormFields(html: string): Map<string, string[]> {
     /<input\b[^>]*>|<select\b[^>]*>[\s\S]*?<\/select>|<textarea\b[^>]*>[\s\S]*?<\/textarea>/g;
   for (const match of html.matchAll(tokenRe)) {
     const token = match[0];
+    // A disabled control never reaches FormData, whatever its type.
+    const openTag = token.startsWith("<input") ? token : token.slice(0, token.indexOf(">") + 1);
+    if (/\bdisabled\b/.test(openTag)) continue;
     if (token.startsWith("<input")) {
       const name = attr(token, "name");
       if (!name) continue;

@@ -74,7 +74,10 @@ export class Money {
    * leading ₱, spaces, hand-typed thousands separators and leading zeros
    * are accepted ("₱ 3,000,000", "007", "25,500.50"); an empty string, a
    * negative, letters, a second decimal point, or more than two decimal
-   * places are refused — never rounded.
+   * places are refused — never rounded. Separators must GROUP correctly
+   * when present ("1,234,567" parses; "12,34" and "1,2,3" are refused,
+   * not reinterpreted — a mis-grouped paste is a typo, not a number).
+   * The same grouping rule applies to space separators ("1 000 000").
    */
   static parse(raw: string): Money {
     if (typeof raw !== "string") {
@@ -82,6 +85,21 @@ export class Money {
     }
     let s = raw.trim();
     if (s.startsWith("₱")) s = s.slice(1).trim();
+    // Space-grouped pastes ("1 000 000", a common spreadsheet/PDF
+    // format) are accepted under the same strict grouping rule; any
+    // other internal spacing is refused rather than guessed at.
+    if (s.includes(" ")) {
+      if (!/^\d{1,3}( \d{3})*(\.\d{1,2})?$/.test(s)) {
+        throw new MoneyError(`Money input has misplaced thousands separators: "${raw}".`);
+      }
+      s = s.replace(/ /g, "");
+    }
+    if (s.includes(",")) {
+      const intPart = s.split(".")[0]!;
+      if (!/^\d{1,3}(,\d{3})*$/.test(intPart)) {
+        throw new MoneyError(`Money input has misplaced thousands separators: "${raw}".`);
+      }
+    }
     s = s.replace(/,/g, "");
     if (s === "") {
       throw new MoneyError("Money input is empty.");

@@ -73,9 +73,15 @@ export function isBinding(v: unknown): v is Binding {
   );
 }
 
-function checkStyleKeys(value: unknown, at: string, issues: string[]): void {
+const MAX_PROPS_DEPTH = 100;
+
+function checkStyleKeys(value: unknown, at: string, issues: string[], depth = 0): void {
+  if (depth > MAX_PROPS_DEPTH) {
+    issues.push(`${at}: props are nested implausibly deep — a spec is a shallow tree`);
+    return;
+  }
   if (Array.isArray(value)) {
-    value.forEach((v, i) => checkStyleKeys(v, `${at}[${i}]`, issues));
+    value.forEach((v, i) => checkStyleKeys(v, `${at}[${i}]`, issues, depth + 1));
     return;
   }
   if (typeof value === "object" && value !== null) {
@@ -83,7 +89,7 @@ function checkStyleKeys(value: unknown, at: string, issues: string[]): void {
       if (FORBIDDEN_STYLE_KEYS.has(k.toLowerCase().replace(/[-_\s]/g, ""))) {
         issues.push(`${at}: styling key "${k}" is not allowed in a spec (styling lives in components)`);
       }
-      checkStyleKeys(v, `${at}.${k}`, issues);
+      checkStyleKeys(v, `${at}.${k}`, issues, depth + 1);
     }
   }
 }
@@ -117,7 +123,9 @@ function checkProp(
       }
       return;
     case "number":
-      if (typeof value !== "number") issues.push(`${at}: expected a number`);
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        issues.push(`${at}: expected a finite number`);
+      }
       return;
     case "boolean":
       if (typeof value !== "boolean") issues.push(`${at}: expected a boolean`);
@@ -149,17 +157,18 @@ function checkProp(
   }
 }
 
-function collectBindings(value: unknown, out: Binding[]): void {
+function collectBindings(value: unknown, out: Binding[], depth = 0): void {
+  if (depth > MAX_PROPS_DEPTH) return;
   if (isBinding(value)) {
     out.push(value);
     return;
   }
   if (Array.isArray(value)) {
-    value.forEach((v) => collectBindings(v, out));
+    value.forEach((v) => collectBindings(v, out, depth + 1));
     return;
   }
   if (typeof value === "object" && value !== null) {
-    Object.values(value as Record<string, unknown>).forEach((v) => collectBindings(v, out));
+    Object.values(value as Record<string, unknown>).forEach((v) => collectBindings(v, out, depth + 1));
   }
 }
 
@@ -169,8 +178,17 @@ function checkBindingPath(path: string, spec: SurfaceSpec, at: string, issues: s
     issues.push(`${at}: binding "${path}" names no data-model value`);
     return;
   }
+  if (path.includes("//") || (path.length > 1 && path.endsWith("/"))) {
+    issues.push(`${at}: binding "${path}" has an empty segment — write each segment once`);
+  }
   let wildcards = 0;
   segments.forEach((segment, index) => {
+    if (segment === "." || segment === "..") {
+      issues.push(`${at}: binding "${path}": "${segment}" is not a data segment — bindings name plain data keys`);
+    }
+    if (segment === "__proto__" || segment === "constructor" || segment === "prototype") {
+      issues.push(`${at}: binding "${path}": "${segment}" would walk the prototype chain — bindings name plain data keys`);
+    }
     if (segment.includes("*")) {
       if (segment !== "*") {
         issues.push(`${at}: binding "${path}": a wildcard must be a whole path segment, not part of "${segment}"`);
@@ -196,6 +214,7 @@ export function validateSpec(
   catalog: Record<string, CatalogEntry>,
 ): string[] {
   const issues: string[] = [];
+  if (!spec || typeof spec !== "object") return ["the spec is not an object"];
 
   if (spec.protocolVersion !== PROTOCOL_VERSION) {
     issues.push(
@@ -204,42 +223,86 @@ export function validateSpec(
   }
   if (!spec.surface) issues.push("surface name is empty");
 
-  const byId = new Map<string, (typeof spec.components)[number]>();
-  for (const c of spec.components) {
+  // Malformed input is an issue, never a throw: this validator is the
+  // runtime guard for future non-static spec sources, so a hostile or
+  // broken spec must come back as a list of problems (SpecSurface then
+  // refuses it) — not as a TypeError from inside the guard itself.
+  const rawComponents = Array.isArray(spec.components) ? spec.components : [];
+  const components = rawComponents.filter((c) => {
+    if (!c || typeof c !== "object" || typeof c.id !== "string" || typeof c.component !== "string") {
+      issues.push("a component entry is malformed (each entry needs a string id and component)");
+      return false;
+    }
+    if (c.children !== undefined && !Array.isArray(c.children)) {
+      issues.push(`component "${c.id}": children must be an array of component ids`);
+      c.children = [];
+    } else if (Array.isArray(c.children)) {
+      const before = c.children.length;
+      c.children = c.children.filter((child) => typeof child === "string");
+      if (c.children.length !== before) {
+        issues.push(`component "${c.id}": a child entry is not a component id string`);
+      }
+    }
+    return true;
+  });
+  const safeSpec: SurfaceSpec = {
+    ...spec,
+    components,
+    dataModel:
+      spec.dataModel && typeof spec.dataModel === "object" ? spec.dataModel : {},
+    actions: spec.actions && typeof spec.actions === "object" ? spec.actions : {},
+  };
+
+  const byId = new Map<string, (typeof components)[number]>();
+  for (const c of components) {
     if (byId.has(c.id)) issues.push(`duplicate component id "${c.id}"`);
     byId.set(c.id, c);
   }
 
   // Parent map: the children graph must be a tree.
   const parentOf = new Map<string, string>();
-  for (const c of spec.components) {
+  for (const c of components) {
     for (const childId of c.children ?? []) {
       if (!byId.has(childId)) continue;
       if (parentOf.has(childId)) {
         issues.push(
-          `component "${childId}" has two parents ("${parentOf.get(childId)}" and "${c.id}") — a spec is a tree`,
+          parentOf.get(childId) === c.id
+            ? `component "${c.id}" lists child "${childId}" twice`
+            : `component "${childId}" has two parents ("${parentOf.get(childId)}" and "${c.id}") — a spec is a tree`,
         );
       }
       parentOf.set(childId, c.id);
     }
   }
-  // Acyclicity (iterative DFS over the children graph).
+  // Acyclicity — an explicit-stack DFS (a recursive walk overflows on
+  // a pathologically deep chain; the stack keeps the guard total).
   const state = new Map<string, "open" | "done">();
-  const visit = (id: string, trail: string[]): void => {
-    if (state.get(id) === "done") return;
-    if (state.get(id) === "open") {
-      issues.push(`children graph has a cycle: ${[...trail, id].join(" → ")}`);
-      return;
+  for (const root of components) {
+    if (state.get(root.id) === "done") continue;
+    const path: string[] = [];
+    const stack: Array<{ id: string; exiting?: boolean }> = [{ id: root.id }];
+    while (stack.length > 0) {
+      const frame = stack.pop()!;
+      if (frame.exiting) {
+        state.set(frame.id, "done");
+        path.pop();
+        continue;
+      }
+      if (state.get(frame.id) === "done") continue;
+      if (state.get(frame.id) === "open") {
+        issues.push(`children graph has a cycle: ${[...path, frame.id].join(" → ")}`);
+        continue;
+      }
+      state.set(frame.id, "open");
+      path.push(frame.id);
+      stack.push({ id: frame.id, exiting: true });
+      for (const childId of byId.get(frame.id)?.children ?? []) {
+        if (byId.has(childId)) stack.push({ id: childId });
+      }
     }
-    state.set(id, "open");
-    for (const childId of byId.get(id)?.children ?? []) {
-      if (byId.has(childId)) visit(childId, [...trail, id]);
-    }
-    state.set(id, "done");
-  };
-  for (const c of spec.components) visit(c.id, []);
+  }
 
-  for (const c of spec.components) {
+  for (const c of components) {
     const entry = hasOwn(catalog, c.component) ? catalog[c.component] : undefined;
     if (!entry) {
       issues.push(`component "${c.id}": "${c.component}" is not in the catalog`);
@@ -255,7 +318,7 @@ export function validateSpec(
     }
     for (const [key, schema] of Object.entries(entry.props)) {
       if (schema.required && !hasOwn(props, key)) issues.push(`${at}: missing required prop "${key}"`);
-      if (hasOwn(props, key)) checkProp(schema, props[key]!, `${at} prop "${key}"`, spec, issues);
+      if (hasOwn(props, key)) checkProp(schema, props[key]!, `${at} prop "${key}"`, safeSpec, issues);
     }
 
     if (c.children?.length && !entry.children) {
@@ -296,8 +359,8 @@ export function validateSpec(
     // booklet declaration "/booklet").
     if (c.component === "FieldGroup" && typeof props.root === "string") {
       const rootSegments = props.root.split("/").filter(Boolean);
-      const declared = rootSegments[0] ? (spec.dataModel ?? {})[rootSegments[0]] : undefined;
-      if (!declared) {
+      const declared = rootSegments[0] ? safeSpec.dataModel[rootSegments[0]] : undefined;
+      if (!declared || typeof declared.path !== "string") {
         issues.push(`${at}: FieldGroup root "${props.root}" root "${rootSegments[0] ?? ""}" is not declared in the spec dataModel`);
       } else {
         const declaredSegments = declared.path.split("/").filter(Boolean);
@@ -313,14 +376,17 @@ export function validateSpec(
     }
 
     // LinkedGroupToggle cross-references: its groups are FieldGroup
-    // node ids in the same spec.
+    // node ids in the same spec; the source is never its own target;
+    // the toggle never sits inside a group it drives; and every linked
+    // field must be a plain text/number input in the source group (the
+    // runtime mirrors DOM inputs — a toggle-row or money field under a
+    // linked name would silently not mirror).
     if (c.component === "LinkedGroupToggle") {
-      const refs = [
-        ...(typeof props.sourceGroup === "string" ? [props.sourceGroup] : []),
-        ...(Array.isArray(props.targetGroups) ? props.targetGroups : []),
-      ];
-      for (const ref of refs) {
-        if (typeof ref !== "string") continue;
+      const source = typeof props.sourceGroup === "string" ? props.sourceGroup : null;
+      const targets = Array.isArray(props.targetGroups)
+        ? props.targetGroups.filter((t): t is string => typeof t === "string")
+        : [];
+      for (const ref of [...(source ? [source] : []), ...targets]) {
         const target = byId.get(ref);
         if (!target) {
           issues.push(`${at}: LinkedGroupToggle names group "${ref}", which is not a component in the spec`);
@@ -328,11 +394,65 @@ export function validateSpec(
           issues.push(`${at}: LinkedGroupToggle names group "${ref}", which is a ${target.component}, not a FieldGroup`);
         }
       }
+      if (source && targets.includes(source)) {
+        issues.push(`${at}: LinkedGroupToggle lists its source group "${source}" as a target — a group cannot mirror itself`);
+      }
+      const driven = new Set([...(source ? [source] : []), ...targets]);
+      let ancestor = parentOf.get(c.id);
+      while (ancestor) {
+        if (driven.has(ancestor)) {
+          issues.push(`${at}: LinkedGroupToggle sits inside group "${ancestor}", which it drives — place it outside the groups it links`);
+          break;
+        }
+        ancestor = parentOf.get(ancestor);
+      }
+      const fieldKinds = new Map<string, string>();
+      const collectFields = (node: (typeof components)[number], depth: number) => {
+        if (depth > 2) return;
+        for (const childId of node.children ?? []) {
+          const child = byId.get(childId);
+          if (!child) continue;
+          const childProps = (child.props ?? {}) as Record<string, unknown>;
+          if (typeof childProps.name === "string" && child.component !== "FieldRow") {
+            fieldKinds.set(childProps.name, child.component);
+          } else if (child.component === "FieldRow") {
+            collectFields(child, depth + 1);
+          }
+        }
+      };
+      const sourceNode = source ? byId.get(source) : undefined;
+      if (sourceNode?.component === "FieldGroup") collectFields(sourceNode, 0);
+      const fieldNames = Array.isArray(props.fields)
+        ? props.fields.filter((f): f is string => typeof f === "string")
+        : [];
+      for (const name of fieldNames) {
+        const kind = fieldKinds.get(name);
+        if (!kind) {
+          issues.push(`${at}: LinkedGroupToggle links field "${name}", which is not a field of source group "${source ?? ""}"`);
+        } else if (kind !== "TextField" && kind !== "NumberField") {
+          issues.push(
+            `${at}: LinkedGroupToggle links field "${name}", a ${kind} — linked mirroring supports plain text/number inputs only`,
+          );
+        }
+      }
     }
 
     const bindings: Binding[] = [];
     collectBindings(props, bindings);
-    for (const b of bindings) checkBindingPath(b.path, spec, at, issues);
+    for (const b of bindings) checkBindingPath(b.path, safeSpec, at, issues);
+
+    // Row templates resolve per row: the list view derives its rows
+    // path from the template's wildcard, so a template binding without
+    // one is a render crash, not a style choice.
+    if (entry.role === "row-template") {
+      for (const b of bindings) {
+        if (!b.path.split("/").includes("*")) {
+          issues.push(
+            `${at}: a row-template binding must run through the row wildcard ("/…/*/…") — the list view derives its rows from it`,
+          );
+        }
+      }
+    }
   }
 
   return issues;

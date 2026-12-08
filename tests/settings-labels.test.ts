@@ -107,6 +107,9 @@ describe("settingsLeafLabel — composition", () => {
     );
     expect(settingsLeafLabel("print.quoteTerms")).toBe("Quote terms");
     expect(settingsLeafLabel("invoiceBooklet.salesInvoice")).toBe("Sales Invoice");
+    // A nested group (parent is itself a group) also stands alone —
+    // never "Obligations — Form 1701Q".
+    expect(settingsLeafLabel("taxCalendar.obligations.1701q")).toBe("Form 1701Q");
   });
 
   it("a bare section key returns the section label", () => {

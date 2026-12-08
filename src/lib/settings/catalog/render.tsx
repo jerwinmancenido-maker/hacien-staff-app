@@ -63,6 +63,10 @@ export function resolvePath(model: unknown, path: string): unknown {
   let cur: unknown = model;
   for (const seg of path.split("/").filter(Boolean)) {
     if (cur === null || typeof cur !== "object") return undefined;
+    // Own properties only: a binding names plain data keys, never the
+    // prototype chain (the validator refuses proto segments in specs;
+    // this keeps direct resolution honest too).
+    if (!Object.hasOwn(cur, seg)) return undefined;
     cur = (cur as Record<string, unknown>)[seg];
   }
   return cur;
@@ -75,6 +79,7 @@ export function resolveBindingPath(model: unknown, path: string, row?: unknown):
   let cur: unknown = row;
   for (const seg of segs.slice(star + 1)) {
     if (cur === null || typeof cur !== "object") return undefined;
+    if (!Object.hasOwn(cur, seg)) return undefined;
     cur = (cur as Record<string, unknown>)[seg];
   }
   return cur;
@@ -185,7 +190,8 @@ function SettingsShellView({ node, ctx, groupKey }: ViewProps) {
 }
 
 function SectionNavView({ node, ctx }: ViewProps) {
-  const items = (resolveValue(node.props?.items ?? "", ctx.model) as Array<{ key: string; label: string }>) ?? [];
+  const resolvedNav = resolveValue(node.props?.items ?? "", ctx.model);
+  const items = (Array.isArray(resolvedNav) ? resolvedNav : []) as Array<{ key: string; label: string }>;
   const activeKey = resolveValue(node.props?.activeKey ?? "", ctx.model) as string;
   return (
     <nav className="settings-nav" aria-label="Settings sections">
@@ -203,7 +209,8 @@ function SectionNavView({ node, ctx }: ViewProps) {
 }
 
 function BreadcrumbTrailView({ node, ctx }: ViewProps) {
-  const crumbs = (resolveValue(node.props?.crumbs ?? "", ctx.model) as Array<{ label: string; href: string }>) ?? [];
+  const resolvedCrumbs = resolveValue(node.props?.crumbs ?? "", ctx.model);
+  const crumbs = (Array.isArray(resolvedCrumbs) ? resolvedCrumbs : []) as Array<{ label: string; href: string }>;
   return (
     <nav className="small muted" aria-label="Breadcrumb">
       {crumbs.map((crumb, i) => (
@@ -322,8 +329,11 @@ function MoneyFieldView({ node, ctx, groupKey }: ViewProps) {
 
 function SelectFieldView({ node, ctx, groupKey }: ViewProps) {
   const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
-  const options =
-    (resolveValue(node.props?.options ?? [], ctx.model) as Array<{ value: string; label: string }>) ?? [];
+  const resolvedOptions = resolveValue(node.props?.options ?? [], ctx.model);
+  const options = (Array.isArray(resolvedOptions) ? resolvedOptions : []) as Array<{
+    value: string;
+    label: string;
+  }>;
   const unsetLabel = strOpt(node.props?.unsetLabel);
   return (
     <select
@@ -425,7 +435,17 @@ function actionButton(
   const handler = actionName ? ctx.actionHandlers?.[actionName] : undefined;
   if (href) {
     return (
-      <Link href={href} className={className}>
+      <Link
+        href={href}
+        className={className}
+        onClick={
+          opts?.confirm
+            ? (e) => {
+                if (typeof window !== "undefined" && !window.confirm(opts.confirm)) e.preventDefault();
+              }
+            : undefined
+        }
+      >
         {label}
       </Link>
     );
@@ -492,6 +512,8 @@ const SORT_LABELS: Record<string, string> = {
   status: "Status",
 };
 
+const CHIP_TONES: readonly string[] = ["green", "amber", "red", "grey", "dark", "blue"];
+
 function sortLabel(key: string): string {
   return SORT_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
 }
@@ -507,26 +529,38 @@ function RecordListView({ node, ctx }: ViewProps) {
 
   const nameBinding = template.props?.name as Binding;
   const itemsPath = nameBinding.path.split("/").slice(0, -2).join("/") || "/";
-  const rows = (resolvePath(ctx.model, itemsPath) as Array<Record<string, unknown>>) ?? [];
+  // Host data is runtime input: a non-array resolution or a null row
+  // renders as an empty list, never as a crashed surface.
+  const resolvedRows = resolvePath(ctx.model, itemsPath);
+  const rows = (Array.isArray(resolvedRows) ? resolvedRows : []).filter(
+    (r): r is Record<string, unknown> => typeof r === "object" && r !== null,
+  );
   const listKey = itemsPath.split("/").filter(Boolean)[0] ?? "list";
 
   const items: RecordItem[] = rows.map((row) => {
     const title = resolveValue(template.props?.name ?? "", ctx.model, row) as string;
     const subtitle = resolveValue(template.props?.email ?? "", ctx.model, row) as string;
-    const chips = chipsNode
-      ? (resolveValue(chipsNode.props?.chips ?? [], ctx.model, row) as Array<{ label: string; tone?: string }>)
+    const rawChips = chipsNode ? resolveValue(chipsNode.props?.chips ?? [], ctx.model, row) : undefined;
+    const chips = Array.isArray(rawChips)
+      ? rawChips.filter(
+          (c): c is { label: string; tone?: string } => typeof c === "object" && c !== null,
+        )
       : undefined;
-    const menuData = menuNode
-      ? ((resolveValue(
-          menuNode.props?.items ?? [],
-          ctx.model,
-          row,
-        ) as Array<{ label: string; action?: string; danger?: boolean; href?: string }>) ?? [])
-      : [];
+    const rawMenu = menuNode ? resolveValue(menuNode.props?.items ?? [], ctx.model, row) : undefined;
+    const menuData = (Array.isArray(rawMenu) ? rawMenu : []).filter(
+      (m): m is { label: string; action?: string; danger?: boolean; href?: string } =>
+        typeof m === "object" && m !== null,
+    );
     const menuItems = menuData.map((mi) => {
       const templateHref = mi.action ? ctx.actionHrefs?.[mi.action] : undefined;
+      // A {id} template with no row id would fabricate a broken link;
+      // the item then carries no href (and renders disabled when it
+      // also has no handler — fail-visible, never a dead route).
       const href =
-        mi.href ?? (templateHref ? templateHref.replace("{id}", String(row.id ?? "")) : undefined);
+        mi.href ??
+        (templateHref && row.id !== undefined && row.id !== null
+          ? templateHref.replace("{id}", String(row.id))
+          : undefined);
       const hasHandler = mi.action ? Boolean(ctx.actionHandlers?.[mi.action]) : false;
       return {
         label: mi.label,
@@ -545,7 +579,12 @@ function RecordListView({ node, ctx }: ViewProps) {
       avatarName: title,
       title,
       subtitle,
-      chips: chips?.map((c) => ({ label: c.label, tone: c.tone as ChipTone | undefined })),
+      // A tone is a class fragment: only the Chip component's own
+      // tones may pass — model data never injects arbitrary classes.
+      chips: chips?.map((c) => ({
+        label: c.label,
+        tone: (CHIP_TONES.includes(c.tone ?? "") ? c.tone : undefined) as ChipTone | undefined,
+      })),
       meta: row.meta as RecordItem["meta"],
       menuItems,
       sortValues: row.sortValues as RecordItem["sortValues"],
@@ -574,7 +613,8 @@ function DataTableView({ node, ctx }: ViewProps) {
   // stickyHeader / blankKinds are catalogued (§5 #25) and land with
   // PR 5's DataTable adoption; the core (columns, rows, label) renders
   // through the shared component today.
-  const columns = (resolveValue(node.props?.columns ?? [], ctx.model) as Array<Record<string, unknown>>).map(
+  const resolvedColumns = resolveValue(node.props?.columns ?? [], ctx.model);
+  const columns = (Array.isArray(resolvedColumns) ? resolvedColumns : []).map(
     (c): DataColumn => ({
       key: String(c.key),
       label: String(c.label),
@@ -582,9 +622,10 @@ function DataTableView({ node, ctx }: ViewProps) {
       sortable: c.sortable !== false,
     }),
   );
-  const rawRows = node.props?.rows
-    ? ((resolveValue(node.props.rows, ctx.model) as Array<Record<string, unknown>>) ?? [])
-    : [];
+  const resolvedTableRows = node.props?.rows ? resolveValue(node.props.rows, ctx.model) : undefined;
+  const rawRows = (Array.isArray(resolvedTableRows) ? resolvedTableRows : []).map(
+    (r) => (typeof r === "object" && r !== null ? (r as Record<string, unknown>) : {}),
+  );
   if (rawRows.length === 0 && node.props?.emptyText) {
     return <p className="small muted">{str(node.props.emptyText)}</p>;
   }

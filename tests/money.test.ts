@@ -66,6 +66,29 @@ describe("Money.parse — refusals (never a silent round)", () => {
     expect(() => Money.parse(raw)).toThrow(MoneyError);
     expect(Money.tryParse(raw)).toBeNull();
   });
+
+  it.each([
+    ["1,2,3", "separators that group nothing"],
+    ["12,34", "a mis-grouped paste"],
+    ["1,00,000", "two-digit groups"],
+    ["1,2345", "a four-digit last group"],
+    ["1,5", "a decimal comma (European format) — never ×10"],
+    [",5", "a leading decimal comma"],
+    ["5,", "a trailing comma"],
+    ["1,,000", "a doubled comma"],
+    ["1,50", "a decimal comma with centavos"],
+  ])("refuses misplaced separators: %s (%s)", (raw) => {
+    expect(() => Money.parse(raw)).toThrow(MoneyError);
+    expect(Money.tryParse(raw)).toBeNull();
+  });
+
+  it("accepts correctly space-grouped pastes, refuses sloppy ones", () => {
+    expect(Money.parse("1 000 000").centavos).toBe(100_000_000);
+    expect(Money.parse("₱ 1 234 567.89").centavos).toBe(123_456_789);
+    for (const bad of ["1 00 000", "12 34", "1 000,000", "1 0"]) {
+      expect(() => Money.parse(bad), bad).toThrow(MoneyError);
+    }
+  });
 });
 
 describe("Money.fromPesos / fromCentavos — birth rules", () => {

@@ -254,6 +254,14 @@ const SECTION_KEYS = new Set<string>(SETTINGS_KEYS);
  * section's SETTINGS_LABELS text. Any path with an unregistered leaf or
  * group returns the raw path unchanged (fail-visible, plan §4).
  */
+/** Every registered path that is itself a group (has registered children). */
+const GROUP_PATHS: ReadonlySet<string> = new Set(
+  Object.keys(SETTINGS_LEAF_LABELS).flatMap((key) => {
+    const parts = key.split(".");
+    return parts.slice(1, -1).map((_, i) => parts.slice(0, i + 2).join("."));
+  }),
+);
+
 export function settingsLeafLabel(path: string): string {
   if (SECTION_KEYS.has(path)) return SETTINGS_LABELS[path as SettingsKey];
   const segments = path.split(".").filter(Boolean);
@@ -261,6 +269,12 @@ export function settingsLeafLabel(path: string): string {
   const leaf = SETTINGS_LEAF_LABELS[path];
   if (leaf === undefined) return path;
   if (segments.length === 2) return leaf;
+  // A path that is itself a group reads as its own label alone: its
+  // parent group is context, not part of its name (a change-log entry
+  // for the whole "Form 1701Q" obligation group must not read
+  // "Obligations — Form 1701Q", as if a leaf under Obligations had
+  // changed).
+  if (GROUP_PATHS.has(path)) return leaf;
   const group = SETTINGS_LEAF_LABELS[segments.slice(0, -1).join(".")];
   if (group === undefined) return path;
   return `${group} — ${leaf}`;
