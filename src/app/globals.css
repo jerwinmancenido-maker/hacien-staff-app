@@ -11453,6 +11453,9 @@ a.home-count {
    classes (.changelog-diff-row / .diff-key / .diff-old / .diff-new);
    the toggles reuse .check. Only what did not exist is defined here. */
 .sticky-save-bar {
+  /* Span the form grid when the surface renders inside one (in a
+     plain block context the declaration is simply ignored). */
+  grid-column: 1 / -1;
   position: sticky;
   bottom: 0;
   display: flex;

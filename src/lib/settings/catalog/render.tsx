@@ -308,14 +308,24 @@ function FieldRowView({ node, ctx, groupKey }: ViewProps) {
   const error = node.props?.error
     ? strOpt(resolveValue(node.props.error, ctx.model))
     : undefined;
+  // The label names the row's first field child: the child's control
+  // carries id = its composed field name (the ToggleRow precedent), so
+  // htmlFor restores the association the conventional form has always
+  // had (PR #542 cold-review Major).
+  const labelTarget = (node.children ?? [])
+    .map((id) => ctx.byId.get(id))
+    .find((c) => typeof c?.props?.name === "string");
+  const labelFor = labelTarget ? fieldName(labelTarget, groupKey) : undefined;
   return (
-    <div className={full ? "field full" : "field"}>
+    <div className={`${full ? "field full" : "field"}${error ? " has-error" : ""}`}>
       <span className="field-label-row">
-        <label>{label}</label>
+        <label htmlFor={labelFor}>{label}</label>
       </span>
       <Children node={node} ctx={ctx} groupKey={groupKey} />
       {error ? (
-        <span className="small form-error-text">{error}</span>
+        <span className="small form-error-text" role="alert">
+          {error}
+        </span>
       ) : hint ? (
         <span className="small muted">{hint}</span>
       ) : null}
@@ -330,6 +340,7 @@ function TextFieldView({ node, ctx, groupKey }: ViewProps) {
   return (
     <input
       type="text"
+      id={fieldName(node, groupKey)}
       name={fieldName(node, groupKey)}
       defaultValue={typeof value === "string" || typeof value === "number" ? String(value) : ""}
       placeholder={strOpt(node.props?.placeholder)}
@@ -348,6 +359,7 @@ function NumberFieldView({ node, ctx, groupKey }: ViewProps) {
       <input
         type="number"
         inputMode="decimal"
+        id={fieldName(node, groupKey)}
         name={fieldName(node, groupKey)}
         defaultValue={typeof value === "number" || typeof value === "string" ? String(value) : ""}
         min={typeof node.props?.min === "number" ? node.props.min : undefined}
@@ -361,6 +373,7 @@ function MoneyFieldView({ node, ctx, groupKey }: ViewProps) {
   const value = node.props?.value ? resolveValue(node.props.value, ctx.model) : undefined;
   return (
     <MoneyField
+      id={fieldName(node, groupKey)}
       name={fieldName(node, groupKey)}
       defaultValue={typeof value === "number" || typeof value === "string" ? value : null}
     />
@@ -376,6 +389,7 @@ function SelectFieldView({ node, ctx, groupKey }: ViewProps) {
   const unsetLabel = strOpt(node.props?.unsetLabel);
   return (
     <select
+      id={fieldName(node, groupKey)}
       name={fieldName(node, groupKey)}
       defaultValue={typeof value === "string" ? value : ""}
     >
@@ -414,6 +428,7 @@ function LinesFieldView({ node, ctx, groupKey }: ViewProps) {
   const text = Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : "";
   return (
     <textarea
+      id={fieldName(node, groupKey)}
       name={fieldName(node, groupKey)}
       defaultValue={text}
       rows={typeof node.props?.rows === "number" ? node.props.rows : 3}
