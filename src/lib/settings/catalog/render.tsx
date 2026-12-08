@@ -38,6 +38,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { RecordList, type RecordItem } from "@/components/RecordList";
+import { FileInput } from "@/components/FileInput";
 import { ListPager } from "@/components/ListPager";
 import { DataTable, type Column as DataColumn, type Row as DataRow } from "@/components/DataTable";
 import type { ChipTone } from "@/components/ui";
@@ -386,9 +387,18 @@ function FileInputView({ node, ctx, groupKey }: ViewProps) {
   const currentLabel = node.props?.currentLabel
     ? strOpt(resolveValue(node.props.currentLabel, ctx.model))
     : undefined;
+  // The shared FileInput is the app's only file picker (its styled
+  // button + names replace the browser chrome; the raw input inside it
+  // is the one file input the codebase allows) — the wrapper renders
+  // through it, never a raw input of its own.
   return (
     <>
-      <input type="file" name={fieldName(node, groupKey)} accept={strOpt(node.props?.accept)} />
+      <FileInput
+        name={fieldName(node, groupKey)}
+        accept={strOpt(node.props?.accept)}
+        multiple={node.props?.multiple === true}
+        required={node.props?.required === true}
+      />
       {currentLabel && <span className="small muted">{currentLabel}</span>}
     </>
   );

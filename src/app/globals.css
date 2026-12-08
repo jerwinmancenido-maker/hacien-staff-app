@@ -11428,6 +11428,63 @@ a.home-count {
   }
 }
 
+/* ---------- Settings catalog components (PR 1 foundation) ----------
+   The catalog's new components (plan §5) in the app's own tokens.
+   FormActions reuses .form-actions; DiffRow reuses the change-log
+   classes (.changelog-diff-row / .diff-key / .diff-old / .diff-new);
+   the toggles reuse .check. Only what did not exist is defined here. */
+.sticky-save-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: calc(10px * var(--ui-scale, 1));
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px * var(--ui-scale, 1)) 0;
+  margin-top: calc(14px * var(--ui-scale, 1));
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+.field-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: calc(12px * var(--ui-scale, 1));
+  margin: 0 0 calc(14px * var(--ui-scale, 1));
+  min-width: 0;
+}
+.field-group legend {
+  padding: 0 calc(6px * var(--ui-scale, 1));
+  font-weight: 600;
+  color: var(--text);
+}
+.collapsible-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+  margin-bottom: calc(12px * var(--ui-scale, 1));
+}
+.collapsible-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.preview-pane {
+  min-width: 0;
+}
+.masked-field {
+  display: inline-flex;
+  gap: calc(8px * var(--ui-scale, 1));
+  align-items: center;
+}
+.diff-row-details {
+  min-width: 0;
+}
+.diff-row-full {
+  flex-basis: 100%;
+  padding-top: calc(6px * var(--ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
 /* ==========================================================================
    Release 19 (Done Review Step 3) — unified checkbox look.
    Approved by Jerwin at the Step 2 prototype tap (2026-12-03), bulk
@@ -11616,61 +11673,4 @@ a.home-count {
       content: none;
     }
   }
-}
-
-/* ---------- Settings catalog components (PR 1 foundation) ----------
-   The catalog's new components (plan §5) in the app's own tokens.
-   FormActions reuses .form-actions; DiffRow reuses the change-log
-   classes (.changelog-diff-row / .diff-key / .diff-old / .diff-new);
-   the toggles reuse .check. Only what did not exist is defined here. */
-.sticky-save-bar {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  gap: calc(10px * var(--ui-scale, 1));
-  align-items: center;
-  justify-content: space-between;
-  padding: calc(10px * var(--ui-scale, 1)) 0;
-  margin-top: calc(14px * var(--ui-scale, 1));
-  background: var(--card);
-  border-top: 1px solid var(--border);
-}
-.field-group {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  padding: calc(12px * var(--ui-scale, 1));
-  margin: 0 0 calc(14px * var(--ui-scale, 1));
-  min-width: 0;
-}
-.field-group legend {
-  padding: 0 calc(6px * var(--ui-scale, 1));
-  font-weight: 600;
-  color: var(--text);
-}
-.collapsible-panel {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
-  margin-bottom: calc(12px * var(--ui-scale, 1));
-}
-.collapsible-panel > summary {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--text);
-}
-.preview-pane {
-  min-width: 0;
-}
-.masked-field {
-  display: inline-flex;
-  gap: calc(8px * var(--ui-scale, 1));
-  align-items: center;
-}
-.diff-row-details {
-  min-width: 0;
-}
-.diff-row-full {
-  flex-basis: 100%;
-  padding-top: calc(6px * var(--ui-scale, 1));
-  overflow-wrap: anywhere;
 }

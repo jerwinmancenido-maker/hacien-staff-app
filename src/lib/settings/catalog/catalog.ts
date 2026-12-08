@@ -281,6 +281,8 @@ export const SETTINGS_CATALOG: Record<string, CatalogEntry> = {
     props: {
       name: { ...str, required: true },
       accept: str,
+      multiple: bool,
+      required: bool,
       currentLabel: { ...str, allowBinding: true },
     },
   },
