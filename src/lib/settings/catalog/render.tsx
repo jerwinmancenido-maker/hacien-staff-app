@@ -127,6 +127,10 @@ type Ctx = {
   actionHrefs?: Record<string, string>;
   actionHandlers?: Record<string, () => unknown>;
   onRevealValue?: (nodeId: string) => Promise<string | null> | string | null;
+  /** Host-supplied remount key for the surface's save bar (PR 4). */
+  barKey?: string;
+  /** The host form's save is in flight — the save bar's busy lock. */
+  saveBusy?: boolean;
 };
 
 type ViewProps = { node: SpecComponent; ctx: Ctx; groupKey?: string };
@@ -280,25 +284,32 @@ function PreviewPaneView({ node, ctx, groupKey }: ViewProps) {
 }
 
 function FieldGroupView({ node, ctx }: ViewProps) {
+  // The app's group pattern (SettingsForm's grouped fields): the
+  // legend as an h3.section-title — whose CSS spans the form grid —
+  // followed by the group's fields as grid siblings. (PR 4 correction:
+  // PR 1 rendered a bordered fieldset box, a shape no app surface uses;
+  // fieldsets here are borderless disable wrappers, and grouped form
+  // sections are h3-headed everywhere they exist.)
   const root = str(node.props?.root);
   const legend = strOpt(node.props?.legend);
   const innerKey = root ? groupKeyOf(root) : undefined;
   return (
-    <fieldset className="field-group">
-      {legend && <legend>{legend}</legend>}
+    <>
+      {legend && <h3 className="section-title">{legend}</h3>}
       <Children node={node} ctx={ctx} groupKey={innerKey} />
-    </fieldset>
+    </>
   );
 }
 
 function FieldRowView({ node, ctx, groupKey }: ViewProps) {
   const label = str(resolveValue(node.props?.label ?? "", ctx.model));
   const hint = strOpt(node.props?.hint);
+  const full = node.props?.full === true;
   const error = node.props?.error
     ? strOpt(resolveValue(node.props.error, ctx.model))
     : undefined;
   return (
-    <div className="field">
+    <div className={full ? "field full" : "field"}>
       <span className="field-label-row">
         <label>{label}</label>
       </span>
@@ -387,7 +398,7 @@ function ToggleRowView({ node, ctx, groupKey }: ViewProps) {
   const checked = node.props?.value ? Boolean(resolveValue(node.props.value, ctx.model)) : false;
   const description = strOpt(node.props?.description);
   return (
-    <div className="field">
+    <div className="field field-check">
       <label className="check" htmlFor={name}>
         <input type="hidden" name={name} value="false" />
         <input id={name} name={name} type="checkbox" value="true" defaultChecked={checked} />
@@ -519,8 +530,21 @@ function DestructiveButtonView({ node, ctx }: ViewProps) {
   });
 }
 
-function StickySaveBarView({ node }: ViewProps) {
-  return <StickySaveBar scopeLabel={str(node.props?.scopeLabel)} />;
+function StickySaveBarView({ node, ctx }: ViewProps) {
+  // barKey: the host keys the bar by its OWN completed saves
+  // (SettingsForm passes a per-form save counter, PR 4) so a completed
+  // save remounts ONLY this form's bar — its dirty state resets while
+  // the surface's fields, uncontrolled, never remount (§3's survival
+  // rule; the §9.5 note). The key must NOT be the settings version id:
+  // that id is page-global, and keying by it reset every card's bar on
+  // any card's save (PR 4 scenario hunt).
+  return (
+    <StickySaveBar
+      key={ctx.barKey ?? "save-bar"}
+      scopeLabel={str(node.props?.scopeLabel)}
+      busy={ctx.saveBusy ?? false}
+    />
+  );
 }
 
 function FormActionsView({ node, ctx }: ViewProps) {
@@ -795,6 +819,8 @@ export function SpecSurface({
   actionHrefs,
   actionHandlers,
   onRevealValue,
+  barKey,
+  saveBusy,
 }: {
   spec: SurfaceSpec;
   model: unknown;
@@ -802,6 +828,8 @@ export function SpecSurface({
   actionHrefs?: Record<string, string>;
   actionHandlers?: Record<string, () => unknown>;
   onRevealValue?: (nodeId: string) => Promise<string | null> | string | null;
+  barKey?: string;
+  saveBusy?: boolean;
 }) {
   const issues = validateSpec(spec, SETTINGS_CATALOG);
   if (issues.length > 0) {
@@ -809,7 +837,7 @@ export function SpecSurface({
   }
   const byId = new Map(spec.components.map((c) => [c.id, c]));
   const childIds = new Set(spec.components.flatMap((c) => c.children ?? []));
-  const ctx: Ctx = { spec, model, byId, hostContent, actionHrefs, actionHandlers, onRevealValue };
+  const ctx: Ctx = { spec, model, byId, hostContent, actionHrefs, actionHandlers, onRevealValue, barKey, saveBusy };
   return (
     <>
       {spec.components

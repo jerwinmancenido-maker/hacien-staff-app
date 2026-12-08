@@ -37,6 +37,9 @@ import { createElement } from "react";
 import { USERS_SPEC } from "@/lib/settings/catalog/specs/users";
 import { BOOKLET_SPEC } from "@/lib/settings/catalog/specs/booklet";
 import { WITHHOLDING_SPEC } from "@/lib/settings/catalog/specs/withholding";
+import { featuresSpec, featuresTabSpec } from "@/lib/settings/catalog/specs/features";
+import { ALERTS_SPEC, ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
+import { IDENTITY_SPEC, IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -83,6 +86,39 @@ describe("the plan's specs validate clean", () => {
   });
   it("§6.3 Booklet, expanded per group", () => {
     expect(validateSpec(BOOKLET_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Features (full + the tab spec the page renders)", () => {
+    expect(validateSpec(featuresSpec("ACME"), SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(featuresTabSpec("ACME"), SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Email alerts (full + tab)", () => {
+    expect(validateSpec(ALERTS_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(ALERTS_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 App identity (full + tab)", () => {
+    expect(validateSpec(IDENTITY_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(IDENTITY_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+});
+
+describe("the PR 4 specs bite under mutation (rule 2)", () => {
+  it("alerts: dropping the save bar's scopeLabel is caught", () => {
+    const spec = clone(ALERTS_SPEC);
+    const bar = spec.components.find((c) => c.component === "StickySaveBar")!;
+    delete bar.props!.scopeLabel;
+    expect(issuesText(spec)).toContain('missing required prop "scopeLabel"');
+  });
+  it("features: pointing the bar at an undeclared action is caught", () => {
+    const spec = featuresSpec("ACME");
+    const bar = spec.components.find((c) => c.component === "StickySaveBar")!;
+    bar.props!.action = "features.nope";
+    expect(issuesText(spec)).toContain('action "features.nope" is not declared');
+  });
+  it("identity: dropping a FieldRow label is caught", () => {
+    const spec = clone(IDENTITY_SPEC);
+    const row = spec.components.find((c) => c.component === "FieldRow")!;
+    delete row.props!.label;
+    expect(issuesText(spec)).toContain('missing required prop "label"');
   });
 });
 

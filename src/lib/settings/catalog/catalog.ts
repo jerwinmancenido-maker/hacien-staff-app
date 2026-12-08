@@ -215,6 +215,9 @@ export const SETTINGS_CATALOG: Record<string, CatalogEntry> = {
   FieldRow: {
     props: {
       label: { ...str, required: true },
+      // The app Field component's `full` (form-grid span) — the same
+      // span FieldSpec.full expresses on the conventional form.
+      full: bool,
       hint: str,
       error: { ...str, allowBinding: true },
     },
