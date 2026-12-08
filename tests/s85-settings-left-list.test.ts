@@ -63,7 +63,7 @@ describe("S-85 settings left list", () => {
 });
 
 describe("S-85 Save in the sticky top bar", () => {
-  it.each(["SettingsForm.tsx", "NumberingForm.tsx", "PrintCompanyForm.tsx", "TaxCalendarForm.tsx", "WithholdingForm.tsx"])(
+  it.each(["SettingsForm.tsx", "NumberingForm.tsx", "PrintCompanyForm.tsx"])(
     "%s has Save in a top bar",
     (f) => {
       const src = form(f);
@@ -83,16 +83,33 @@ describe("S-85 Save in the sticky top bar", () => {
     expect(src).toContain('cancelHref="/settings?tab=users"');
   });
 
+  it("TaxCalendarForm.tsx and WithholdingForm.tsx carry the catalog StickySaveBar instead (Settings PR 5)", () => {
+    // The plan supersedes the top bar for THESE forms (plan §8 PR 5,
+    // O1): each card's save sits in the catalog StickySaveBar at its
+    // foot, with its scope label. The other forms keep their top bars
+    // until their own card PRs move them.
+    for (const [f, label] of [
+      ["TaxCalendarForm.tsx", "Saves Tax calendar only"],
+      ["WithholdingForm.tsx", "Saves Withholding rates only"],
+    ] as const) {
+      const src = form(f);
+      expect(src).not.toContain('className="edit-topbar"');
+      expect(src).toContain("StickySaveBar");
+      expect(src).toContain(`scopeLabel="${label}"`);
+    }
+  });
+
   it("forms other than Withholding no longer have a bottom Save bar", () => {
     for (const f of ["SettingsForm.tsx", "NumberingForm.tsx", "PrintCompanyForm.tsx", "TaxCalendarForm.tsx"]) {
       expect(form(f)).not.toContain("form-actions");
     }
   });
 
-  it("Withholding keeps its bottom Add rate button; only Save moved up", () => {
+  it("Withholding keeps its bottom Add rate button; Save sits in its StickySaveBar (Settings PR 5)", () => {
     const src = form("WithholdingForm.tsx");
     expect(src).toContain("Add rate");
-    expect(src).toContain('className="edit-topbar"');
+    expect(src).not.toContain('className="edit-topbar"');
+    expect(src).toContain("StickySaveBar");
   });
 
   it("the 2-column field grid is unchanged", () => {
