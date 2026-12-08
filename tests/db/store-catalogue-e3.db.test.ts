@@ -273,11 +273,18 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
     const orphan = await db.storeCatalogueFaq.create({
       data: { catalogueItemId: plan.id, question: `Is it supplied by ${supplier.name}?`, answer: "Yes.", sortOrder: 0 },
     });
+    const orphan2 = await db.storeCatalogueFaq.create({
+      data: { catalogueItemId: plan.id, question: `Does ${supplier.name} deliver it?`, answer: "Yes.", sortOrder: 1 },
+    });
     // The record save refuses on the scrub, naming the FAQ field...
     await expect(svc.updateRecord(plan.id, { planName: `E3 Trapped Plan Renamed ${tag()}` } as never, admin)).rejects.toThrow(/supplier/i);
-    // ...the delete escape works even on the published plan...
+    // ...and the delete escape works even with TWO dirty rows: a
+    // delete removes public copy, so it is never scrub-refused —
+    // deleting either row first leaves the other deletable too.
     await svc.deleteFaq(plan.id, orphan.id, admin);
     expect(await db.storeCatalogueFaq.findUnique({ where: { id: orphan.id } })).toBeNull();
+    await svc.deleteFaq(plan.id, orphan2.id, admin);
+    expect(await db.storeCatalogueFaq.findUnique({ where: { id: orphan2.id } })).toBeNull();
     // ...and the same save now goes through.
     const saved = await svc.updateRecord(plan.id, { planName: `E3 Trapped Plan Renamed ${tag()}` } as never, admin);
     expect(saved.shelf).toBe("SUBSCRIPTIONS");

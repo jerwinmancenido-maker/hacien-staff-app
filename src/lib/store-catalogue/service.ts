@@ -1737,11 +1737,12 @@ export class StoreCatalogueService {
       // switch, older data) must always be able to shed them.
       const existing = record.faqs.find((f) => f.id === faqId);
       if (!existing) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
-      await this.assertChildScrubClear(tx, record, {
-        specs: record.specs,
-        photos: record.photos,
-        faqs: record.faqs.filter((f) => f.id !== faqId),
-      });
+      // No scrub on delete (unlike the upsert above): a delete only
+      // ever REMOVES public copy, so the whole-set scrub could only
+      // trap — with two dirty rows present, each delete would refuse
+      // because the other remains, and neither could ever be shed.
+      // The remaining set is re-scrubbed at publish and at every
+      // content write, which is where the protection belongs.
       await withDeleteAllowance(CATALOGUE_CHILD_MODELS, async () => {
         await tx.storeCatalogueFaq.delete({ where: { id: faqId } });
       });
