@@ -119,7 +119,6 @@ const EXEMPT: Record<string, string> = {
   "sales-orders/[id]/purchase-orders": "sub-list on a record page — inherits the sales-orders skeleton (1b)",
   "sales-orders/[id]/returns/new": "form — inherits the sales-orders skeleton (1b)",
   settings: "single tabbed page — its lists are tabs inside the page, no list route of its own",
-  "settings/spike-users": "PR 0 renderer spike — proof surface for the settings page Users tab; the tab list itself is a settings tab, no list route of its own",
   "settings/users/[id]": "record page under Settings — no users list route exists",
   "settings/users/new": "create form under Settings — no users list route exists",
   "store-orders/[id]": "record page — inherits the store-orders skeleton",
