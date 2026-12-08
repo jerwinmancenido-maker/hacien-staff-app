@@ -91,15 +91,18 @@ export function FormActions({
   cancelLabel = "Cancel",
   cancelHref,
   onCancel,
+  busy,
 }: {
   submitLabel: string;
   cancelLabel?: string;
   cancelHref?: string;
   onCancel?: () => void;
+  /** The enclosing form is mid-submit: the submit button locks. */
+  busy?: boolean;
 }) {
   return (
     <div className="form-actions">
-      <button type="submit" className="btn">
+      <button type="submit" className="btn" disabled={busy} aria-busy={busy || undefined}>
         {submitLabel}
       </button>
       {cancelHref ? (

@@ -437,7 +437,15 @@ export function breadcrumbTrailForPath(path: string, recordLabel?: string): Crum
   const entries: CrumbTrailEntry[] = [];
   parts.forEach((segment, idx) => {
     const label = crumbLabel(segment, recordLabel);
-    if (label !== null) entries.push({ label, href: "/" + parts.slice(0, idx + 1).join("/") });
+    if (label === null) return;
+    const cumulative = "/" + parts.slice(0, idx + 1).join("/");
+    // D3 (Settings plan §5 #13): crumbs resolve to real routes only.
+    // /settings/users has no index page — only the [id] and new routes
+    // under it exist — so the Users crumb lands on the Users section's
+    // real route instead of the 404. The [id]/new cumulative hrefs are
+    // longer paths and stay as they are.
+    const href = cumulative === "/settings/users" ? "/settings?tab=users" : cumulative;
+    entries.push({ label, href });
   });
   return entries.filter((e, i) => !(e.label === "Record" && entries[i - 1]?.label === "Record"));
 }

@@ -63,7 +63,7 @@ describe("S-85 settings left list", () => {
 });
 
 describe("S-85 Save in the sticky top bar", () => {
-  it.each(["SettingsForm.tsx", "NumberingForm.tsx", "PrintCompanyForm.tsx", "TaxCalendarForm.tsx", "UserForm.tsx", "WithholdingForm.tsx"])(
+  it.each(["SettingsForm.tsx", "NumberingForm.tsx", "PrintCompanyForm.tsx", "TaxCalendarForm.tsx", "WithholdingForm.tsx"])(
     "%s has Save in a top bar",
     (f) => {
       const src = form(f);
@@ -72,8 +72,19 @@ describe("S-85 Save in the sticky top bar", () => {
     },
   );
 
+  it("UserForm.tsx carries FormActions at the bottom instead (Settings PR 3)", () => {
+    // The plan supersedes the top bar for THIS form only (§6.4, O10):
+    // the Add/Edit user submit sits at the bottom with a Cancel that
+    // returns to the real list route. The other forms keep their top
+    // bars until their own card PRs move them.
+    const src = form("UserForm.tsx");
+    expect(src).not.toContain('className="edit-topbar"');
+    expect(src).toContain("FormActions");
+    expect(src).toContain('cancelHref="/settings?tab=users"');
+  });
+
   it("forms other than Withholding no longer have a bottom Save bar", () => {
-    for (const f of ["SettingsForm.tsx", "NumberingForm.tsx", "PrintCompanyForm.tsx", "TaxCalendarForm.tsx", "UserForm.tsx"]) {
+    for (const f of ["SettingsForm.tsx", "NumberingForm.tsx", "PrintCompanyForm.tsx", "TaxCalendarForm.tsx"]) {
       expect(form(f)).not.toContain("form-actions");
     }
   });
