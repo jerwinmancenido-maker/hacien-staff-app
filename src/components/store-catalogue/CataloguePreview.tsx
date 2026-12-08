@@ -5,7 +5,9 @@
 // to the store: the separation proof, in-product. Photo images
 // render through the authenticated staff route (the panel is a
 // staff screen); the public URL each photo will serve at is shown
-// under it once the record is published.
+// under it once the record is published. E3 updated the field set
+// to the detail plan §6.1 allowlist: photo objects with captions,
+// the SEO pair + slug + search terms, and the FAQ rows.
 
 import { formatPeso } from "@/lib/format";
 import type { CataloguePreview as Preview } from "@/lib/store-catalogue/preview";
@@ -89,7 +91,9 @@ export function CataloguePreview({
                 style={{ width: 180, maxWidth: "100%", height: "auto", borderRadius: 8, border: "1px solid var(--border, #ddd)" }}
               />
               <figcaption className="small faint">
-                {published ? preview.photoUrls[i] : "Publishes with the listing"}
+                {preview.photos[i]?.caption && <span style={{ display: "block" }}>{preview.photos[i]!.caption}</span>}
+                {preview.photos[i]?.isPrimary ? <span style={{ display: "block" }}>Main photo</span> : null}
+                {published ? preview.photos[i]?.url : "Publishes with the listing"}
               </figcaption>
             </figure>
           ))}
@@ -110,6 +114,44 @@ export function CataloguePreview({
           </p>
           {preview.publicShortDescription && <p>{preview.publicShortDescription}</p>}
           {preview.publicLongDescription && <p style={{ whiteSpace: "pre-wrap" }}>{preview.publicLongDescription}</p>}
+          {(preview.slug || preview.previousSlugs.length > 0 || preview.seoTitle || preview.seoDescription || preview.searchTerms) && (
+            <>
+              <h3>Search listing</h3>
+              <p className="small faint" style={{ marginBottom: 2 }}>
+                {preview.slug ? `haciensolutions.com/store/${preview.slug}` : "No slug yet — one is made when the listing is switched on."}
+              </p>
+              {preview.previousSlugs.length > 0 ? (
+                <p className="small faint" style={{ marginBottom: 2 }}>
+                  {preview.slug ? "Earlier addresses that now redirect here: " : "Earlier addresses (they redirect here again once this listing is live): "}
+                  {preview.previousSlugs.map((s) => `haciensolutions.com/store/${s}`).join(", ")}
+                </p>
+              ) : null}
+              <p style={{ marginTop: 0, marginBottom: 2 }}>
+                <strong>{preview.seoTitle || "(no SEO title yet)"}</strong>
+              </p>
+              <p className="small" style={{ marginTop: 0 }}>
+                {preview.seoDescription || "(no SEO description yet)"}
+              </p>
+              {preview.searchTerms && (
+                <p className="small faint">Search terms held for the store&rsquo;s own search: {preview.searchTerms}</p>
+              )}
+            </>
+          )}
+          {preview.faqs.length > 0 && (
+            <>
+              <h3>Questions about this product</h3>
+              {preview.faqs.map((f, i) => (
+                <div key={i} style={{ marginBottom: 8 }}>
+                  <p style={{ margin: 0 }}>
+                    <strong>{f.question}</strong>
+                  </p>
+                  <p className="small" style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+                    {f.answer}
+                  </p>
+                </div>
+              ))}
+            </>
+          )}
         </>
       ) : (
         <>

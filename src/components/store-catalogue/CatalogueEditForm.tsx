@@ -76,6 +76,7 @@ export function CatalogueEditForm({
   const [specSource, setSpecSource] = useState<string>(record.specSource ?? "");
   const [seoTitle, setSeoTitle] = useState<string>(record.seoTitle ?? "");
   const [seoDescription, setSeoDescription] = useState<string>(record.seoDescription ?? "");
+  const [productSlug, setProductSlug] = useState<string>(record.productSlug ?? "");
 
   const onQuotation = priceState === "ON_QUOTATION";
   const priceNumber = Number(price.replace(/[^0-9.]/g, ""));
@@ -191,7 +192,7 @@ export function CatalogueEditForm({
             error={e.productSlug}
             hint={record.publishedAt ? "Slug locked while published — unpublish to change it." : "The store URL key. Left blank, one is made from the product name when the listing is switched on."}
           >
-            <input id="productSlug" name="productSlug" type="text" defaultValue={v("productSlug")} readOnly={!!record.publishedAt} />
+            <input id="productSlug" name="productSlug" type="text" value={productSlug} onChange={(ev) => setProductSlug(ev.target.value)} readOnly={!!record.publishedAt} maxLength={140} />
           </Field>
           {canSeeInternal && itemDefaultPrice != null && (
             <div className="field">
@@ -239,6 +240,24 @@ export function CatalogueEditForm({
             <input id="searchTerms" name="searchTerms" type="text" defaultValue={v("searchTerms")} maxLength={300} />
           </Field>
         </div>
+
+        {record.shelf === "PRODUCTS" && (
+          <div style={{ marginTop: 4 }}>
+            <span className="small faint">How this product reads in Google search results — a mock from the values above, exactly as typed:</span>
+            <div style={{ border: "1px solid var(--border, #ddd)", borderRadius: 8, padding: "10px 12px", marginTop: 6, maxWidth: 620 }}>
+              <p className="small faint" style={{ margin: 0 }}>
+                haciensolutions.com › store › {productSlug.trim() || "your-product-slug"}
+              </p>
+              <p style={{ margin: "2px 0", color: "var(--accent, #2563eb)", fontSize: 16 }}>
+                {seoTitle.trim() || "Your SEO title — written above"}
+              </p>
+              <p className="small" style={{ margin: 0 }}>
+                {seoDescription.trim() || "Your SEO description — written above. This is the text a buyer reads before deciding to click."}
+              </p>
+            </div>
+            <p className="small faint">Google may shorten or rewrite the text; the store page itself always carries the full values.</p>
+          </div>
+        )}
 
         {record.shelf === "SUBSCRIPTIONS" && (
           <>

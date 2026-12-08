@@ -382,6 +382,9 @@ export class StoreCatalogueService {
     if (existing && input.shelf && input.shelf !== existing.shelf && existing.everPublished) {
       throw new CatalogueRuleError("This record has been published, so its shelf can't change. Start a new record on the other shelf instead.", "shelf");
     }
+    if (existing && shelf === "SUBSCRIPTIONS" && existing.shelf !== "SUBSCRIPTIONS" && existing.faqs.length > 0) {
+      throw new CatalogueRuleError("This listing has FAQs \u2014 plans do not carry FAQs. Delete the FAQs before switching this record to Subscriptions.", "shelf");
+    }
     const itemId = input.itemId !== undefined ? input.itemId : (existing?.itemId ?? null);
     if (shelf === "PRODUCTS" && !itemId) {
       throw new CatalogueRuleError("A products record needs a linked Item.", "itemId");
@@ -1697,9 +1700,13 @@ export class StoreCatalogueService {
     actor: CatalogueActor,
   ): Promise<StoreCatalogueFaq> {
     cap(input.question, 300, "The FAQ question");
+    cap(input.answer, 2000, "The FAQ answer");
     return db.$transaction(async (tx) => {
       await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
+      if (record.shelf === "SUBSCRIPTIONS") {
+        throw new CatalogueRuleError("FAQs belong to product listings \u2014 plans are not shown on the store, so they do not carry FAQs.");
+      }
       const existing = input.id ? record.faqs.find((f) => f.id === input.id) : undefined;
       if (input.id && !existing) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
       const postSaveFaqs = existing
@@ -1725,13 +1732,17 @@ export class StoreCatalogueService {
     await db.$transaction(async (tx) => {
       await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
+      // No shelf guard on delete: removing an FAQ is cleanup, not
+      // authoring — a plan that somehow carries FAQ rows (a shelf
+      // switch, older data) must always be able to shed them.
       const existing = record.faqs.find((f) => f.id === faqId);
       if (!existing) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
-      await this.assertChildScrubClear(tx, record, {
-        specs: record.specs,
-        photos: record.photos,
-        faqs: record.faqs.filter((f) => f.id !== faqId),
-      });
+      // No scrub on delete (unlike the upsert above): a delete only
+      // ever REMOVES public copy, so the whole-set scrub could only
+      // trap — with two dirty rows present, each delete would refuse
+      // because the other remains, and neither could ever be shed.
+      // The remaining set is re-scrubbed at publish and at every
+      // content write, which is where the protection belongs.
       await withDeleteAllowance(CATALOGUE_CHILD_MODELS, async () => {
         await tx.storeCatalogueFaq.delete({ where: { id: faqId } });
       });
@@ -1744,6 +1755,59 @@ export class StoreCatalogueService {
         null,
       );
       await stampCatalogueChange(tx, recordId);
+    });
+  }
+
+  /**
+   * Move one FAQ one step up/down — the spec swap's twin
+   * (swapSpecOrder): positions are exchanged and every FAQ is
+   * renumbered to its sequential position in ONE transaction, so the
+   * swap takes one entry lock, writes one audit row carrying every
+   * FAQ whose sortOrder actually changed, and stamps once. Returns
+   * false when the FAQ is already at that end: no write, no audit,
+   * no stamp.
+   */
+  async swapFaqOrder(
+    recordId: string,
+    faqId: string,
+    direction: "up" | "down",
+    actor: CatalogueActor,
+  ): Promise<boolean> {
+    return db.$transaction(async (tx) => {
+      await lockCatalogueEntry(tx, recordId);
+      const record = await tx.storeCatalogueItem.findUnique({
+        where: { id: recordId },
+        include: { specs: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, photos: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, faqs: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, item: true },
+      });
+      if (!record) throw new CatalogueRuleError("That catalogue record no longer exists.");
+      if (record.shelf === "SUBSCRIPTIONS") {
+        throw new CatalogueRuleError("FAQs belong to product listings \u2014 plans are not shown on the store, so they do not carry FAQs.");
+      }
+      const ordered = [...record.faqs].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+      const idx = ordered.findIndex((f) => f.id === faqId);
+      if (idx < 0) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
+      const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= ordered.length) return false;
+      const repr = (f: StoreCatalogueFaq) => ({ question: f.question, answer: f.answer, sortOrder: f.sortOrder });
+      const reordered = [...ordered];
+      const tmp = reordered[idx]!;
+      reordered[idx] = reordered[swapIdx]!;
+      reordered[swapIdx] = tmp;
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      for (const [position, faq] of reordered.entries()) {
+        if (faq.sortOrder === position) continue;
+        before[faq.id] = repr(faq);
+        const updated = await tx.storeCatalogueFaq.update({ where: { id: faq.id }, data: { sortOrder: position } });
+        after[updated.id] = repr(updated);
+      }
+      // A swap whose renumber changes nothing (a crossed duplicate
+      // pair can already sit at its target positions) is a no-op:
+      // no audit row, no stamp, reported as not moved.
+      if (Object.keys(after).length === 0) return false;
+      await this.auditChildChange(tx, actor.id, recordId, "faqs", before, after);
+      await stampCatalogueChange(tx, recordId);
+      return true;
     });
   }
 }

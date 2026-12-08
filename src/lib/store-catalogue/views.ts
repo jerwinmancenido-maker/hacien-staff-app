@@ -183,6 +183,10 @@ export async function listNotYetCatalogued() {
 export async function getCatalogueEditData(id: string) {
   const record = await storeCatalogueService.getRecord(id);
   if (!record) return null;
+  const slugHistory = await db.storeCatalogueSlugHistory.findMany({
+    where: { catalogueItemId: id },
+    orderBy: [{ retiredAt: "asc" }, { id: "asc" }],
+  });
   const issues = await storeCatalogueService.publishIssues(id);
   const audits = await db.auditLog.findMany({
     where: { entityType: "StoreCatalogueItem", entityId: id },
@@ -197,5 +201,5 @@ export async function getCatalogueEditData(id: string) {
     });
     holderName = holder?.planName ?? holder?.item?.name ?? null;
   }
-  return { record, issues, collisionChip: chip ? { ...chip, holderName } : null };
+  return { record, slugHistory, issues, collisionChip: chip ? { ...chip, holderName } : null };
 }

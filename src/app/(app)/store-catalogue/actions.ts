@@ -372,6 +372,53 @@ export async function deleteCatalogueSpecAction(id: string, specId: string): Pro
   });
 }
 
+// ---------------------------------------------------------------------------
+// FAQs (detail plan §5.4; E3): add / edit / reorder / delete the
+// ordered question/answer rows. Every write goes through the PR 1
+// service (the published-record scrub and the §3.7 child-row audit
+// representation all live there); refusals surface in plain words
+// through runAction. FAQs are product-specific — the card carries
+// the standing rule against restating the warranty/delivery lines.
+// ---------------------------------------------------------------------------
+
+/** Add an FAQ row, or save an existing row's question / answer. */
+export async function saveCatalogueFaqAction(id: string, faqId: string | null, _prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const question = str(form, "question").trim();
+    const answer = str(form, "answer").trim();
+    if (!question || !answer) return { values, message: "Give the FAQ a question and an answer." };
+    await svc.upsertFaq(id, { id: faqId ?? undefined, question, answer }, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: faqId ? "FAQ saved." : "FAQ added." };
+  }, values);
+}
+
+/** Move one FAQ one step up or down by swapping its position with
+ * its neighbour's (one atomic service mutation — one audit row, one
+ * sync stamp). */
+export async function moveCatalogueFaqAction(id: string, faqId: string, direction: "up" | "down"): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const moved = await svc.swapFaqOrder(id, faqId, direction, user);
+    if (!moved) return { ok: true, message: "Already at the end of the order." };
+    revalidateCatalogue(id);
+    return { ok: true, message: "FAQ order updated." };
+  });
+}
+
+/** Delete one FAQ row (the service writes the child-row audit row
+ * and stamps the parent in the same transaction). */
+export async function deleteCatalogueFaqAction(id: string, faqId: string): Promise<FormState> {
+  return runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    await svc.deleteFaq(id, faqId, user);
+    revalidateCatalogue(id);
+    return { ok: true, message: "FAQ deleted." };
+  });
+}
+
 /** Create a Shelf-2 subscription plan record (PR 4): a draft carrying
  * only its plan name; every other plan field is edited on the
  * record's own screen, where the Shelf-2 publish gate reads them.
