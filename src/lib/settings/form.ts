@@ -32,7 +32,7 @@ export function settingsValueFromForm(key: SettingsKey, get: Get): unknown {
     case "approval":
       return { marginBelowPct: get("marginBelowPct"), totalAbove: get("totalAbove"), poTotalAbove: get("poTotalAbove") };
     case "quotes":
-      return { defaultValidityDays: get("defaultValidityDays") };
+      return { defaultValidityDays: get("defaultValidityDays"), quoteTerms: get("quoteTerms") ?? "" };
     case "numbering":
       return Object.fromEntries(
         NUMBERED_DOCS.map((d) => [
@@ -313,6 +313,44 @@ export function settingsValueFromForm(key: SettingsKey, get: Get): unknown {
       };
     }
   }
+}
+
+/**
+ * The print section's value for the Print & company save (PR 7).
+ *
+ * Two kinds of field are deliberately ABSENT from that form, and an
+ * absent field must never read as "clear the stored value" (Settings
+ * plan §6.4: a section save must never wipe a key its form no longer
+ * posts):
+ * - `quoteTerms` — the text moved to its single home in the Quote
+ *   terms section (quotes.quoteTerms, O4). Until the migration empties
+ *   the legacy leaf, a print save preserves it untouched.
+ * - `banks.<i>.accountNumberFull` / `eWallets.<i>.accountNumberFull` —
+ *   the full receiving-account numbers never ride the page payload
+ *   (masked + reveal-on-demand instead), so an unrevealed row posts
+ *   nothing for the number; the stored number is preserved by row
+ *   index. A POSTED value always wins — that is how a number is set,
+ *   replaced, or (posted empty) removed.
+ *
+ * `current` is the stored print section the save is based on.
+ */
+export function printSectionValueFromForm(
+  get: Get,
+  current: {
+    quoteTerms?: string | null;
+    banks: ReadonlyArray<{ accountNumberFull?: string | null }>;
+    eWallets: ReadonlyArray<{ accountNumberFull?: string | null }>;
+  },
+): unknown {
+  const preservingGet: Get = (name) => {
+    const posted = get(name);
+    if (posted !== null) return posted;
+    if (name === "quoteTerms") return current.quoteTerms ?? "";
+    const row = /^(banks|eWallets)\.(\d+)\.accountNumberFull$/.exec(name);
+    if (row) return current[row[1] as "banks" | "eWallets"][Number(row[2])]?.accountNumberFull ?? "";
+    return posted;
+  };
+  return settingsValueFromForm("print", preservingGet);
 }
 
 /** Flatten nested values to dotted keys, for showing changed leaves in the change log. */

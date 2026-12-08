@@ -26,9 +26,10 @@ import { bookletModel } from "./booklet-model";
 import { TaxCalendarForm } from "./TaxCalendarForm";
 import { NumberingForm } from "./NumberingForm";
 import { PrintCompanyForm } from "./PrintCompanyForm";
+import { redactPrintForForm } from "@/lib/print/account-number";
 import { WithholdingForm } from "./WithholdingForm";
 import { uploadMaxMb } from "@/lib/business-docs/sniff";
-import { saveSettingsAction, savePrintCompanyAction, saveWithholdingAction, saveBusinessAction, setBusinessActiveAction, savePaymentTermPresetsAction } from "./actions";
+import { saveSettingsAction, savePrintCompanyAction, saveWithholdingAction, saveBusinessAction, setBusinessActiveAction, savePaymentTermPresetsAction, revealAccountNumberAction } from "./actions";
 import { PaymentTermPresetsForm } from "./PaymentTermPresetsForm";
 import { BusinessesForm } from "./BusinessesForm";
 import { listBusinesses } from "@/lib/services/businesses";
@@ -93,6 +94,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const section: Section = SECTION_BY_TAB[raw ?? ""] ?? "company";
   const snap = await getSettingsSnapshot();
   const s = snap.settings;
+  // PR 7: the Print & company form never receives a full account
+  // number — it gets the redacted print section plus each account's
+  // mask, so the page payload carries no full number (plan §4).
+  const printForm = redactPrintForForm(s.print);
   const businesses = section === "businesses" ? await listBusinesses() : [];
   const save = (key: string) => saveSettingsAction.bind(null, key);
 
@@ -137,7 +142,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               label={SETTINGS_LABELS.quotes}
               versionId={snap.versionId}
               action={save("quotes")}
-              fields={[{ name: "defaultValidityDays", label: "Quotes are valid for", kind: "number", value: s.quotes.defaultValidityDays, suffix: "days" }]}
+              fields={[
+                { name: "defaultValidityDays", label: "Quotes are valid for", kind: "number", value: s.quotes.defaultValidityDays, suffix: "days" },
+                { name: "quoteTerms", label: "Default quote terms & conditions", kind: "textarea", value: s.quotes.quoteTerms ?? "" },
+              ]}
             />
           </>
         )}
@@ -249,9 +257,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         {section === "company" && (
           <PrintCompanyForm
             company={s.company}
-            print={s.print}
+            print={printForm.print}
+            accountMasks={printForm.masks}
             versionId={snap.versionId}
             action={savePrintCompanyAction}
+            revealAction={revealAccountNumberAction}
             maxMb={uploadMaxMb()}
           />
         )}

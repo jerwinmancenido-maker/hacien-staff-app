@@ -42,7 +42,6 @@ describe("client-side upload size guard", () => {
   it.each([
     "src/components/AttachmentUploadForm.tsx",
     "src/components/cash/ExpenseForm.tsx",
-    "src/app/(app)/settings/PrintCompanyForm.tsx",
     "src/components/BusinessDocuments.tsx",
   ])("%s wires clientUploadSizeError, returns the error, and disables submit while oversized", (path) => {
     const code = src(path);
@@ -50,5 +49,17 @@ describe("client-side upload size guard", () => {
     expect(code).toContain("onFilesChange");
     expect(code).toMatch(/return err/);
     expect(code).toMatch(/disabled=\{pending \|\| !!fileError\}/);
+  });
+
+  it("src/app/(app)/settings/PrintCompanyForm.tsx wires the guard through its StickySaveBar (Settings PR 7)", () => {
+    // PR 7 moved this form's save into the catalog StickySaveBar: the
+    // pending state rides the bar's busy prop and the oversized-file
+    // error rides its disabled prop — the bar's button is disabled
+    // while either holds, the same submit lock the top bar had.
+    const code = src("src/app/(app)/settings/PrintCompanyForm.tsx");
+    expect(code).toContain("clientUploadSizeError");
+    expect(code).toContain("onFilesChange");
+    expect(code).toMatch(/return err/);
+    expect(code).toMatch(/busy=\{pending\} disabled=\{!!fileError\}/);
   });
 });

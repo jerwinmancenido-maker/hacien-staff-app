@@ -77,6 +77,7 @@ const BY_SECTION: Record<string, Record<string, string>> = {
   },
   quotes: {
     defaultValidityDays: "Quotes are valid for (days)",
+    quoteTerms: "Default quote terms",
   },
   numbering: spreadGroups(
     {

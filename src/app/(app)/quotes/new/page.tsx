@@ -5,6 +5,7 @@ import { addDays, isoDate, manilaToday } from "@/lib/format";
 import { PageHeader } from "@/components/ui";
 import { QuoteEditor } from "@/components/docs/QuoteEditor";
 import { customerArSnapshot } from "@/lib/billing/views";
+import { defaultQuoteTermsText } from "@/lib/print/quote-terms";
 import { formatPeso } from "@/lib/format";
 import { editorCustomers, editorRates, editorStaffUsers, editorSuppliers } from "../editor-data";
 import { listBusinesses } from "@/lib/services/businesses";
@@ -53,7 +54,7 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
         contactRoles={settings.lists.contactRoles}
         defaultValidityDays={settings.quotes.defaultValidityDays}
         printDefaults={{
-          quoteTerms: settings.print.quoteTerms ?? "",
+          quoteTerms: defaultQuoteTermsText(settings),
           deliveryNotes: settings.print.deliveryNotes ?? "",
           warrantyNotes: settings.print.warrantyNotes ?? "",
         }}

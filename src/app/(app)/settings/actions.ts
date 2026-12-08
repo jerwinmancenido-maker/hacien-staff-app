@@ -8,7 +8,9 @@ import { requireActionPermission } from "@/lib/auth/current-user";
 import { runAction } from "@/lib/actions";
 import { ROLES, type Role } from "@/lib/permissions";
 import { getSettingsSnapshot, saveSettings } from "@/lib/settings";
-import { settingsValueFromForm } from "@/lib/settings/form";
+import { printSectionValueFromForm, settingsValueFromForm } from "@/lib/settings/form";
+import { writeAudit } from "@/lib/audit";
+import { maskAccountLast4 } from "@/lib/print/account-number";
 import { isSettingsKey, paymentTermPresetsSchema } from "@/lib/settings/schema";
 import { saveWithholdingRates } from "@/lib/services/withholding";
 import { saveBusiness, setBusinessActive } from "@/lib/services/businesses";
@@ -74,6 +76,11 @@ export async function savePrintCompanyAction(_prev: FormState, form: FormData): 
       }
     }
 
+    // PR 7: the print value is built against the stored section, so a
+    // field the form no longer posts (the relocated quoteTerms leaf;
+    // an unrevealed account's full number) is preserved, never wiped.
+    const snap = await getSettingsSnapshot();
+
     const companyValue = {
       ...(settingsValueFromForm("company", get) as Record<string, unknown>),
       logoStorageKey,
@@ -82,7 +89,7 @@ export async function savePrintCompanyAction(_prev: FormState, form: FormData): 
     if (!companyResult.ok) return { values, fieldErrors: companyResult.fieldErrors, message: "Fix the fields marked below." };
     baseVersionId = companyResult.version.id;
 
-    const printValue = settingsValueFromForm("print", get);
+    const printValue = printSectionValueFromForm(get, snap.settings.print);
     const printResult = await saveSettings({ key: "print", value: printValue, userId: user.id, baseVersionId });
     if (!printResult.ok) return { values, fieldErrors: printResult.fieldErrors, message: "Fix the fields marked below." };
 
@@ -135,6 +142,35 @@ export async function savePaymentTermPresetsAction(_prev: FormState, form: FormD
         : "Nothing changed.",
     };
   });
+}
+
+/**
+ * PR 7 (plan §4): reveal one stored full receiving-account number to a
+ * settings manager, on demand. The number itself never rides the
+ * settings page payload — the form holds only the masked form — so
+ * this action is the single path that returns it, and every reveal is
+ * audit-logged (who, when, which account — named by bank/provider and
+ * last 4; the number itself is never written to the log).
+ */
+export async function revealAccountNumberAction(kind: "banks" | "eWallets", index: number): Promise<string | null> {
+  const user = await requireActionPermission("manage_settings");
+  const snap = await getSettingsSnapshot();
+  const row = snap.settings.print[kind][index];
+  const full = (row?.accountNumberFull ?? "").trim();
+  if (!row || !full) return null;
+  const label = kind === "banks" ? (row as { bankName: string }).bankName : (row as { provider: string }).provider;
+  await writeAudit(db, {
+    userId: user.id,
+    entityType: "Settings",
+    entityId: snap.versionId,
+    action: "reveal",
+    after: {
+      field: `print.${kind}.${index}.accountNumberFull`,
+      account: `${label} ${maskAccountLast4((row.accountLast4 ?? "").trim())}`,
+    },
+    diff: false,
+  });
+  return full;
 }
 
 export async function saveWithholdingAction(_prev: FormState, form: FormData): Promise<FormState> {

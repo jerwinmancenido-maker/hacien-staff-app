@@ -170,6 +170,16 @@ export const settingsSections = {
   }),
   quotes: z.object({
     defaultValidityDays: z.coerce.number().int().min(1, "At least 1 day.").max(365, "At most 365 days."),
+    /**
+     * The single home for the default quote terms & conditions text
+     * (Settings plan §6.4, O4 — relocated here by PR 7 from
+     * print.quoteTerms). Defaults to "" so snapshots saved before
+     * the move still parse (the quotes section is replaced wholesale
+     * on read, not merged per key); readers go through
+     * defaultQuoteTermsText, which falls back to the legacy print
+     * leaf for those snapshots.
+     */
+    quoteTerms: z.string().trim().max(2000).optional().or(z.literal("")).default(""),
   }),
   numbering: z.object({
     quote: numberingFormat,
@@ -532,6 +542,14 @@ export const settingsSections = {
      * for users with cost-view permission. Default OFF (qty-only).
      */
     showReceivingReportCosts: z.boolean(),
+    /**
+     * LEGACY home of the default quote terms text — the field moved to
+     * quotes.quoteTerms (Settings plan §6.4, O4; PR 7). The leaf stays
+     * so older snapshots still parse: pinned documents keep reading it
+     * through defaultQuoteTermsText's fallback, the migration empties
+     * it on the current snapshot, and no form posts it any more (the
+     * print save preserves it untouched until the migration clears it).
+     */
     quoteTerms: z.string().trim().max(2000).optional().or(z.literal("")),
     deliveryNotes: z.string().trim().max(2000).optional().or(z.literal("")),
     warrantyNotes: z.string().trim().max(2000).optional().or(z.literal("")),

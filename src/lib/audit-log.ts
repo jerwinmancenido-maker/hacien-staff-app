@@ -94,6 +94,7 @@ const PAST: Record<AuditAction, string> = {
   catalogue_auto_draft: "Catalogue draft created",
   seed_create: "Seeded",
   seed_publish_attempt: "Seed publish attempted",
+  reveal: "Revealed account number",
 };
 
 /** Number stored on a delete snapshot, so the log can name a row that is gone. */
