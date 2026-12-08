@@ -34,6 +34,7 @@ export default async function ItemsPage({
   const activeTab = tab === "history" ? "history" : "catalog";
   const showCosts = canSeeCosts(user);
   const canEdit = can(user, "edit_data");
+  const canApprove = can(user, "approve");
 
   const rows = activeTab === "history" ? await listItemHistory({ q }) : [];
   // Inactive items stay hidden by default (they can still be picked up again
@@ -164,6 +165,7 @@ export default async function ItemsPage({
                                 surface="list"
                                 offConfirm={websiteOffConfirm(catalogueByItem.get(item.id) ?? null, item)}
                                 disableOn={!item.active}
+                                offRequiresApprover={!!catalogueByItem.get(item.id)?.publishedAt && !canApprove}
                               />
                             )}{" "}
                             <Link href={`/store-catalogue/by-item/${item.id}`}>Store catalogue →</Link>

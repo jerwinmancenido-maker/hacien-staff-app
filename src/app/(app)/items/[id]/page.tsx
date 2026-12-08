@@ -29,6 +29,7 @@ export default async function ItemPage({
   const item = await getItem(id);
   if (!item) notFound();
   const canEdit = can(user, "edit_data");
+  const canApprove = can(user, "approve");
   const showCosts = canSeeCosts(user);
   let tab = resolveItemTab(rawTab);
   // The Suppliers tab exists only for roles that can see costs.
@@ -88,7 +89,7 @@ export default async function ItemPage({
           <div className="card">
             <ItemForm item={item} action={saveItemAction.bind(null, id)} canEdit={canEdit} />
           </div>
-          <ItemWebsitePanel item={item} canEdit={canEdit} switchFailed={website === "switch-failed"} />
+          <ItemWebsitePanel item={item} canEdit={canEdit} canApprove={canApprove} switchFailed={website === "switch-failed"} />
         </>
       )}
       <ItemHistoryDetail description={item.name} showCosts={showCosts} section={tab} />

@@ -21,10 +21,12 @@ import { ItemWebsiteSwitch } from "@/components/ItemWebsiteSwitch";
 export async function ItemWebsitePanel({
   item,
   canEdit,
+  canApprove,
   switchFailed = false,
 }: {
   item: Item;
   canEdit: boolean;
+  canApprove: boolean;
   /** The create form's switch could not be set (the F3 landing): the notice sits next to the switch that retries it. */
   switchFailed?: boolean;
 }) {
@@ -90,6 +92,7 @@ export async function ItemWebsitePanel({
                 surface="panel"
                 offConfirm={offConfirm}
                 disableOn={!item.active}
+                offRequiresApprover={!!record?.publishedAt && !canApprove}
               />
             ) : (
               <span className="small faint">Ask a staff member with edit access to change this.</span>

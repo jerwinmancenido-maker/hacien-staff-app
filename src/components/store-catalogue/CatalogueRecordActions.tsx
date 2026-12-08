@@ -27,12 +27,18 @@ function ActionButton({
   label,
   className = "btn btn-secondary",
   confirmText,
+  disabled = false,
+  note,
 }: {
   id: string;
   action: ActionFn;
   label: string;
   className?: string;
   confirmText?: string;
+  /** Renders the button disabled with an explanatory note — for an
+   * action the service would only refuse for this viewer. */
+  disabled?: boolean;
+  note?: string;
 }) {
   const router = useRouter();
   const [state, setState] = useState<FormState>({});
@@ -50,9 +56,10 @@ function ActionButton({
 
   return (
     <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
-      <button type="button" className={className} onClick={onClick} disabled={pending}>
+      <button type="button" className={className} onClick={onClick} disabled={pending || disabled}>
         {pending ? "Working…" : label}
       </button>
+      {disabled && note && <span className="small faint">{note}</span>}
       {state.message && (
         <span role={state.ok ? "status" : "alert"} className="small" style={state.ok ? undefined : { color: "var(--red)" }}>
           {state.message}
@@ -92,6 +99,12 @@ export function CatalogueRecordActions({
           confirmText={
             intentOn && published
               ? "This listing is live — switching off unpublishes it and its page will 404 at the next sync. Continue?"
+              : undefined
+          }
+          disabled={intentOn && published && !canApprove}
+          note={
+            intentOn && published && !canApprove
+              ? "Only an Approver can switch off a published listing."
               : undefined
           }
         />
