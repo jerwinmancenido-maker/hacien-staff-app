@@ -6,6 +6,11 @@
 // supplier field are NOT inputs to this function, so they can never
 // appear in its output — the separation proof is a type-level fact,
 // and the PR 4 test pins the exact key set.
+// The field set is the detail plan §6.1 allowlist (E3): slug, the SEO
+// pair, search terms, FAQ rows, spec highlights, and photos as OBJECTS
+// ({ url, altText, caption, isPrimary } — the §6.1 shape change that
+// replaced the bare photoUrls array, exactly as the sync feed serves
+// them). If a field is not in this projection, it never crosses.
 // For a SUBSCRIPTIONS record the shape is the plan's public-field
 // projection only: plans are never feed records in v1 (§5.4), so
 // nothing is served from it yet, and the panel says so.
@@ -14,9 +19,13 @@
 // priceState / availability, price in integer centavos (converted
 // exactly from the Decimal's fixed-point string — no floats).
 
-import type { Item, StoreCatalogueItem, StoreCataloguePhoto, StoreCatalogueSpec } from "@prisma/client";
+import type { Item, StoreCatalogueFaq, StoreCatalogueItem, StoreCataloguePhoto, StoreCatalogueSpec } from "@prisma/client";
 
 export type CataloguePreviewSpec = { label: string; value: string; highlight: boolean };
+
+export type CataloguePreviewPhoto = { url: string; altText: string | null; caption: string | null; isPrimary: boolean };
+
+export type CataloguePreviewFaq = { question: string; answer: string };
 
 export type ProductsPreview = {
   shelf: "products";
@@ -32,7 +41,12 @@ export type ProductsPreview = {
   publicShortDescription: string | null;
   publicLongDescription: string | null;
   specs: CataloguePreviewSpec[];
-  photoUrls: string[];
+  photos: CataloguePreviewPhoto[];
+  slug: string | null;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  searchTerms: string | null;
+  faqs: CataloguePreviewFaq[];
 };
 
 export type SubscriptionsPreview = {
@@ -47,7 +61,7 @@ export type SubscriptionsPreview = {
   billingShape: "fixed" | "consumption" | null;
   renewalBehaviour: string | null;
   specs: CataloguePreviewSpec[];
-  photoUrls: string[];
+  photos: CataloguePreviewPhoto[];
 };
 
 export type CataloguePreview = ProductsPreview | SubscriptionsPreview;
@@ -55,6 +69,7 @@ export type CataloguePreview = ProductsPreview | SubscriptionsPreview;
 type PreviewRecord = StoreCatalogueItem & {
   specs: StoreCatalogueSpec[];
   photos: StoreCataloguePhoto[];
+  faqs: StoreCatalogueFaq[];
   item: Item | null;
 };
 
@@ -74,9 +89,9 @@ export function cataloguePreview(record: PreviewRecord): CataloguePreview {
   const specs: CataloguePreviewSpec[] = [...record.specs]
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
     .map((s) => ({ label: s.label, value: s.value, highlight: s.isHighlight }));
-  const photoUrls = [...record.photos]
+  const photos: CataloguePreviewPhoto[] = [...record.photos]
     .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
-    .map((p) => `/files/store-photo/${p.id}`);
+    .map((p) => ({ url: `/files/store-photo/${p.id}`, altText: p.altText, caption: p.caption, isPrimary: p.isPrimary }));
   const priceState = PRICE_STATES[record.priceState];
   const availability = AVAILABILITIES[record.availability];
   const sellingPriceCents = toCents(record.sellingPrice);
@@ -99,7 +114,7 @@ export function cataloguePreview(record: PreviewRecord): CataloguePreview {
       billingShape: record.billingShape === "FIXED" ? "fixed" : record.billingShape === "CONSUMPTION" ? "consumption" : null,
       renewalBehaviour: record.renewalBehaviour,
       specs,
-      photoUrls,
+      photos,
     };
   }
 
@@ -118,6 +133,13 @@ export function cataloguePreview(record: PreviewRecord): CataloguePreview {
     publicShortDescription: record.publicShortDescription,
     publicLongDescription: record.publicLongDescription,
     specs,
-    photoUrls,
+    photos,
+    slug: record.productSlug,
+    seoTitle: record.seoTitle,
+    seoDescription: record.seoDescription,
+    searchTerms: record.searchTerms,
+    faqs: [...record.faqs]
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+      .map((f) => ({ question: f.question, answer: f.answer })),
   };
 }

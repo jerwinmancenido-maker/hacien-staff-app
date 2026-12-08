@@ -11,6 +11,7 @@ import { CatalogueEditForm, type CatalogueFormRecord } from "@/components/store-
 import { CatalogueRecordActions } from "@/components/store-catalogue/CatalogueRecordActions";
 import { CataloguePhotos } from "@/components/store-catalogue/CataloguePhotos";
 import { CatalogueSpecs } from "@/components/store-catalogue/CatalogueSpecs";
+import { CatalogueFaqs } from "@/components/store-catalogue/CatalogueFaqs";
 import { CataloguePreview } from "@/components/store-catalogue/CataloguePreview";
 import { CatalogueHistory } from "@/components/store-catalogue/CatalogueHistory";
 import { cataloguePreview } from "@/lib/store-catalogue/preview";
@@ -30,7 +31,9 @@ export const dynamic = "force-dynamic";
  * publish gate can now pass. PR 4 adds the Specs card (ordered rows
  * + highlight flags), the Store preview panel (the allowlist
  * projection only) and the Change history panel (the shared
- * audit-render layer's strip applied at the data level).
+ * audit-render layer's strip applied at the data level). E3 adds
+ * the FAQ card (ordered question/answer rows, same child-row
+ * pattern as specs) below the Specs card.
  */
 export default async function StoreCatalogueEditPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePagePermission("view");
@@ -175,6 +178,14 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
           recordId={record.id}
           canEdit={canEdit}
           specs={record.specs.map((sp) => ({ id: sp.id, label: sp.label, value: sp.value, sortOrder: sp.sortOrder, isHighlight: sp.isHighlight }))}
+        />
+      </div>
+
+      <div className="card">
+        <CatalogueFaqs
+          recordId={record.id}
+          canEdit={canEdit}
+          faqs={record.faqs.map((f) => ({ id: f.id, question: f.question, answer: f.answer, sortOrder: f.sortOrder }))}
         />
       </div>
 
