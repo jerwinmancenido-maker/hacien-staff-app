@@ -79,7 +79,10 @@ describe("CTO fix round bc-1b662691", () => {
     expect(users).toContain("API_BOT_EMAIL");
     expect(users).toContain("The API bot can't be edited");
     expect(users).toContain("The API bot can't be invited");
-    const page = read("src/app/(app)/settings/page.tsx");
+    // Settings PR 3: the users list renders from the §6.1 spec and its
+    // row labels are built in users-model.ts — the bot's plain label
+    // lives there now, not in page.tsx.
+    const page = read("src/app/(app)/settings/users-model.ts");
     expect(page).toContain("API bot – can't sign in");
     const detail = read("src/app/(app)/settings/users/[id]/page.tsx");
     expect(detail).toContain("API bot – can&apos;t sign in");
