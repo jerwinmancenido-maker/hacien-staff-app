@@ -49,13 +49,16 @@ export async function saveSettingsAction(key: string, _prev: FormState, form: Fo
       };
       const snap = await getSettingsSnapshot();
       const legacyText = snap.settings.print.quoteTerms ?? "";
-      if (
-        legacyClearDecision({
-          legacyText,
-          homeBefore: asTerms(result.version.before),
-          homeAfter: asTerms(result.version.after),
-        })
-      ) {
+      // Delta re-review Minor: on a NO-OP save (result.changed false),
+      // result.version is the latest stored version, whose before/after
+      // belong to whatever section changed last — not to this quotes
+      // value. A no-op means the home did not move, so read both sides
+      // from the fresh snapshot on that path; a genuine home/legacy
+      // conflict then survives a no-op save untouched.
+      const currentHome = snap.settings.quotes.quoteTerms ?? "";
+      const homeBefore = result.changed ? asTerms(result.version.before) : currentHome;
+      const homeAfter = result.changed ? asTerms(result.version.after) : currentHome;
+      if (legacyClearDecision({ legacyText, homeBefore, homeAfter })) {
         await saveSettings({
           key: "print",
           value: { ...snap.settings.print, quoteTerms: "" },
