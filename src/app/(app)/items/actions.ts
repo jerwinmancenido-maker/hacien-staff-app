@@ -7,7 +7,6 @@ import { runAction } from "@/lib/actions";
 import { itemSchema } from "@/lib/validation/items";
 import { saveItem, setItemActiveWithReport } from "@/lib/services/items";
 import { storeCatalogueService } from "@/lib/store-catalogue";
-import { CatalogueRuleError } from "@/lib/store-catalogue/errors";
 import { websiteOffConfirm } from "@/lib/store-catalogue/panel-state";
 import { db } from "@/lib/db";
 import { duplicateWarningMessage, findDuplicateNames } from "@/lib/duplicates";
@@ -18,6 +17,7 @@ const FIELDS = ["name", "brand", "model", "category", "sku", "unit", "kind", "de
 export async function saveItemAction(id: string | null, _prev: FormState, form: FormData): Promise<FormState> {
   const values = formValues(form);
   let createdId: string | null = null;
+  let intentFailed = false;
   const result = await runAction(async () => {
     const user = await requireActionPermission("edit_data");
     const input: Record<string, unknown> = Object.fromEntries(FIELDS.map((f) => [f, str(form, f)]));
@@ -46,24 +46,18 @@ export async function saveItemAction(id: string | null, _prev: FormState, form: 
     // preparation. Edit saves never carry the switch — the Website
     // panel's own action owns intent there (the stale-render rule).
     // The Item save has COMMITTED by this point, so an intent failure
-    // must never report as a failed save: the result stays ok, names
-    // both halves, and skips the redirect so the message is seen.
+    // must never report as a failed save — and must not leave the user
+    // on a live create form either (a resubmit would duplicate the
+    // Item). The flow redirects to the created Item either way; on an
+    // intent failure the Item page's Website panel carries the notice
+    // (?website=switch-failed) next to the switch that retries it.
     if (!id && str(form, "showOnWebsite") === "1" && saved.kind === "GOODS") {
       const draft = await db.storeCatalogueItem.findUnique({ where: { itemId: saved.id }, select: { id: true } });
       if (draft) {
         try {
           await storeCatalogueService.setIntentOn(draft.id, user, { surface: "panel" });
-        } catch (e) {
-          createdId = null;
-          revalidatePath("/items");
-          revalidatePath(`/items/${saved.id}`);
-          return {
-            ok: true,
-            values,
-            message: `Saved — the item was created. The website listing could not be switched on: ${
-              e instanceof CatalogueRuleError ? e.message : "something went wrong"
-            } Open the item and use its Website panel to switch it on.`,
-          };
+        } catch {
+          intentFailed = true;
         }
       }
     }
@@ -71,7 +65,7 @@ export async function saveItemAction(id: string | null, _prev: FormState, form: 
     revalidatePath(`/items/${saved.id}`);
     return { ok: true, message: "Saved." };
   }, values);
-  if (createdId) redirect(`/items/${createdId}`);
+  if (createdId) redirect(intentFailed ? `/items/${createdId}?website=switch-failed` : `/items/${createdId}`);
   return result;
 }
 
@@ -102,7 +96,7 @@ async function setItemWebsiteIntent(
   itemId: string,
   on: boolean,
   surface: "panel" | "list",
-  confirmed = false,
+  confirmedKind: string | null = null,
 ): Promise<FormState> {
   return runAction(async () => {
     const user = await requireActionPermission("edit_data");
@@ -133,19 +127,21 @@ async function setItemWebsiteIntent(
       return { ok: true, message: result.message };
     }
     if (!record) return { ok: true, message: "Show on website is off." };
-    // T7/T8 confirmation is enforced HERE, at submit time, not only by
-    // the render: a page rendered while the record was unpublished can
-    // go stale (another Approver publishes meanwhile), so an OFF against
-    // a record that is published NOW — served or not — changes nothing
-    // until the user confirms against the CURRENT state. The control
-    // re-asks with the returned confirm kind and resubmits confirmed.
+    // T7/T8 confirmation is enforced HERE, at submit time, and it is
+    // bound to the KIND of consequence: a page can go stale in either
+    // direction (unpublished → live, hidden → live, live → hidden), so
+    // the confirmation only counts when the kind the user actually
+    // confirmed matches the kind the record is in NOW. On a mismatch
+    // nothing changes and the CURRENT kind comes back for a re-ask.
     const confirmKind = websiteOffConfirm(record, item);
-    if (confirmKind && !confirmed) {
+    if (confirmKind && confirmedKind !== confirmKind) {
       return {
         message:
           confirmKind === "live"
             ? "This product is live — its page will 404 at the next sync. Press Switch off again to confirm."
-            : "This product is already off the website — switching off unpublishes it for good. Press Switch off again to confirm.",
+            : confirmKind === "not_served_hidden"
+              ? "This product is already off the website (it is hidden) — switching off unpublishes it, so it won't come back on its own. Press Switch off again to confirm."
+              : "This product is already off the website — switching off also stops it coming back if the product is reactivated. Press Switch off again to confirm.",
         confirmKind,
       };
     }
@@ -165,15 +161,15 @@ async function setItemWebsiteIntent(
 export async function setItemWebsiteIntentFromPanelAction(
   itemId: string,
   on: boolean,
-  confirmed = false,
+  confirmedKind: string | null = null,
 ): Promise<FormState> {
-  return setItemWebsiteIntent(itemId, on, "panel", confirmed);
+  return setItemWebsiteIntent(itemId, on, "panel", confirmedKind);
 }
 
 export async function setItemWebsiteIntentFromListAction(
   itemId: string,
   on: boolean,
-  confirmed = false,
+  confirmedKind: string | null = null,
 ): Promise<FormState> {
-  return setItemWebsiteIntent(itemId, on, "list", confirmed);
+  return setItemWebsiteIntent(itemId, on, "list", confirmedKind);
 }

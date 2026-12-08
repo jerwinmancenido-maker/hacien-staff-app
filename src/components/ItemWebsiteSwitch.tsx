@@ -56,7 +56,10 @@ export function ItemWebsiteSwitch({
     if (intentOn && kind && !window.confirm(CONFIRM_TEXT[kind])) return;
     setPending(true);
     try {
-      const res = await action(itemId, !intentOn, !!kind);
+      // The confirmation is bound to the kind dialogued: the server
+      // proceeds only if that kind still matches the record's current
+      // state, and re-arms with the current kind when it has moved.
+      const res = await action(itemId, !intentOn, intentOn ? kind : null);
       signalSessionExpired(res);
       setState(res);
       if (res.confirmKind) {

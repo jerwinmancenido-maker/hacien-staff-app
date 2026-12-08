@@ -172,7 +172,7 @@ run("E2 — the Item-side switch actions", () => {
     const pub = await svc.explicitPublish(record.id, admin as never);
     expect(pub.published).toBe(true);
     const before = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
-    const res = await setItemWebsiteIntentFromListAction(item.id, false, true);
+    const res = await setItemWebsiteIntentFromListAction(item.id, false, "live");
     expect(res.ok).toBe(true);
     const fresh = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
     expect(fresh!.publishedAt).toBeNull();
@@ -190,7 +190,7 @@ run("E2 — the Item-side switch actions", () => {
     await setItemActiveWithReport(item.id, false, admin.id);
     const deactivated = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
     expect(deactivated!.publishedAt).not.toBeNull(); // T9: published state preserved
-    const res = await setItemWebsiteIntentFromListAction(item.id, false, true);
+    const res = await setItemWebsiteIntentFromListAction(item.id, false, "not_served_deactivated");
     expect(res.ok).toBe(true);
     const fresh = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
     expect(fresh!.publishedAt).toBeNull();
@@ -295,8 +295,37 @@ run("switch OFF on a live record is confirmed at submit time (T7)", () => {
     expect(still?.showOnWebsite).toBe(true);
 
     // The confirmed second press takes it down.
-    const second = await setItemWebsiteIntentFromListAction(item.id, false, true);
+    const second = await setItemWebsiteIntentFromListAction(item.id, false, "live");
     expect(second.ok).toBe(true);
+    const after = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
+    expect(after?.publishedAt).toBeNull();
+    expect(after?.showOnWebsite).toBe(false);
+  });
+});
+
+run("switch OFF confirmation is bound to the kind confirmed (T7)", () => {
+  it("a press confirmed as not-served-hidden does NOT take down a record that has since gone live — it re-arms as live", async () => {
+    const admin = await asUser("costs");
+    const { item, record } = await publishableItem(admin);
+    await svc.setIntentOn(record.id, admin as never, { surface: "list" });
+    const pub = await svc.explicitPublish(record.id, admin as never);
+    expect(pub.published).toBe(true);
+    // The record is hidden (the state the user's page showed)…
+    await svc.updateRecord(record.id, { availability: "HIDDEN" } as never, admin as never);
+    // …then someone un-hides it: it is live and served again.
+    await svc.updateRecord(record.id, { availability: "ORDERABLE" } as never, admin as never);
+
+    // The stale press arrives, confirmed against the hidden wording.
+    const stale = await setItemWebsiteIntentFromListAction(item.id, false, "not_served_hidden");
+    expect(stale.ok).toBeFalsy();
+    expect(stale.confirmKind).toBe("live");
+    const still = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
+    expect(still?.publishedAt).not.toBeNull();
+    expect(still?.showOnWebsite).toBe(true);
+
+    // Confirming against the live wording takes it down.
+    const confirmed = await setItemWebsiteIntentFromListAction(item.id, false, "live");
+    expect(confirmed.ok).toBe(true);
     const after = await db.storeCatalogueItem.findUnique({ where: { id: record.id } });
     expect(after?.publishedAt).toBeNull();
     expect(after?.showOnWebsite).toBe(false);

@@ -21,11 +21,11 @@ export default async function ItemPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; website?: string }>;
 }) {
   const user = await requirePagePermission("view");
   const { id } = await params;
-  const { tab: rawTab } = await searchParams;
+  const { tab: rawTab, website } = await searchParams;
   const item = await getItem(id);
   if (!item) notFound();
   const canEdit = can(user, "edit_data");
@@ -88,7 +88,7 @@ export default async function ItemPage({
           <div className="card">
             <ItemForm item={item} action={saveItemAction.bind(null, id)} canEdit={canEdit} />
           </div>
-          <ItemWebsitePanel item={item} canEdit={canEdit} />
+          <ItemWebsitePanel item={item} canEdit={canEdit} switchFailed={website === "switch-failed"} />
         </>
       )}
       <ItemHistoryDetail description={item.name} showCosts={showCosts} section={tab} />

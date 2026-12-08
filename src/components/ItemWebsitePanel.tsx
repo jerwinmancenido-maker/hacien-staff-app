@@ -18,7 +18,16 @@ import { ItemWebsiteSwitch } from "@/components/ItemWebsiteSwitch";
  * the panel's first switch-ON (a deliberate staff act — the ordinary
  * catalogue-create action), never on view and never by a trading save.
  */
-export async function ItemWebsitePanel({ item, canEdit }: { item: Item; canEdit: boolean }) {
+export async function ItemWebsitePanel({
+  item,
+  canEdit,
+  switchFailed = false,
+}: {
+  item: Item;
+  canEdit: boolean;
+  /** The create form's switch could not be set (the F3 landing): the notice sits next to the switch that retries it. */
+  switchFailed?: boolean;
+}) {
   const record = await db.storeCatalogueItem.findUnique({ where: { itemId: item.id } });
   // The gate evaluation must never take the whole Item page down: a
   // settings/gate failure degrades the panel to the plain state with a
@@ -43,6 +52,11 @@ export async function ItemWebsitePanel({ item, canEdit }: { item: Item; canEdit:
   return (
     <div className="card">
       <h2>Website listing</h2>
+      {switchFailed && (
+        <p role="alert" className="small" style={{ color: "var(--red)" }}>
+          Your new item was saved, but its website listing could not be switched on — use the switch below to try again.
+        </p>
+      )}
       <p>
         <strong>{state.text}</strong>
       </p>
@@ -54,7 +68,9 @@ export async function ItemWebsitePanel({ item, canEdit }: { item: Item; canEdit:
         <>
           <p className="small faint">
             {record?.publishedAt
-              ? "Services are not store products — this record is still marked live on the website. Retire it from the Store Catalogue screen."
+              ? state.key === "live"
+                ? "Services are not store products — this record is still marked live on the website. Retire it from the Store Catalogue screen."
+                : "Services are not store products — this record is still marked as published, though it is not currently served. Retire it from the Store Catalogue screen."
               : "Services are not store products — this product has no website listing and no switch."}
           </p>
           {record && (

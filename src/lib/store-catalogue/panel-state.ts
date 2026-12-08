@@ -100,7 +100,12 @@ export function websitePanelState(
         key: base.key,
         text: missing.length
           ? `In preparation — missing: ${missing.join(", ")}`
-          : "In preparation — no missing items; publishes on the next qualifying save",
+          : item.active
+            ? "In preparation — no missing items; publishes on the next qualifying save"
+            : // Gate-clean but deactivated: no save can publish until
+              // reactivation, so the headline makes no publish promise —
+              // the panel's deactivation note carries the rest.
+              "In preparation",
         ignoredNote,
         showSwitch,
       };

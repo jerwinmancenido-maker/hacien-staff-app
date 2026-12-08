@@ -149,12 +149,12 @@ describe("websitePanelState — deactivated product, in preparation", () => {
     expect(state.text).toBe("In preparation — missing: photo");
   });
 
-  it("deactivation alone is not a 'missing item' — the gate-empty string stands (the panel note covers deactivation)", () => {
+  it("deactivation alone is not a 'missing item', and the headline makes no publish promise while deactivated", () => {
     const state = websitePanelState(
       record({ showOnWebsite: true }),
       inactiveGoods,
       issues([{ code: "item_inactive", message: "The product is deactivated." }]),
     );
-    expect(state.text).toBe("In preparation — no missing items; publishes on the next qualifying save");
+    expect(state.text).toBe("In preparation");
   });
 });
