@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Item } from "@prisma/client";
 import { db } from "@/lib/db";
 import { storeCatalogueService as svc } from "@/lib/store-catalogue";
-import { websiteOffConfirm, websitePanelState } from "@/lib/store-catalogue/panel-state";
+import { shouldShowSwitchFailedNotice, websiteOffConfirm, websitePanelState } from "@/lib/store-catalogue/panel-state";
 import { ItemWebsiteSwitch } from "@/components/ItemWebsiteSwitch";
 
 /**
@@ -52,7 +52,7 @@ export async function ItemWebsitePanel({
   return (
     <div className="card">
       <h2>Website listing</h2>
-      {switchFailed && (
+      {canEdit && shouldShowSwitchFailedNotice(switchFailed, record) && (
         <p role="alert" className="small" style={{ color: "var(--red)" }}>
           Your new item was saved, but its website listing could not be switched on — use the switch below to try again.
         </p>

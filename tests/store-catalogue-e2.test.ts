@@ -5,7 +5,7 @@
 // (noted item N1), and the OFF confirmation derivation (T7/T8).
 
 import { describe, expect, it } from "vitest";
-import { missingLabels, websiteOffConfirm, websitePanelState } from "@/lib/store-catalogue/panel-state";
+import { missingLabels, shouldShowSwitchFailedNotice, websiteOffConfirm, websitePanelState } from "@/lib/store-catalogue/panel-state";
 import type { PublishIssues } from "@/lib/store-catalogue/service";
 
 const goodsItem = { active: true, kind: "GOODS" as const };
@@ -156,5 +156,22 @@ describe("websitePanelState — deactivated product, in preparation", () => {
       issues([{ code: "item_inactive", message: "The product is deactivated." }]),
     );
     expect(state.text).toBe("In preparation");
+  });
+});
+
+describe("shouldShowSwitchFailedNotice", () => {
+  it("shows on the genuine failure landing (flag set, intent still OFF)", () => {
+    expect(shouldShowSwitchFailedNotice(true, record())).toBe(true);
+    expect(shouldShowSwitchFailedNotice(true, null)).toBe(true);
+  });
+
+  it("never shows once the listing is ON — a successful retry or a landed intent retires the notice", () => {
+    expect(shouldShowSwitchFailedNotice(true, record({ showOnWebsite: true }))).toBe(false);
+    expect(shouldShowSwitchFailedNotice(true, record({ showOnWebsite: true, publishedAt: new Date() }))).toBe(false);
+  });
+
+  it("never shows without the flag", () => {
+    expect(shouldShowSwitchFailedNotice(false, record())).toBe(false);
+    expect(shouldShowSwitchFailedNotice(false, null)).toBe(false);
   });
 });

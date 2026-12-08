@@ -35,6 +35,21 @@ export const MISSING_LABELS: Record<string, string> = {
   scrub_hit: "public copy free of supplier names",
 };
 
+/**
+ * The create landing's switch-failed notice (F3) shows only while the
+ * failure is still TRUE: the ?website=switch-failed flag is sticky in
+ * the URL (a successful retry refreshes in place and keeps it), so the
+ * panel re-derives the notice from the record's actual intent — once
+ * the listing is ON, the notice and its "use the switch below" line
+ * must never point at what is now a Switch off.
+ */
+export function shouldShowSwitchFailedNotice(
+  switchFailed: boolean,
+  record: Pick<StoreCatalogueItem, "showOnWebsite"> | null,
+): boolean {
+  return switchFailed && !record?.showOnWebsite;
+}
+
 /** Short, de-duplicated "missing" labels for the gate's blocking issues. */
 export function missingLabels(issues: PublishIssues | null | undefined): string[] {
   if (!issues) return [];
