@@ -902,3 +902,101 @@ describe("legacy stored duplicate holidays — finding 1650 read tolerance", () 
     ]);
   });
 });
+
+describe("numbering — lead prefix is pinned (scenario-hunt M1, round 2: save-path pin + read coercion)", () => {
+  const numberingWith = (patch: Partial<Settings["numbering"]>) => ({
+    ...structuredClone(DEFAULT_SETTINGS.numbering),
+    ...patch,
+  });
+
+  // T1 (read tolerance): the pin must NOT live in the shared schema —
+  // toSnapshot parses every stored snapshot through it, so a legacy stored
+  // ENQ prefix (saved before the pin) would brick every settings read and
+  // even the corrective save. Mirrors the 1653 coercion harness above.
+  it("reads a stored ENQ lead prefix without throwing, coercing it to LEAD (and nothing else)", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.numbering.lead = { prefix: "ENQ", padding: 5, resetYearly: false };
+    await store.create({ version: 1, data: legacy, changedKey: null, before: null, after: null, createdById: null });
+    const fromRecord = settingsSnapshotFromRecord(store.rows[0]!);
+    expect(fromRecord.settings.numbering.lead).toEqual({ prefix: "LEAD", padding: 5, resetYearly: false });
+    const snap = await getSettingsSnapshot(store);
+    expect(snap.settings.numbering.lead.prefix).toBe("LEAD");
+    const byId = await getSettingsVersion(store, snap.versionId);
+    expect(byId?.settings.numbering.lead.prefix).toBe("LEAD");
+  });
+
+  it("the shared numbering schema itself stays read-tolerant of a non-LEAD lead prefix", () => {
+    const res = settingsSections.numbering.safeParse(
+      numberingWith({ lead: { prefix: "ENQ", padding: 6, resetYearly: true } }),
+    );
+    expect(res.success).toBe(true);
+  });
+
+  // T2 (save refusal): the refusal lives on the save path only (1650 pattern).
+  it("refuses a numbering save whose lead prefix is not LEAD, with the error on lead.prefix", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "numbering",
+      value: numberingWith({ lead: { prefix: "ENQ", padding: 6, resetYearly: true } }),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error("expected failure");
+    expect(res.fieldErrors["lead.prefix"]).toBe(
+      "The Leads prefix is fixed as LEAD because website tracking links use it.",
+    );
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it("a corrective numbering save succeeds on top of a legacy stored ENQ lead prefix", async () => {
+    const store = memoryStore();
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    legacy.numbering.lead = { prefix: "ENQ", padding: 6, resetYearly: true };
+    await store.create({ version: 1, data: legacy, changedKey: null, before: null, after: null, createdById: null });
+    const snap = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "numbering",
+      value: numberingWith({ lead: { prefix: "LEAD", padding: 4, resetYearly: false } }),
+      userId: "jerwin",
+      baseVersionId: snap.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+  });
+
+  it("saves LEAD with changed lead padding and a changed quote prefix", async () => {
+    const store = memoryStore();
+    const v1 = await getSettingsSnapshot(store);
+    const res = await saveSettingsSection(store, {
+      key: "numbering",
+      value: numberingWith({
+        lead: { prefix: "LEAD", padding: 4, resetYearly: false },
+        quote: { prefix: "QUO", padding: 4, resetYearly: true },
+      }),
+      userId: "jerwin",
+      baseVersionId: v1.versionId,
+    });
+    expect(res.ok).toBe(true);
+    expect(store.rows).toHaveLength(2);
+    const after = await getSettingsSnapshot(store);
+    expect(after.settings.numbering.lead).toEqual({ prefix: "LEAD", padding: 4, resetYearly: false });
+    expect(after.settings.numbering.quote.prefix).toBe("QUO");
+  });
+
+  it("accepts LEAD with different padding and resetYearly at schema level", () => {
+    const res = settingsSections.numbering.safeParse(
+      numberingWith({ lead: { prefix: "LEAD", padding: 4, resetYearly: false } }),
+    );
+    expect(res.success).toBe(true);
+  });
+
+  it("still lets another document's prefix change at schema level", () => {
+    const res = settingsSections.numbering.safeParse(
+      numberingWith({ quote: { prefix: "QUO", padding: 4, resetYearly: true } }),
+    );
+    expect(res.success).toBe(true);
+  });
+});

@@ -212,6 +212,33 @@ describe("leads tracking reads", () => {
     expect(times[times.length - 1]).toBe(new Date(base + 1005 * 60_000).toISOString());
   });
 
+  it("returns a lead whose number uses a non-LEAD prefix (scenario-hunt M1)", async () => {
+    if (!env.hasDb) return;
+    const { getLeadTracking } = await import("@/lib/leads/tracking");
+    const t = tag();
+    // Serial is digits-only and run-unique so the shape check passes and the
+    // unique Lead.number never collides across runs sharing one test DB.
+    const serial = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+    const number = `ENQ-2026-${serial}`;
+    await db.lead.create({
+      data: {
+        number,
+        submissionType: "RFQ",
+        name: `Enquiry Person ${t}`,
+        businessAddress: "",
+        message: "Please quote.",
+        sourceSurface: "WEBSITE",
+        antiSpamState: "NOT_ASSERTED",
+        payloadJson: { type: "Quick RFQ" },
+        dedupeKey: `lead-m1-${t}-${serial}`,
+      },
+    });
+    const found = await getLeadTracking(number);
+    expect(found).not.toBeNull();
+    expect(found?.referenceNumber).toBe(number);
+    expect(found?.status).toBe("RECEIVED");
+  });
+
   it("answers the same 404 for unknown and malformed references", async () => {
     if (!env.hasDb) return;
     const admin = await makeUser("costs");
