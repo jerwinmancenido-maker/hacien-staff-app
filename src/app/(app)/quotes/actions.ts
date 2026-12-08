@@ -29,6 +29,12 @@ import { acceptanceInputSchema, convertInputSchema, quoteInputSchemaForSave, voi
 import { getQuoteView } from "@/lib/quotes/views";
 import { str, zodFieldErrors, type FormState } from "@/lib/validation/forms";
 import { duplicateWarningMessage, findDuplicateNames, type NameMatch } from "@/lib/duplicates";
+import {
+  computeSkuDivergences,
+  divergenceWarningLine,
+  isDivergenceConfirmed,
+  skuLineFields,
+} from "@/lib/store-catalogue/divergence";
 import { saveAddress } from "@/lib/services/addresses";
 import { addressSchema } from "@/lib/validation/addresses";
 import { toEditorAddressOption } from "./editor-data";
@@ -68,16 +74,74 @@ export async function saveQuoteAction(id: string | null, _prev: FormState, form:
       const dupes = await findDuplicateNames(db, "item", item.description.trim());
       if (dupes.length) confirmedItemDuplicates.set(index, dupes);
     }
+    // Catalogue plan §3.4 (delta round 7): the SKU-divergence gate is
+    // independent of the duplicate-name gate, carries its own flag, and is
+    // evaluated on EVERY submission alongside it. Detection runs over the
+    // submitted lines here, before the service is called — the same
+    // pre-save position as the duplicate-name check. A group is confirmed
+    // only when the resubmission carries the flag AND echoes the group's
+    // SKU in confirmSkuDivergenceSkus (the SKUs whose warnings were shown).
+    const divergences = computeSkuDivergences(
+      parsed.data.items
+        .filter((item) => !item.itemId && item.newCatalog)
+        .map((item) => ({
+          sku: item.newCatalog!.sku,
+          fields: skuLineFields({
+            name: item.description,
+            brand: item.newCatalog!.brand,
+            model: item.newCatalog!.model,
+            category: item.newCatalog!.category,
+            unit: item.unit,
+            kind: item.kind,
+            details: item.newCatalog!.details,
+          }),
+        })),
+    );
+    // The echo carries, per SKU, the differing-field set that was
+    // DISPLAYED (frozen by the editor at warning-display time). A group is
+    // confirmed only when the recomputed field set equals the echoed set
+    // for that SKU — a new differing field means the warning shows again
+    // (review round 1, fix 7).
+    let echoedConfirmations: { sku: string; fields: string[] }[] = [];
+    try {
+      const rawEcho = JSON.parse(str(form, "confirmSkuDivergenceSkus") || "[]") as unknown;
+      if (Array.isArray(rawEcho)) {
+        echoedConfirmations = rawEcho.flatMap((v) => {
+          if (!v || typeof v !== "object") return [];
+          const sku = (v as { sku?: unknown }).sku;
+          const fields = (v as { fields?: unknown }).fields;
+          if (typeof sku !== "string" || !Array.isArray(fields)) return [];
+          return [{ sku, fields: fields.filter((f): f is string => typeof f === "string") }];
+        });
+      }
+    } catch {
+      echoedConfirmations = [];
+    }
+    const divergenceFlag = str(form, "confirmSkuDivergence") === "1";
+    const confirmedSkuDivergences = new Map<string, readonly string[]>();
+    const unconfirmedDivergences = divergences.filter((d) => {
+      const confirmed = divergenceFlag && isDivergenceConfirmed(d, echoedConfirmations);
+      if (confirmed) confirmedSkuDivergences.set(d.skuKey, d.fields);
+      return !confirmed;
+    });
+    // Gate composition: every unconfirmed warning from BOTH gates is
+    // composed into the one withheld response; nothing is saved.
+    const warningLines: string[] = [];
     if (confirmedItemDuplicates.size && str(form, "confirmDuplicateName") !== "1") {
-      const lines = [...confirmedItemDuplicates.entries()].map(
-        ([index, dupes]) =>
-          `Line ${index + 1} ("${parsed.data.items[index]!.description.trim()}"): ${duplicateWarningMessage("item", dupes)}`,
+      warningLines.push(
+        ...[...confirmedItemDuplicates.entries()].map(
+          ([index, dupes]) =>
+            `Line ${index + 1} ("${parsed.data.items[index]!.description.trim()}"): ${duplicateWarningMessage("item", dupes)}`,
+        ),
       );
-      return { warning: lines.join(" ") };
+    }
+    warningLines.push(...unconfirmedDivergences.map(divergenceWarningLine));
+    if (warningLines.length) {
+      return { warning: warningLines.join(" ") };
     }
     const quote = id
-      ? await updateQuote(id, parsed.data, user, { confirmedItemDuplicates })
-      : await createQuote(parsed.data, user, { confirmedItemDuplicates });
+      ? await updateQuote(id, parsed.data, user, { confirmedItemDuplicates, confirmedSkuDivergences })
+      : await createQuote(parsed.data, user, { confirmedItemDuplicates, confirmedSkuDivergences });
     // Mark as sent in this same request. A successful save redirects, so the
     // editor never sees ok and cannot call markQuoteSent afterwards.
     if (id && str(form, "alsoMarkSent") === "1") {

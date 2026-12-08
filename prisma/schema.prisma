@@ -496,6 +496,9 @@ enum AuditAction {
   // Phase 4 #4: one audit row per CSV items import (entityId = batch id).
   // Appended at the end so existing rows keep their values.
   import
+  catalogue_auto_draft
+  seed_create
+  seed_publish_attempt
 }
 
 // ---------------------------------------------------------------------------
@@ -974,6 +977,7 @@ model Item {
   quoteItemComponents QuoteItemComponent[]
   salesOrderItemComponents SalesOrderItemComponent[]
   storeOrderLines    StoreOrderLine[]
+  storeCatalogueItem StoreCatalogueItem?
 
   @@index([active])
   @@index([name])
@@ -2616,4 +2620,166 @@ model LeadStatusEvent {
   byUser    User?     @relation("LeadStatusEventByUser", fields: [byUserId], references: [id])
 
   @@index([leadId, at])
+}
+
+enum StoreShelf {
+  PRODUCTS
+  SUBSCRIPTIONS
+}
+
+enum StorePriceState {
+  FIRM
+  INDICATIVE
+  ON_QUOTATION
+}
+
+enum StoreAvailability {
+  ORDERABLE
+  QUOTE_ONLY
+  HIDDEN
+}
+
+model StoreCatalogueItem {
+  id     String     @id @default(cuid())
+  // Required when shelf = PRODUCTS (service-enforced); null for Shelf 2.
+  itemId String?    @unique
+  item   Item?      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  shelf  StoreShelf @default(PRODUCTS)
+
+  sellingPrice Decimal?          @db.Decimal(15, 2)
+  priceState   StorePriceState   @default(ON_QUOTATION)
+  availability StoreAvailability @default(QUOTE_ONLY)
+  // Internal-only committed-source code. Never served.
+  specSource   String?           @db.VarChar(120)
+
+  publicShortDescription String? @db.VarChar(600)
+  publicLongDescription  String? @db.Text
+  storeCategorySlug      String? @db.VarChar(120)
+
+  seoTitle       String? @db.VarChar(191)
+  seoDescription String? @db.VarChar(320)
+  productSlug    String? @unique @db.VarChar(140)
+  searchTerms    String? @db.VarChar(300)
+
+  // Show-on-website intent (detail plan §5.2). Intent only; publishedAt is
+  // the published fact. Inert for Shelf 2 in v1.
+  showOnWebsite    Boolean @default(false)
+  // Worklist disposition: "in_preparation" | "ignored" (validated string).
+  draftDisposition String  @default("in_preparation") @db.VarChar(20)
+  ignoreReason     String? @db.VarChar(200)
+
+  // Shelf-2 fields (null on PRODUCTS records). billingShape is a validated
+  // string ("FIXED" | "CONSUMPTION"), not an enum (catalogue plan §3.3).
+  planName         String? @db.VarChar(191)
+  publisher        String? @db.VarChar(191)
+  termOptions      Json?
+  seatsMin         Int?
+  seatsMax         Int?
+  seatsStep        Int?
+  billingShape     String? @db.VarChar(20)
+  renewalBehaviour String? @db.VarChar(300)
+
+  publishedAt   DateTime?
+  // Set on the first successful publish; shelf is immutable from then on.
+  everPublished Boolean   @default(false)
+  syncSeq       BigInt    @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  specs       StoreCatalogueSpec[]
+  photos      StoreCataloguePhoto[]
+  faqs        StoreCatalogueFaq[]
+  slugHistory StoreCatalogueSlugHistory[]
+  changes     StoreCatalogueChange[]
+
+  @@index([shelf])
+  @@index([publishedAt])
+}
+
+model StoreCatalogueSpec {
+  id              String             @id @default(cuid())
+  catalogueItemId String
+  catalogueItem   StoreCatalogueItem @relation(fields: [catalogueItemId], references: [id], onDelete: Cascade)
+  label           String             @db.VarChar(120)
+  value           String             @db.VarChar(300)
+  sortOrder       Int                @default(0)
+  isHighlight     Boolean            @default(false)
+
+  @@index([catalogueItemId])
+}
+
+model StoreCataloguePhoto {
+  id              String             @id @default(cuid())
+  catalogueItemId String
+  catalogueItem   StoreCatalogueItem @relation(fields: [catalogueItemId], references: [id], onDelete: Cascade)
+  sortOrder       Int                @default(0)
+  isPrimary       Boolean            @default(false)
+  storageKey      String?            @db.VarChar(40)
+  externalUrl     String?            @db.VarChar(600)
+  mime            String?            @db.VarChar(60)
+  sizeBytes       Int?
+  altText         String?            @db.VarChar(300)
+  caption         String?            @db.VarChar(200)
+  createdAt       DateTime           @default(now())
+  createdById     String?            @db.VarChar(191)
+
+  @@index([catalogueItemId])
+}
+
+model StoreCatalogueFaq {
+  id              String             @id @default(cuid())
+  catalogueItemId String
+  catalogueItem   StoreCatalogueItem @relation(fields: [catalogueItemId], references: [id], onDelete: Cascade)
+  question        String             @db.VarChar(300)
+  answer          String             @db.Text
+  sortOrder       Int                @default(0)
+
+  @@index([catalogueItemId])
+}
+
+model StoreCatalogueSlugHistory {
+  id              String             @id @default(cuid())
+  catalogueItemId String
+  catalogueItem   StoreCatalogueItem @relation(fields: [catalogueItemId], references: [id], onDelete: Cascade)
+  slug            String             @db.VarChar(140)
+  retiredAt       DateTime           @default(now())
+  wasPublished    Boolean            @default(true)
+  // Consumption (detail plan §6.2) stamps this instead of deleting the row,
+  // so the delete allowance stays scoped to spec/photo/faq child rows only.
+  // Consumed rows are invisible to previousSlugs and to slug dedupe.
+  consumedAt      DateTime?
+
+  @@index([catalogueItemId])
+  @@index([slug])
+}
+
+model StoreCatalogueSyncCounter {
+  id       String @id @db.VarChar(40)
+  value    BigInt @default(0)
+  epoch    String @db.VarChar(64)
+  // The oldest cursor position the sync endpoint will still honour
+  // (sync plan §3.2): change-history rows below it may be pruned, so
+  // membership at an older position can no longer be proven exactly.
+  // Advanced only by the retention prune (sync-retention.ts).
+  floorSeq BigInt @default(0)
+}
+
+// One row per stamp of a catalogue entry (written by the stamp funnel in
+// stamp.ts, in the same transaction as the change): the entry's served
+// state immediately after that change. This is the sync feed's history —
+// it lets a pull answer "was this record in the served set at position
+// P?" exactly, which is what separates a tombstone owed to the website
+// from a never-served record that must not appear at all (sync plan
+// §3.2/§3.3). Rows are retained for at least 90 days (sync-retention.ts).
+model StoreCatalogueChange {
+  id              String             @id @default(cuid())
+  catalogueItemId String
+  catalogueItem   StoreCatalogueItem @relation(fields: [catalogueItemId], references: [id], onDelete: Cascade)
+  syncSeq         BigInt
+  served          Boolean
+  at              DateTime           @default(now())
+
+  @@unique([catalogueItemId, syncSeq])
+  @@index([catalogueItemId])
+  @@index([syncSeq])
 }

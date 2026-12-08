@@ -62,10 +62,25 @@ export function isMachineApiPath(pathname: string): boolean {
   return pathname === "/api/v1" || pathname.startsWith("/api/v1/");
 }
 
+/**
+ * The public store-photo route (Store Catalogue PR 3, catalogue plan
+ * section 3.6): the app's FIRST public /files/ route. The exemption is
+ * scoped to EXACTLY the /files/store-photo/ prefix - bare
+ * /files/store-photo, lookalike prefixes (/files/store-photos/...) and
+ * every other /files/ family (attachments, business-documents,
+ * catalogue-photo, ...) stay behind the session gate. The route itself
+ * is the security boundary: it serves bytes only while the photo's
+ * record is in the served set.
+ */
+export function isPublicStorePhotoPath(pathname: string): boolean {
+  return pathname.startsWith("/files/store-photo/");
+}
+
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   // Defense in depth: even if the matcher is widened later, public assets stay open.
   if (isPublicAssetPath(pathname)) return NextResponse.next();
+  if (isPublicStorePhotoPath(pathname)) return NextResponse.next();
   if (PUBLIC.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return NextResponse.next();
   if (isMachineApiPath(pathname)) return NextResponse.next();
   if (!req.cookies.has("hacien_session")) {

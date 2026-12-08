@@ -67,6 +67,15 @@ describe("no hard deletes", () => {
     // Second gated delete path (coordinator decision, finding 1645): the
     // booklet claim release service is held to exactly the same rule.
     const releaseService = "src/lib/services/booklet-claim-release.ts";
+    // Third gated delete path (Store Catalogue PR 1): the catalogue
+    // service deletes ONLY child rows (StoreCatalogueSpec /
+    // StoreCataloguePhoto / StoreCatalogueFaq) through the same gate;
+    // StoreCatalogueItem itself is never in any allowance.
+    const catalogueService = "src/lib/store-catalogue/service.ts";
+    // Fourth gated delete path (store catalogue sync): the retention
+    // prune deletes ONLY StoreCatalogueChange history rows, one at a
+    // time through the same gate, scoped to exactly that model.
+    const syncRetention = "src/lib/store-catalogue/sync-retention.ts";
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -82,7 +91,7 @@ describe("no hard deletes", () => {
       const route = /export\s+(async\s+)?function\s+DELETE\b/.test(src);
       const raw = /\bDELETE\s+FROM\b/i.test(src);
       const call = /\b(db|tx|prisma|client)\.\w+\.(delete|deleteMany)\s*\(/.test(src);
-      if (rel === service || rel === releaseService) {
+      if (rel === service || rel === releaseService || rel === catalogueService || rel === syncRetention) {
         // Prisma delete only, in these gated files. No deleteMany and no raw DELETE.
         return route || raw || /\.deleteMany\s*\(/.test(src) || !call;
       }
@@ -132,7 +141,13 @@ describe("no hard deletes", () => {
       }
     };
     walk(root);
-    expect(importers.sort()).toEqual(["src/lib/no-delete.ts", "src/lib/services/booklet-claim-release.ts", "src/lib/services/document-delete.ts"]);
+    expect(importers.sort()).toEqual([
+      "src/lib/no-delete.ts",
+      "src/lib/services/booklet-claim-release.ts",
+      "src/lib/services/document-delete.ts",
+      "src/lib/store-catalogue/service.ts",
+      "src/lib/store-catalogue/sync-retention.ts",
+    ]);
   });
 
   it("a nested delete of a different model still throws inside the allowance", async () => {

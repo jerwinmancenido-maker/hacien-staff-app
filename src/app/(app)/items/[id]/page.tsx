@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { can, canSeeCosts } from "@/lib/permissions";
@@ -6,6 +7,7 @@ import { ListQueryLink, RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { Chip, PageHeader } from "@/components/ui";
 import { ConfirmAction } from "@/components/ConfirmAction";
 import { ItemForm } from "@/components/ItemForm";
+import { ItemWebsitePanel } from "@/components/ItemWebsitePanel";
 import { PillTabs } from "@/components/PillTabs";
 import ItemHistoryDetail, { itemTabCounts } from "@/components/ItemHistoryDetail";
 import { resolveItemTab } from "@/lib/items/tabs";
@@ -19,14 +21,15 @@ export default async function ItemPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; website?: string }>;
 }) {
   const user = await requirePagePermission("view");
   const { id } = await params;
-  const { tab: rawTab } = await searchParams;
+  const { tab: rawTab, website } = await searchParams;
   const item = await getItem(id);
   if (!item) notFound();
   const canEdit = can(user, "edit_data");
+  const canApprove = can(user, "approve");
   const showCosts = canSeeCosts(user);
   let tab = resolveItemTab(rawTab);
   // The Suppliers tab exists only for roles that can see costs.
@@ -64,6 +67,10 @@ export default async function ItemPage({
         <ListQueryLink className="btn secondary" href="/items">
           ← Back to items
         </ListQueryLink>
+        {" "}
+        <Link className="btn secondary" href={`/store-catalogue/by-item/${item.id}`}>
+          Store catalogue →
+        </Link>
       </p>
       <PillTabs
         active={tab}
@@ -78,9 +85,12 @@ export default async function ItemPage({
         ]}
       />
       {tab === "details" && (
-        <div className="card">
-          <ItemForm item={item} action={saveItemAction.bind(null, id)} canEdit={canEdit} />
-        </div>
+        <>
+          <div className="card">
+            <ItemForm item={item} action={saveItemAction.bind(null, id)} canEdit={canEdit} />
+          </div>
+          <ItemWebsitePanel item={item} canEdit={canEdit} canApprove={canApprove} switchFailed={website === "switch-failed"} />
+        </>
       )}
       <ItemHistoryDetail description={item.name} showCosts={showCosts} section={tab} />
     </>

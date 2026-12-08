@@ -11,6 +11,8 @@ export type FormState = {
   message?: string;
   /** Soft warning: nothing was saved; the form shows it with a confirm-to-proceed path. */
   warning?: string;
+  /** Switch-style confirmation: nothing was changed; the control re-asks with this confirm kind and resubmits confirmed. */
+  confirmKind?: string;
   /** Session-expired refusal (finding 1355): nothing was saved; the app shows the session banner. */
   sessionExpired?: boolean;
   fieldErrors?: FieldErrors;

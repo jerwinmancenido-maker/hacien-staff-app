@@ -15,6 +15,7 @@ export const API_SCOPES = [
   { value: "store-orders:write", label: "Store orders — create (web checkout intake)" },
   { value: "leads:write", label: "Leads — create (website intake)" },
   { value: "leads:read", label: "Leads — read tracking status" },
+  { value: "store:read", label: "Store catalogue — read (website sync)" },
 ] as const;
 
 export const API_SCOPE_VALUES: readonly string[] = API_SCOPES.map((s) => s.value);

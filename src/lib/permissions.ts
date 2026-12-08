@@ -121,6 +121,32 @@ export function stripCosts<T>(data: T, user: PermissionUser | null | undefined):
   return strip(data) as T;
 }
 
+/**
+ * specSource (the store catalogue's committed-source code) is internal-only
+ * data keyed on the edit_data permission (catalogue plan §3.7). Audit rows
+ * store it faithfully; this data-level strip — the stripCosts pattern, in
+ * the shared layer — removes it from any payload whose viewer lacks
+ * edit_data, INCLUDING when no viewer is passed at all, so catalogue audit
+ * data never travels through a rendering path that skips the strip.
+ */
+export function stripSpecSource<T>(data: T, user: PermissionUser | null | undefined): T {
+  if (can(user, "edit_data")) return data;
+  return stripSpecSourceValue(data) as T;
+}
+
+function stripSpecSourceValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripSpecSourceValue);
+  if (value && typeof value === "object" && !(value instanceof Date)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "specSource") continue;
+      out[k] = stripSpecSourceValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 function strip(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(strip);
   if (value && typeof value === "object" && !(value instanceof Date)) {

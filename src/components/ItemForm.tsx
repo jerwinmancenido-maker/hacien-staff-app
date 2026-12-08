@@ -99,6 +99,25 @@ export function ItemForm({
           <Field label="Details" name="details" error={e.details} full>
             <textarea id="details" name="details" defaultValue={v("details")} rows={3} placeholder="12 months" />
           </Field>
+          {item === null && (
+            <Field
+              label="Show on website"
+              name="showOnWebsite"
+              hint="Goods only. The listing starts hidden, in preparation — it goes live only when its website details are complete and an Approver publishes it."
+              full
+            >
+              <label>
+                <input
+                  id="showOnWebsite"
+                  name="showOnWebsite"
+                  type="checkbox"
+                  value="1"
+                  defaultChecked={state.values?.showOnWebsite === "1"}
+                />{" "}
+                List this product on the website
+              </label>
+            </Field>
+          )}
         </div>
         {canEdit && (
           <div className="form-actions">
