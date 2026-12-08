@@ -345,6 +345,12 @@ export class StoreCatalogueService {
   async updateRecord(id: string, input: CatalogueRecordInput, actor: CatalogueActor): Promise<StoreCatalogueItem> {
     return db.$transaction(
       async (tx) => {
+        // The entry lock comes FIRST and the deciding read happens under
+        // it (the same discipline as publish / unpublish / setIntentOff):
+        // the hide/unhide approve gate in writeRecord is decided on this
+        // LOCKED record, so a publish that lands first wins the lock and
+        // the gate then meets the record as it actually is.
+        await lockCatalogueEntry(tx, id);
         const existing = await loadRecord(tx, id);
         return this.writeRecord(tx, existing, input, actor);
       },
@@ -460,6 +466,35 @@ export class StoreCatalogueService {
       billingShape: (pick("billingShape", existing?.billingShape ?? null) as string | null) ?? null,
       renewalBehaviour: (pick("renewalBehaviour", existing?.renewalBehaviour ?? null) as string | null) ?? null,
     };
+
+    // The hide/unhide approve gate (Release 26 cold-review Major,
+    // mirroring the PR #533 switch-off gate in setIntentOff): hiding a
+    // PUBLISHED listing takes it off the website - writeRecord stamps
+    // the change and the sync feed emits a tombstone, the identical
+    // website effect to switching off, which #533 reserved to
+    // Approvers - and unhiding a published listing returns it INTO the
+    // served set, the mirror image. Both transitions are therefore
+    // Approver actions when the stored record is published, decided
+    // here on the record inside the transaction (the updateRecord
+    // caller holds the entry lock on it). A refusal throws before any
+    // write, so no state, audit, stamp or change-feed row lands.
+    // Transitions on never-published records stay edit_data, and a
+    // no-op transition (already HIDDEN -> HIDDEN, or a save that keeps
+    // a served availability) is not gated.
+    if (existing?.publishedAt && !can(actor, "approve")) {
+      if (merged.availability === "HIDDEN" && existing.availability !== "HIDDEN") {
+        throw new CatalogueRuleError(
+          "Only an Approver can hide a published listing - hiding it takes it off the website. Ask an Approver to hide it.",
+          "availability",
+        );
+      }
+      if (existing.availability === "HIDDEN" && merged.availability !== "HIDDEN") {
+        throw new CatalogueRuleError(
+          "Only an Approver can unhide a published listing - unhiding it puts it back on the website. Ask an Approver to unhide it.",
+          "availability",
+        );
+      }
+    }
 
     // The write-rule matrix, evaluated on the resulting record.
     if (priceState === "ON_QUOTATION") {

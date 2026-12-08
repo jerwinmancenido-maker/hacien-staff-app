@@ -128,7 +128,10 @@ export async function unpublishCatalogueAction(id: string): Promise<FormState> {
   });
 }
 
-/** Hide: a served-set exit through an availability edit (edit_data). */
+/** Hide: a served-set exit through an availability edit. edit_data on a
+ * never-published record; on a PUBLISHED record the service's hide gate
+ * (writeRecord) reserves it to Approvers, mirroring the switch-off rule
+ * - the refusal surfaces here as the plain-words Approver message. */
 export async function hideCatalogueAction(id: string): Promise<FormState> {
   return runAction(async () => {
     const user = await requireActionPermission("edit_data");
@@ -141,7 +144,10 @@ export async function hideCatalogueAction(id: string): Promise<FormState> {
 }
 
 /** Unhide: back into the served set at quote-only (the safe middle);
- * the service re-runs the served-set SKU check on entry. */
+ * the service re-runs the served-set SKU check on entry. On a
+ * PUBLISHED-hidden record the service's unhide gate reserves the
+ * return to the served set to Approvers (edit_data still suffices
+ * for a never-published record). */
 export async function unhideCatalogueAction(id: string): Promise<FormState> {
   return runAction(async () => {
     const user = await requireActionPermission("edit_data");
