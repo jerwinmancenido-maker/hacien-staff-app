@@ -1,10 +1,23 @@
 "use client";
 
 // Settings → Tax calendar: COR row + one table row per form (Show / Due day / Due month).
+//
+// PR 5 (O9 + O1): the obligations table renders through the shared
+// DataTable (sticky header per §5 #25) and the card's save is the
+// catalog StickySaveBar at its foot. The two shared due hints move out
+// of the column headers — where they wrapped the headers to five
+// lines — into one hints block above the table at every width, so the
+// headers carry their labels only. Blank due cells name their kind
+// through the input placeholders ("—" unset / "n/a" not applicable,
+// §6.0 R-O10's tax-calendar exception): the inputs stay visible and
+// editable and post exactly as before. Display and layout only — the
+// posted names, the save action and every due-date rule are untouched.
 
-import { useCallback, Fragment, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { DataTable } from "@/components/DataTable";
+import { StickySaveBar } from "@/lib/settings/catalog/components";
 import type { FormState } from "@/lib/validation/forms";
 import {
   TAX_CALENDAR_OBLIGATIONS,
@@ -13,6 +26,7 @@ import {
   obligationDueDayHintIsShared,
   obligationDueMonthHint,
   type ObligationSettingsRow,
+  type TaxCalendarObligationDef,
   type TaxCalendarObligationKey,
 } from "@/lib/tax/calendar-obligations";
 
@@ -27,6 +41,37 @@ export type TaxCalendarFormProps = {
   /** COR checkbox hint (exact main wording with provisional banner). */
   corHint: string;
 };
+
+/**
+ * The blank kind of an obligation's due-day cell (R-O10): the cell is
+ * not-applicable only when the obligation's rule never reads a due
+ * day — 2551Q's fixed days-after-quarter-end count, whose owner
+ * override src/lib/tax/calendar-dates.ts explicitly ignores. Every
+ * other obligation reads a due-day override, so a blank there is
+ * unset.
+ */
+export function dueDayBlankKind(def: TaxCalendarObligationDef): "unset" | "notApplicable" {
+  return def.schedule.kind === "days_after_quarter_end" ? "notApplicable" : "unset";
+}
+
+/**
+ * The blank kind of an obligation's due-month cell (R-O10): the due
+ * month is read only for the annual 1701 forms, the year-end items
+ * and books of accounts (calendar-dates.ts); for the rest the month
+ * comes from the period itself, so a blank there is not-applicable.
+ */
+export function dueMonthBlankKind(def: TaxCalendarObligationDef): "unset" | "notApplicable" {
+  switch (def.schedule.kind) {
+    case "annual_1701":
+    case "undated_year_end":
+    case "books_of_accounts":
+      return "unset";
+    default:
+      return "notApplicable";
+  }
+}
+
+const BLANK_GLYPH = { unset: "—", notApplicable: "n/a" } as const;
 
 export function TaxCalendarForm({
   label,
@@ -49,6 +94,16 @@ export function TaxCalendarForm({
     },
     [trackFormRef],
   );
+  // The save bar's remount key counts THIS form's completed saves (the
+  // SettingsForm mechanism): a completed save resets the bar's dirty
+  // state; the page-global version id must not key it, or another
+  // card's save would reset this bar over unsaved edits.
+  const [saveCount, setSaveCount] = useState(0);
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (wasPending.current && !pending && state.ok) setSaveCount((c) => c + 1);
+    wasPending.current = pending;
+  }, [pending, state]);
   const e = state.fieldErrors ?? {};
   const sharedDayHint = obligationDueDayHintDefault();
   const monthHint = obligationDueMonthHint();
@@ -77,11 +132,6 @@ export function TaxCalendarForm({
           setConfirming(true);
         }}
       >
-        <div className="edit-topbar">
-          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
-            {pending ? "Saving…" : "Save changes"}
-          </button>
-        </div>
         {state.message && (
           <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
             {state.message}
@@ -110,119 +160,112 @@ export function TaxCalendarForm({
           )}
         </div>
 
-        <div className="tax-cal-settings-wrap">
-          {/* Shared default hints once on phone (desktop shows them under column headers). */}
-          <div className="tax-cal-shared-hints-mobile" data-shared-hints="mobile">
-            <div className="hint">{sharedDayHint}</div>
-            <div className="hint">{monthHint}</div>
-          </div>
-          <table className="tax-cal-settings-table">
-            <thead>
-              <tr>
-                <th scope="col">Form</th>
-                <th scope="col">Show</th>
-                <th scope="col" className="tax-cal-settings-day-head">
-                  <span className="tax-cal-th-label">Due day of month</span>
-                  <div className="hint tax-cal-col-hint" data-shared-hint="due-day">
-                    {sharedDayHint}
-                  </div>
-                </th>
-                <th scope="col" className="tax-cal-settings-month-head">
-                  <span className="tax-cal-th-label">Due month (annual / year-end)</span>
-                  <div className="hint tax-cal-col-hint" data-shared-hint="due-month">
-                    {monthHint}
-                  </div>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {TAX_CALENDAR_OBLIGATIONS.map((def) => {
-                const o = obligations[def.key];
-                const enabledName = `obligations.${def.key}.enabled`;
-                const dueDayName = `obligations.${def.key}.dueDay`;
-                const dueMonthName = `obligations.${def.key}.dueMonth`;
-                const dayHint = obligationDueDayHint(def);
-                const showRowDayHint = !obligationDueDayHintIsShared(def);
-                const showLabel = `Show ${def.form} on the calendar`;
-                const dayErr = e[dueDayName];
-                const monthErr = e[dueMonthName];
-                return (
-                  <Fragment key={def.key}>
-                    <tr data-obligation={def.key} data-uses-due-month="1" data-schedule={def.schedule.kind}>
-                      <td className="tax-cal-settings-form" data-label="Form">
-                        <span className="strong">
-                          {def.form} {def.description}
-                        </span>
-                        <div className="hint tax-cal-source-note">{def.sourceNote}</div>
-                      </td>
-                      <td className="tax-cal-settings-show" data-label="Show">
-                        <label className="check tax-cal-show-toggle" htmlFor={enabledName}>
-                          <input type="hidden" name={enabledName} value="false" />
-                          <input
-                            id={enabledName}
-                            name={enabledName}
-                            type="checkbox"
-                            value="true"
-                            defaultChecked={checked(enabledName, o.enabled)}
-                          />
-                          {/* Short visible chrome; full main wording for assistive tech. */}
-                          <span className="tax-cal-show-text" aria-hidden="true">
-                            Show
-                          </span>
-                          <span className="sr-only">{showLabel}</span>
-                        </label>
-                      </td>
-                      <td className={`tax-cal-settings-day${dayErr ? " has-error" : ""}`} data-label="Due day of month">
-                        <label className="sr-only" htmlFor={dueDayName}>
-                          Due day of month
-                        </label>
-                        <input
-                          id={dueDayName}
-                          name={dueDayName}
-                          type="number"
-                          step="1"
-                          min={1}
-                          max={31}
-                          defaultValue={numVal(dueDayName, o.dueDay)}
-                        />
-                        {dayErr ? (
-                          <div className="error" role="alert">
-                            {dayErr}
-                          </div>
-                        ) : showRowDayHint ? (
-                          <div className="hint tax-cal-row-day-hint">{dayHint}</div>
-                        ) : null}
-                      </td>
-                      <td
-                        className={`tax-cal-settings-month${monthErr ? " has-error" : ""}`}
-                        data-label="Due month (annual / year-end)"
-                      >
-                        <label className="sr-only" htmlFor={dueMonthName}>
-                          Due month (annual / year-end)
-                        </label>
-                        <input
-                          id={dueMonthName}
-                          name={dueMonthName}
-                          type="number"
-                          step="1"
-                          min={1}
-                          max={12}
-                          defaultValue={numVal(dueMonthName, o.dueMonth)}
-                        />
-                        {monthErr ? (
-                          <div className="error" role="alert">
-                            {monthErr}
-                          </div>
-                        ) : null}
-                      </td>
-                    </tr>
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+        {/* The two shared due hints, once, above the table at every
+            width (PR 5: they no longer live inside the column headers). */}
+        <div className="tax-cal-shared-hints" data-shared-hints="all">
+          <div className="hint">{sharedDayHint}</div>
+          <div className="hint">{monthHint}</div>
         </div>
-
+        <DataTable
+          label="Tax calendar"
+          wrapClassName="tax-cal-settings-wrap"
+          stickyHeader
+          columns={[
+            { key: "label", label: "Form", className: "tax-cal-settings-form", sortable: false },
+            { key: "enabled", label: "Show", className: "tax-cal-settings-show", sortable: false },
+            { key: "dueDay", label: "Due day of month", className: "tax-cal-settings-day", sortable: false },
+            { key: "dueMonth", label: "Due month (annual / year-end)", className: "tax-cal-settings-month", sortable: false },
+          ]}
+          rows={TAX_CALENDAR_OBLIGATIONS.map((def) => {
+            const o = obligations[def.key];
+            const enabledName = `obligations.${def.key}.enabled`;
+            const dueDayName = `obligations.${def.key}.dueDay`;
+            const dueMonthName = `obligations.${def.key}.dueMonth`;
+            const dayHint = obligationDueDayHint(def);
+            const showRowDayHint = !obligationDueDayHintIsShared(def);
+            const showLabel = `Show ${def.form} on the calendar`;
+            const dayErr = e[dueDayName];
+            const monthErr = e[dueMonthName];
+            return {
+              id: def.key,
+              data: { obligation: def.key, "uses-due-month": "1", schedule: def.schedule.kind },
+              cells: {
+                label: (
+                  <>
+                    <span className="strong">
+                      {def.form} {def.description}
+                    </span>
+                    <div className="hint tax-cal-source-note">{def.sourceNote}</div>
+                  </>
+                ),
+                enabled: (
+                  <label className="check tax-cal-show-toggle" htmlFor={enabledName}>
+                    <input type="hidden" name={enabledName} value="false" />
+                    <input
+                      id={enabledName}
+                      name={enabledName}
+                      type="checkbox"
+                      value="true"
+                      defaultChecked={checked(enabledName, o.enabled)}
+                    />
+                    {/* Short visible chrome; full main wording for assistive tech. */}
+                    <span className="tax-cal-show-text" aria-hidden="true">
+                      Show
+                    </span>
+                    <span className="sr-only">{showLabel}</span>
+                  </label>
+                ),
+                dueDay: (
+                  <>
+                    <label className="sr-only" htmlFor={dueDayName}>
+                      Due day of month
+                    </label>
+                    <input
+                      id={dueDayName}
+                      name={dueDayName}
+                      type="number"
+                      step="1"
+                      min={1}
+                      max={31}
+                      defaultValue={numVal(dueDayName, o.dueDay)}
+                      placeholder={BLANK_GLYPH[dueDayBlankKind(def)]}
+                    />
+                    {dayErr ? (
+                      <div className="error" role="alert">
+                        {dayErr}
+                      </div>
+                    ) : showRowDayHint ? (
+                      <div className="hint tax-cal-row-day-hint">{dayHint}</div>
+                    ) : null}
+                  </>
+                ),
+                dueMonth: (
+                  <>
+                    <label className="sr-only" htmlFor={dueMonthName}>
+                      Due month (annual / year-end)
+                    </label>
+                    <input
+                      id={dueMonthName}
+                      name={dueMonthName}
+                      type="number"
+                      step="1"
+                      min={1}
+                      max={12}
+                      defaultValue={numVal(dueMonthName, o.dueMonth)}
+                      placeholder={BLANK_GLYPH[dueMonthBlankKind(def)]}
+                    />
+                    {monthErr ? (
+                      <div className="error" role="alert">
+                        {monthErr}
+                      </div>
+                    ) : null}
+                  </>
+                ),
+              },
+            };
+          })}
+        />
+        <StickySaveBar key={String(saveCount)} scopeLabel="Saves Tax calendar only" busy={pending} />
       </form>
       <ConfirmDialog
         open={confirming}

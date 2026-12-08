@@ -50,7 +50,7 @@ import Link from "next/link";
 import { RecordList, type RecordItem } from "@/components/RecordList";
 import { FileInput } from "@/components/FileInput";
 import { ListPager } from "@/components/ListPager";
-import { DataTable, type Column as DataColumn, type Row as DataRow } from "@/components/DataTable";
+import { DataTable, type BlankKind, type Column as DataColumn, type Row as DataRow } from "@/components/DataTable";
 import { PageHeader, type ChipTone } from "@/components/ui";
 import {
   SETTINGS_CATALOG,
@@ -686,9 +686,10 @@ function RecordListView({ node, ctx }: ViewProps) {
 function DataTableView({ node, ctx }: ViewProps) {
   // The shared DataTable takes pre-rendered cells + sort values; the
   // wrapper projects the model's row objects into that shape.
-  // stickyHeader / blankKinds are catalogued (§5 #25) and land with
-  // PR 5's DataTable adoption; the core (columns, rows, label) renders
-  // through the shared component today.
+  // stickyHeader / blankKinds (§5 #25) landed with PR 5's DataTable
+  // adoption: the wrapper passes both through, and when blankKinds is
+  // declared an absent cell projects to null so the component renders
+  // the kind glyph (R-O10) instead of an ambiguous empty cell.
   const resolvedColumns = resolveValue(node.props?.columns ?? [], ctx.model);
   const columns = (Array.isArray(resolvedColumns) ? resolvedColumns : [])
     .filter((c): c is Record<string, unknown> => typeof c === "object" && c !== null)
@@ -700,6 +701,14 @@ function DataTableView({ node, ctx }: ViewProps) {
       sortable: c.sortable !== false,
     }),
   );
+  const stickyHeader = resolveValue(node.props?.stickyHeader ?? false, ctx.model) === true;
+  const resolvedKinds = node.props?.blankKinds ? resolveValue(node.props.blankKinds, ctx.model) : undefined;
+  const kindsRecord =
+    typeof resolvedKinds === "object" && resolvedKinds !== null ? (resolvedKinds as Record<string, unknown>) : null;
+  const blankKinds: Record<BlankKind, string> | undefined =
+    kindsRecord && typeof kindsRecord.unset === "string" && typeof kindsRecord.notApplicable === "string"
+      ? { unset: kindsRecord.unset, notApplicable: kindsRecord.notApplicable }
+      : undefined;
   const resolvedTableRows = node.props?.rows ? resolveValue(node.props.rows, ctx.model) : undefined;
   const rawRows = (Array.isArray(resolvedTableRows) ? resolvedTableRows : []).map(
     (r) => (typeof r === "object" && r !== null ? (r as Record<string, unknown>) : {}),
@@ -712,14 +721,28 @@ function DataTableView({ node, ctx }: ViewProps) {
     const sort: Record<string, string | number | null> = {};
     for (const c of columns) {
       const value = row[c.key];
-      cells[c.key] = value === null || value === undefined ? "" : String(value);
+      cells[c.key] =
+        blankKinds && (value === null || value === undefined || value === "")
+          ? null
+          : value === null || value === undefined
+            ? ""
+            : String(value);
       sort[c.key] = typeof value === "number" || typeof value === "string" ? value : null;
+    }
+    const bk =
+      typeof row.blankKinds === "object" && row.blankKinds !== null ? (row.blankKinds as Record<string, unknown>) : null;
+    const rowKinds: NonNullable<DataRow["blankKinds"]> = {};
+    if (bk) {
+      for (const c of columns) {
+        if (bk[c.key] === "unset" || bk[c.key] === "notApplicable") rowKinds[c.key] = bk[c.key] as BlankKind;
+      }
     }
     return {
       id: String(row.id ?? i),
       inactive: Boolean(row.inactive),
       cells,
       sort,
+      ...(Object.keys(rowKinds).length ? { blankKinds: rowKinds } : {}),
     };
   });
   return (
@@ -727,6 +750,8 @@ function DataTableView({ node, ctx }: ViewProps) {
       columns={columns}
       rows={rows}
       label={strOpt(node.props?.label) ?? ctx.spec.surface}
+      stickyHeader={stickyHeader}
+      blankKinds={blankKinds}
     />
   );
 }

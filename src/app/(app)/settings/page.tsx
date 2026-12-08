@@ -9,16 +9,8 @@ import { listWithholdingRates, WITHHOLDING_SETTINGS_KEY } from "@/lib/services/w
 import { fromScaled, toScaled } from "@/lib/quotes/calc";
 import { SETTINGS_LABELS, isSettingsKey } from "@/lib/settings/schema";
 import { formatDateTime, formatPeso } from "@/lib/format";
-import {
-  BOOKS_OF_ACCOUNTS_TYPE_LABELS,
-  INCOME_TAX_METHOD_LABELS,
-  TAX_CALENDAR_PROVISIONAL_BANNER,
-} from "@/lib/tax/calendar-constants";
-import { formatHolidayLines } from "@/lib/tax/holidays";
-import {
-  incomeTaxMethodForYear,
-  incomeTaxMethodSelectYears,
-} from "@/lib/tax/income-tax-method";
+import { TAX_CALENDAR_PROVISIONAL_BANNER } from "@/lib/tax/calendar-constants";
+import { incomeTaxMethodSelectYears } from "@/lib/tax/income-tax-method";
 import { Chip, EmptyState } from "@/components/ui";
 import { readableDiffValue } from "@/components/DiffView";
 import { PlusIcon } from "@/components/Icons";
@@ -27,6 +19,8 @@ import { featuresTabSpec } from "@/lib/settings/catalog/specs/features";
 import { ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
 import { IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
 import { alertsModel, featuresModel, identityModel } from "./company-model";
+import { taxYearTabSpec } from "@/lib/settings/catalog/specs/tax-year";
+import { taxYearModel } from "./tax-model";
 import { TaxCalendarForm } from "./TaxCalendarForm";
 import { NumberingForm } from "./NumberingForm";
 import { PrintCompanyForm } from "./PrintCompanyForm";
@@ -102,6 +96,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
   const activeSection = SECTIONS.find((t) => t.key === section) ?? SECTIONS[0];
   const versionLine = `Version ${snap.version} · in effect since ${formatDateTime(snap.effectiveFrom)}. Every save makes a new version; existing documents keep theirs.`;
+  // PR 5: the Tax year card's visible method-by-year selects — computed
+  // once, shared by the card's spec, its model and the host's hidden
+  // preservation inputs (the conventional form computed the same list
+  // inline three times).
+  const taxMethodYears = incomeTaxMethodSelectYears(s.taxYear.year, s.taxYear.incomeTaxMethodsByYear ?? {});
   // PR 2: the frame — shell, section nav, section intro — renders from
   // the settings.shell spec through the catalog renderer. The section
   // bodies stay host content under the shell's id until their own card
@@ -157,77 +156,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             label={SETTINGS_LABELS.taxYear}
             versionId={snap.versionId}
             action={save("taxYear")}
-            fields={[
-              { name: "year", label: "Tax year", kind: "number", value: s.taxYear.year },
+            spec={taxYearTabSpec(taxMethodYears, s.taxYear.year, `Now ${formatPeso(s.taxYear.nonVatLimit)}`)}
+            model={taxYearModel(s.taxYear, taxMethodYears)}
+            hiddenFields={[
               {
                 name: "incomeTaxMethodsByYearPrior",
-                label: "method prior",
-                kind: "hidden",
                 value: JSON.stringify(s.taxYear.incomeTaxMethodsByYear ?? {}),
               },
-              {
-                name: "methodByYearYears",
-                label: "method years",
-                kind: "hidden",
-                value: incomeTaxMethodSelectYears(
-                  s.taxYear.year,
-                  s.taxYear.incomeTaxMethodsByYear ?? {},
-                ).join(","),
-              },
-              ...incomeTaxMethodSelectYears(s.taxYear.year, s.taxYear.incomeTaxMethodsByYear ?? {}).map(
-                (y) => ({
-                  name: `methodByYear.${y}`,
-                  label: `Income tax method — ${y}${y === s.taxYear.year ? " (active tax year)" : ""}`,
-                  kind: "select" as const,
-                  value: incomeTaxMethodForYear(
-                    {
-                      year: s.taxYear.year,
-                      incomeTaxMethod: s.taxYear.incomeTaxMethod,
-                      incomeTaxMethodsByYear: s.taxYear.incomeTaxMethodsByYear ?? {},
-                    },
-                    y,
-                  ),
-                  options: [
-                    { value: "EIGHT_PERCENT", label: INCOME_TAX_METHOD_LABELS.EIGHT_PERCENT },
-                    { value: "GRADUATED", label: INCOME_TAX_METHOD_LABELS.GRADUATED },
-                  ],
-                  hint:
-                    y === s.taxYear.year
-                      ? "Seed: 2026 = 8%; 2027 onward defaults to Graduated. On 8%, 2551Q is hidden and the annual return is 1701A. On Graduated, 2551Q is quarterly (25 days after quarter end) and annual is 1701 or 1701A."
-                      : "Saving another year’s method leaves other years untouched.",
-                  group: "Income tax method by year",
-                }),
-              ),
-              {
-                name: "booksType",
-                label: "Books of accounts type",
-                kind: "select",
-                value: s.taxYear.booksType ?? "",
-                options: [
-                  { value: "", label: "Not chosen yet (date to confirm)" },
-                  { value: "loose_leaf", label: BOOKS_OF_ACCOUNTS_TYPE_LABELS.loose_leaf },
-                  { value: "computerized", label: BOOKS_OF_ACCOUNTS_TYPE_LABELS.computerized },
-                ],
-                hint: "Loose-leaf due Jan 15; computerized due Jan 30 — both rolled to the next working day when they fall on a weekend or holiday.",
-              },
-              {
-                name: "isVatRegistered",
-                label: "Company is VAT-registered",
-                kind: "checkbox",
-                value: s.taxYear.isVatRegistered,
-                hint: "Off today — the company is NON-VAT on the 8% income-tax option. This records the tax posture in one place; check with your accountant before changing it.",
-              },
-              { name: "nonVatLimit", label: "Non-VAT sales limit", kind: "number", value: s.taxYear.nonVatLimit, prefix: "₱", hint: `Now ${formatPeso(s.taxYear.nonVatLimit)}` },
-              { name: "warnFirstPct", label: "First warning at", kind: "number", value: s.taxYear.warnFirstPct, suffix: "% of the limit" },
-              { name: "warnSecondPct", label: "Second warning at", kind: "number", value: s.taxYear.warnSecondPct, suffix: "% of the limit" },
-              {
-                name: "holidays",
-                label: "Holiday list (YYYY-MM-DD [regular|special] [name])",
-                kind: "lines",
-                value: formatHolidayLines(s.taxYear.holidays ?? []),
-                hint: "Editable. Seeded with 2026 only — add 2025 / 2027 (and later) yourself; the calendar warns when a year has no holidays. Due dates on a weekend or holiday move to the next working day (RMC 65-2016).",
-                full: true,
-              },
+              { name: "methodByYearYears", value: taxMethodYears.join(",") },
             ]}
           />
         )}
