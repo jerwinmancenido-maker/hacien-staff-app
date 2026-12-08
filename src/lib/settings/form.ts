@@ -330,7 +330,9 @@ export function settingsValueFromForm(key: SettingsKey, get: Get): unknown {
  *   (masked + reveal-on-demand instead), so an unrevealed row posts
  *   nothing for the number; the stored number is preserved by row
  *   index. A POSTED value always wins — that is how a number is set,
- *   replaced, or (posted empty) removed.
+ *   replaced, or (posted empty) removed. One exception: a row whose
+ *   visible fields were ALL cleared in the post is being removed, so
+ *   its number is not preserved (the parser drops the blank row).
  *
  * `current` is the stored print section the save is based on.
  */
@@ -347,7 +349,20 @@ export function printSectionValueFromForm(
     if (posted !== null) return posted;
     if (name === "quoteTerms") return current.quoteTerms ?? "";
     const row = /^(banks|eWallets)\.(\d+)\.accountNumberFull$/.exec(name);
-    if (row) return current[row[1] as "banks" | "eWallets"][Number(row[2])]?.accountNumberFull ?? "";
+    if (row) {
+      const kind = row[1] as "banks" | "eWallets";
+      const i = row[2];
+      // Removal gesture: if every visible field of the row was cleared
+      // in the post, the row is being removed — the preserved number
+      // must not resurrect it (the parser drops fully-blank rows; a
+      // resurrected row would fail validation on fields the user
+      // cannot see a reason for). A partially-filled row keeps its
+      // number, and its blank fields surface their normal errors.
+      const nameField = kind === "banks" ? `banks.${i}.bankName` : `eWallets.${i}.provider`;
+      const siblings = [get(nameField), get(`${kind}.${i}.accountName`), get(`${kind}.${i}.accountLast4`)];
+      if (siblings.every((v) => (v ?? "").trim() === "")) return "";
+      return current[kind][Number(i)]?.accountNumberFull ?? "";
+    }
     return posted;
   };
   return settingsValueFromForm("print", preservingGet);

@@ -10,6 +10,15 @@
 //   node --experimental-strip-types scripts/migrate-quote-terms-home.mts \
 //     --actor <admin-user-id> [--dry-run]
 //
+// NOTE (PR 7 review): on this desk the bare-node strip-types runner
+// cannot resolve the extensionless imports in this script's chain
+// (pre-existing — the seed/prune scripts share it). The proven
+// execution vehicle is the armed ops runner, which executes the same
+// module through the repo's test runner:
+//   RUN_QUOTE_TERMS_MIGRATION=1 MIGRATION_ACTOR_ID=<admin-user-id> \
+//   DATABASE_URL=<target-db-url> \
+//   npx vitest run tests/ops/migrate-quote-terms-home.ops.test.ts --project unit
+//
 // The acting Admin is REQUIRED: the run refuses to start without one,
 // and the two settings versions it writes (and their audit rows) carry
 // that actor.

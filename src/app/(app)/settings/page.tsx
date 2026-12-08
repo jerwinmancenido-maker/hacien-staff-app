@@ -27,6 +27,7 @@ import { TaxCalendarForm } from "./TaxCalendarForm";
 import { NumberingForm } from "./NumberingForm";
 import { PrintCompanyForm } from "./PrintCompanyForm";
 import { redactPrintForForm } from "@/lib/print/account-number";
+import { defaultQuoteTermsText } from "@/lib/print/quote-terms";
 import { WithholdingForm } from "./WithholdingForm";
 import { uploadMaxMb } from "@/lib/business-docs/sniff";
 import { saveSettingsAction, savePrintCompanyAction, saveWithholdingAction, saveBusinessAction, setBusinessActiveAction, savePaymentTermPresetsAction, revealAccountNumberAction } from "./actions";
@@ -144,7 +145,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               action={save("quotes")}
               fields={[
                 { name: "defaultValidityDays", label: "Quotes are valid for", kind: "number", value: s.quotes.defaultValidityDays, suffix: "days" },
-                { name: "quoteTerms", label: "Default quote terms & conditions", kind: "textarea", value: s.quotes.quoteTerms ?? "" },
+                // The field shows the EFFECTIVE text (the new home, or
+                // the legacy print leaf until the move completes) — what
+                // prints actually use. Saving makes the home
+                // authoritative (the quotes save clears the legacy leaf
+                // when it supersedes it).
+                { name: "quoteTerms", label: "Default quote terms & conditions", kind: "textarea", value: defaultQuoteTermsText(s) },
               ]}
             />
           </>
@@ -256,6 +262,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
         {section === "company" && (
           <PrintCompanyForm
+            // Remount on every new settings version: the form's row
+            // state is seeded from props, and a save that drops a row
+            // must not leave stale rows (or shifted masks) mounted.
+            key={snap.versionId}
             company={s.company}
             print={printForm.print}
             accountMasks={printForm.masks}

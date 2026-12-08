@@ -9,6 +9,7 @@ import { runAction } from "@/lib/actions";
 import { ROLES, type Role } from "@/lib/permissions";
 import { getSettingsSnapshot, saveSettings } from "@/lib/settings";
 import { printSectionValueFromForm, settingsValueFromForm } from "@/lib/settings/form";
+import { legacyClearDecision } from "@/lib/settings/quote-terms-migration";
 import { writeAudit } from "@/lib/audit";
 import { maskAccountLast4 } from "@/lib/print/account-number";
 import { isSettingsKey, paymentTermPresetsSchema } from "@/lib/settings/schema";
@@ -33,6 +34,36 @@ export async function saveSettingsAction(key: string, _prev: FormState, form: Fo
     });
     const result = await saveSettings({ key, value, userId: user.id, baseVersionId });
     if (!result.ok) return { values, fieldErrors: result.fieldErrors, message: "Fix the fields marked below." };
+    if (key === "quotes") {
+      // PR 7 review fix: the first quotes save after the O4 relocation
+      // makes the new home authoritative — when the save supersedes
+      // the legacy print leaf, clear that leaf in the same change, so
+      // a cleared home can never silently resurrect the old text (see
+      // legacyClearDecision for the exact rule; a genuine conflict is
+      // left for the operator migration). Best-effort: the quotes
+      // save has landed either way, and a lost race just leaves the
+      // fallback feeding prints until the next quotes save retries.
+      const asTerms = (v: unknown): string => {
+        const t = (v as { quoteTerms?: unknown } | null)?.quoteTerms;
+        return typeof t === "string" ? t : "";
+      };
+      const snap = await getSettingsSnapshot();
+      const legacyText = snap.settings.print.quoteTerms ?? "";
+      if (
+        legacyClearDecision({
+          legacyText,
+          homeBefore: asTerms(result.version.before),
+          homeAfter: asTerms(result.version.after),
+        })
+      ) {
+        await saveSettings({
+          key: "print",
+          value: { ...snap.settings.print, quoteTerms: "" },
+          userId: user.id,
+          baseVersionId: snap.versionId,
+        }).catch(() => undefined);
+      }
+    }
     revalidatePath("/", "layout");
     return { ok: true, message: result.changed ? `Saved as version ${result.version.version}. New documents use it from now on.` : "Nothing changed." };
   }, values);

@@ -93,6 +93,27 @@ export async function migrateQuoteTermsHome(
   return { status: "migrated", saves };
 }
 
+/**
+ * Whether a Quote terms save supersedes the legacy print leaf (PR 7
+ * review fix): the first save of the quotes section after the
+ * relocation makes the home authoritative, so the save also clears
+ * the legacy leaf — the admin has seen the field (the card displays
+ * the EFFECTIVE text, legacy included) and whatever they save is
+ * the intent. The clear fires only when the home held nothing before
+ * the save (the ordinary pre-migration state) or the saved home now
+ * equals the legacy text (a manual conflict resolution). A genuine
+ * conflict — home already held different text and still does — is
+ * left untouched for the operator migration's human decision.
+ */
+export function legacyClearDecision(input: {
+  legacyText: string;
+  homeBefore: string;
+  homeAfter: string;
+}): boolean {
+  if (input.legacyText === "") return false;
+  return input.homeBefore === "" || input.homeAfter === input.legacyText;
+}
+
 /** One-line operator summary of a migration report (never called with bank data — terms text only). */
 export function formatQuoteTermsMigrationReport(report: QuoteTermsMigrationReport): string {
   switch (report.status) {

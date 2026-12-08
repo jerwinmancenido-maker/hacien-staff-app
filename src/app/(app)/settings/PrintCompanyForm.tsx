@@ -367,7 +367,7 @@ export function PrintCompanyForm({
             >
               <p className="muted small">
                 Last 4 digits are always stored. Turn on &quot;Print full account number&quot; only for accounts
-                customers pay into.
+                customers pay into. To remove an account, clear its fields and save.
               </p>
               {bankRows.map((row, i) => (
                 <div key={`bank-${i}`} className="print-account-row">

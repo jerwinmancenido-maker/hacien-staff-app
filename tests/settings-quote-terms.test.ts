@@ -12,7 +12,7 @@ import {
   type SettingsStore,
   type SettingsVersionRecord,
 } from "@/lib/settings/service";
-import { migrateQuoteTermsHome } from "@/lib/settings/quote-terms-migration";
+import { legacyClearDecision, migrateQuoteTermsHome } from "@/lib/settings/quote-terms-migration";
 import { defaultQuoteTermsText } from "@/lib/print/quote-terms";
 
 /** In-memory store with the same contract as the Prisma one (tests/settings.test.ts pattern). */
@@ -100,6 +100,31 @@ describe("printSectionValueFromForm — a print save never wipes what the form d
     expect(value.banks[0]!.accountNumberFull).toBe("");
   });
 
+  it("a row whose visible fields were ALL cleared is being removed — its number is not preserved", () => {
+    // The removal gesture (PR 7 review fix): the parser drops the
+    // fully-blank row, so the saved section loses the account cleanly
+    // instead of resurrecting it behind an invisible value.
+    const value = printSectionValueFromForm(
+      getFrom(
+        printFormEntries({
+          "banks.0.bankName": "",
+          "banks.0.accountName": "",
+          "banks.0.accountLast4": "",
+        }),
+      ),
+      CURRENT_PRINT,
+    ) as { banks: unknown[] };
+    expect(value.banks).toEqual([]);
+  });
+
+  it("a partially-cleared row keeps its preserved number (its blank fields surface their own errors)", () => {
+    const value = printSectionValueFromForm(
+      getFrom(printFormEntries({ "banks.0.accountLast4": "" })),
+      CURRENT_PRINT,
+    ) as { banks: { accountNumberFull?: string }[] };
+    expect(value.banks[0]!.accountNumberFull).toBe("1111-2222-3333");
+  });
+
   it("a row beyond the stored ones has nothing to preserve", () => {
     const value = printSectionValueFromForm(
       getFrom(
@@ -134,6 +159,30 @@ describe("defaultQuoteTermsText — the single read for the default terms", () =
 
   it("empty everywhere reads empty", () => {
     expect(defaultQuoteTermsText(withTerms("", ""))).toBe("");
+  });
+});
+
+describe("legacyClearDecision — when a quotes save supersedes the legacy leaf", () => {
+  it("no legacy text → nothing to clear", () => {
+    expect(legacyClearDecision({ legacyText: "", homeBefore: "", homeAfter: "" })).toBe(false);
+    expect(legacyClearDecision({ legacyText: "", homeBefore: "B", homeAfter: "B" })).toBe(false);
+  });
+
+  it("home was empty (ordinary pre-migration state) → the save supersedes, whatever it set", () => {
+    expect(legacyClearDecision({ legacyText: "A", homeBefore: "", homeAfter: "A" })).toBe(true);
+    expect(legacyClearDecision({ legacyText: "A", homeBefore: "", homeAfter: "edited" })).toBe(true);
+    // Even a deliberate clear: the admin saw the effective text in the
+    // field and emptied it — the legacy leaf must not resurrect it.
+    expect(legacyClearDecision({ legacyText: "A", homeBefore: "", homeAfter: "" })).toBe(true);
+  });
+
+  it("a genuine conflict (home held different text and still does) is left for the operator migration", () => {
+    expect(legacyClearDecision({ legacyText: "A", homeBefore: "B", homeAfter: "B" })).toBe(false);
+    expect(legacyClearDecision({ legacyText: "A", homeBefore: "B", homeAfter: "C" })).toBe(false);
+  });
+
+  it("resolving the conflict by adopting the legacy text clears it", () => {
+    expect(legacyClearDecision({ legacyText: "A", homeBefore: "B", homeAfter: "A" })).toBe(true);
   });
 });
 
