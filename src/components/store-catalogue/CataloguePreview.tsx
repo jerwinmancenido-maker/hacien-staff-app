@@ -92,6 +92,7 @@ export function CataloguePreview({
               />
               <figcaption className="small faint">
                 {preview.photos[i]?.caption && <span style={{ display: "block" }}>{preview.photos[i]!.caption}</span>}
+                {preview.photos[i]?.isPrimary ? <span style={{ display: "block" }}>Main photo</span> : null}
                 {published ? preview.photos[i]?.url : "Publishes with the listing"}
               </figcaption>
             </figure>
@@ -113,12 +114,17 @@ export function CataloguePreview({
           </p>
           {preview.publicShortDescription && <p>{preview.publicShortDescription}</p>}
           {preview.publicLongDescription && <p style={{ whiteSpace: "pre-wrap" }}>{preview.publicLongDescription}</p>}
-          {(preview.slug || preview.seoTitle || preview.seoDescription || preview.searchTerms) && (
+          {(preview.slug || preview.previousSlugs.length > 0 || preview.seoTitle || preview.seoDescription || preview.searchTerms) && (
             <>
               <h3>Search listing</h3>
               <p className="small faint" style={{ marginBottom: 2 }}>
                 {preview.slug ? `haciensolutions.com/store/${preview.slug}` : "No slug yet — one is made when the listing is switched on."}
               </p>
+              {preview.previousSlugs.length > 0 ? (
+                <p className="small faint" style={{ marginBottom: 2 }}>
+                  Earlier addresses that now redirect here: {preview.previousSlugs.map((s) => `haciensolutions.com/store/${s}`).join(", ")}
+                </p>
+              ) : null}
               <p style={{ marginTop: 0, marginBottom: 2 }}>
                 <strong>{preview.seoTitle || "(no SEO title yet)"}</strong>
               </p>

@@ -83,7 +83,7 @@ function FaqForm({
           <input name="question" defaultValue={faq?.question ?? ""} maxLength={300} placeholder="e.g. Is installation included?" />
         </Field>
         <Field label="Answer" name="answer" error={e.answer} full>
-          <textarea name="answer" defaultValue={faq?.answer ?? ""} rows={3} placeholder="Answer for this product only, in HACIEN's own words." />
+          <textarea name="answer" defaultValue={faq?.answer ?? ""} rows={3} maxLength={2000} placeholder="Answer for this product only, in HACIEN's own words." />
         </Field>
       </div>
       <button type="submit" className="btn btn-secondary" disabled={pending}>

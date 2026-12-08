@@ -192,7 +192,7 @@ export function CatalogueEditForm({
             error={e.productSlug}
             hint={record.publishedAt ? "Slug locked while published — unpublish to change it." : "The store URL key. Left blank, one is made from the product name when the listing is switched on."}
           >
-            <input id="productSlug" name="productSlug" type="text" value={productSlug} onChange={(ev) => setProductSlug(ev.target.value)} readOnly={!!record.publishedAt} />
+            <input id="productSlug" name="productSlug" type="text" value={productSlug} onChange={(ev) => setProductSlug(ev.target.value)} readOnly={!!record.publishedAt} maxLength={140} />
           </Field>
           {canSeeInternal && itemDefaultPrice != null && (
             <div className="field">

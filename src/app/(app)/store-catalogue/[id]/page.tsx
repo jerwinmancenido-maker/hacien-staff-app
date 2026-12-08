@@ -40,14 +40,14 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
   const { id } = await params;
   const data = await getCatalogueEditData(id);
   if (!data) notFound();
-  const { record, issues, collisionChip } = data;
+  const { record, slugHistory, issues, collisionChip } = data;
   const item = record.item;
   const canEdit = can(user, "edit_data");
   const canApprove = can(user, "approve");
   const state = listingState(record, item);
   const snapshot = await getSettingsSnapshot();
   const vocabulary = snapshot.settings.storeCatalogue.categoryVocabulary;
-  const preview = cataloguePreview(record);
+  const preview = cataloguePreview({ ...record, slugHistory });
   const history = await getCatalogueHistory(id, user);
 
   const formRecord: CatalogueFormRecord = {
@@ -181,6 +181,7 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
         />
       </div>
 
+      {record.shelf !== "SUBSCRIPTIONS" ? (
       <div className="card">
         <CatalogueFaqs
           recordId={record.id}
@@ -188,6 +189,7 @@ export default async function StoreCatalogueEditPage({ params }: { params: Promi
           faqs={record.faqs.map((f) => ({ id: f.id, question: f.question, answer: f.answer, sortOrder: f.sortOrder }))}
         />
       </div>
+      ) : null}
 
       <div className="card">
         <CatalogueEditForm

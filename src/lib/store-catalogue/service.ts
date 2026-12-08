@@ -1697,9 +1697,13 @@ export class StoreCatalogueService {
     actor: CatalogueActor,
   ): Promise<StoreCatalogueFaq> {
     cap(input.question, 300, "The FAQ question");
+    cap(input.answer, 2000, "The FAQ answer");
     return db.$transaction(async (tx) => {
       await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
+      if (record.shelf === "SUBSCRIPTIONS") {
+        throw new CatalogueRuleError("FAQs belong to product listings \u2014 plans are not shown on the store, so they do not carry FAQs.");
+      }
       const existing = input.id ? record.faqs.find((f) => f.id === input.id) : undefined;
       if (input.id && !existing) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
       const postSaveFaqs = existing
@@ -1725,6 +1729,9 @@ export class StoreCatalogueService {
     await db.$transaction(async (tx) => {
       await lockCatalogueEntry(tx, recordId);
       const record = await loadRecord(tx, recordId);
+      if (record.shelf === "SUBSCRIPTIONS") {
+        throw new CatalogueRuleError("FAQs belong to product listings \u2014 plans are not shown on the store, so they do not carry FAQs.");
+      }
       const existing = record.faqs.find((f) => f.id === faqId);
       if (!existing) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");
       await this.assertChildScrubClear(tx, record, {
@@ -1769,6 +1776,9 @@ export class StoreCatalogueService {
         include: { specs: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, photos: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, faqs: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }, item: true },
       });
       if (!record) throw new CatalogueRuleError("That catalogue record no longer exists.");
+      if (record.shelf === "SUBSCRIPTIONS") {
+        throw new CatalogueRuleError("FAQs belong to product listings \u2014 plans are not shown on the store, so they do not carry FAQs.");
+      }
       const ordered = [...record.faqs].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
       const idx = ordered.findIndex((f) => f.id === faqId);
       if (idx < 0) throw new CatalogueRuleError("That FAQ no longer exists. Reload and try again.");

@@ -103,6 +103,15 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
     expect(await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: record.id } })).toBe(auditsAtBottom);
     // A swap of a row that does not exist is a plain-words refusal.
     await expect(svc.swapFaqOrder(record.id, "no-such-faq", "up", admin)).rejects.toThrowError(/no longer exists/);
+    // A duplicated sortOrder pair (the PR #526 wedge shape) heals in
+    // one swap with exactly one stamp: all rows forced to 0, one swap
+    // renumbers to [0, 1, 2].
+    await db.storeCatalogueFaq.updateMany({ where: { catalogueItemId: record.id }, data: { sortOrder: 0 } });
+    const seqBeforeDup = (await svc.getRecord(record.id))!.syncSeq;
+    expect(await svc.swapFaqOrder(record.id, alpha.id, "down", admin)).toBe(true);
+    fresh = await svc.getRecord(record.id);
+    expect(fresh!.faqs.map((f) => f.sortOrder)).toEqual([0, 1, 2]);
+    expect(fresh!.syncSeq).toBe(seqBeforeDup + 1n);
   });
 
   it("the swap renumbers every row to its sequential position (healing gaps and crossed orders)", async () => {
@@ -139,8 +148,12 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
     await svc.upsertFaq(record.id, { question: "Is installation included?", answer: "Installation is quoted separately." }, admin);
     await svc.upsertFaq(record.id, { question: "What colours?", answer: "Black only." }, admin);
 
+    await db.storeCatalogueSlugHistory.create({
+      data: { catalogueItemId: record.id, slug: "legacy-printpro", wasPublished: true, retiredAt: new Date(Date.now() - 86_400_000) },
+    });
+    const slugHistory = await db.storeCatalogueSlugHistory.findMany({ where: { catalogueItemId: record.id } });
     const fresh = await svc.getRecord(record.id);
-    const preview = cataloguePreview(fresh!);
+    const preview = cataloguePreview({ ...fresh!, slugHistory });
     if (preview.shelf !== "products") throw new Error("expected a products preview");
     const json = JSON.stringify(preview);
     expect(json).not.toContain(`DETAILS-MARKER-${t}`);
@@ -154,6 +167,7 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
         "model",
         "name",
         "photos",
+        "previousSlugs",
         "priceState",
         "publicLongDescription",
         "publicShortDescription",
@@ -186,6 +200,9 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
     expect(preview.photos[0]!.caption).toBe("The widget, front view.");
     expect(preview.photos[0]!.isPrimary).toBe(true);
     expect(json).not.toContain("storageKey");
+    // previousSlugs crosses under the feed's rule (published,
+    // unconsumed, deduped, never the current slug).
+    expect(preview.previousSlugs).toEqual(["legacy-printpro"]);
 
     // The rendered panel carries the new public content — and no
     // marker — for a staff viewer.
@@ -200,8 +217,23 @@ describe.skipIf(!hasDb)("store catalogue E3 (db)", () => {
     expect(html).toContain("Installation is quoted separately.");
     expect(html).toContain(`Widget ${seoTag} — HACIEN`);
     expect(html).toContain("The widget, front view.");
+    expect(html).toContain("Main photo");
+    expect(html).toContain("legacy-printpro");
     expect(html).not.toContain(`DETAILS-MARKER-${t}`);
     expect(html).not.toContain(`SOURCE-MARKER-${t}`);
+  });
+
+  it("caps the FAQ answer and refuses FAQ writes on a Shelf-2 plan", async () => {
+    const admin = await makeUser("costs");
+    const { record } = await makeProductRecord(admin);
+    await expect(svc.upsertFaq(record.id, { question: "Long answer?", answer: "x".repeat(2001) }, admin)).rejects.toThrow(/FAQ answer is too long/);
+    const ok = await svc.upsertFaq(record.id, { question: "Long answer?", answer: "x".repeat(2000) }, admin);
+    expect(ok.answer.length).toBe(2000);
+
+    const plan = await svc.createRecord({ shelf: "SUBSCRIPTIONS", planName: `E3 Plan ${tag()}` } as never, admin);
+    await expect(svc.upsertFaq(plan.id, { question: "Q?", answer: "A." }, admin)).rejects.toThrow(/product listings/);
+    await expect(svc.swapFaqOrder(plan.id, "any", "up", admin)).rejects.toThrow(/product listings/);
+    await expect(svc.deleteFaq(plan.id, "any", admin)).rejects.toThrow(/product listings/);
   });
 
   it("an FAQ naming a supplier is refused on a published record (the child scrub covers FAQs)", async () => {

@@ -180,6 +180,7 @@ describe.skipIf(!hasDb)("store catalogue PR 4 (db)", () => {
         "model",
         "name",
         "photos",
+        "previousSlugs",
         "priceState",
         "publicLongDescription",
         "publicShortDescription",

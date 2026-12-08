@@ -19,7 +19,8 @@
 // priceState / availability, price in integer centavos (converted
 // exactly from the Decimal's fixed-point string — no floats).
 
-import type { Item, StoreCatalogueFaq, StoreCatalogueItem, StoreCataloguePhoto, StoreCatalogueSpec } from "@prisma/client";
+import type { Item, StoreCatalogueFaq, StoreCatalogueItem, StoreCataloguePhoto, StoreCatalogueSlugHistory, StoreCatalogueSpec } from "@prisma/client";
+import { previousSlugsOf } from "./sync-feed";
 
 export type CataloguePreviewSpec = { label: string; value: string; highlight: boolean };
 
@@ -43,6 +44,7 @@ export type ProductsPreview = {
   specs: CataloguePreviewSpec[];
   photos: CataloguePreviewPhoto[];
   slug: string | null;
+  previousSlugs: string[];
   seoTitle: string | null;
   seoDescription: string | null;
   searchTerms: string | null;
@@ -70,6 +72,9 @@ type PreviewRecord = StoreCatalogueItem & {
   specs: StoreCatalogueSpec[];
   photos: StoreCataloguePhoto[];
   faqs: StoreCatalogueFaq[];
+  // Optional: the edit page passes the record's slug history so the
+  // panel can show previousSlugs (§6.1); absent it, the set is empty.
+  slugHistory?: StoreCatalogueSlugHistory[];
   item: Item | null;
 };
 
@@ -135,6 +140,7 @@ export function cataloguePreview(record: PreviewRecord): CataloguePreview {
     specs,
     photos,
     slug: record.productSlug,
+    previousSlugs: record.slugHistory ? previousSlugsOf({ ...record, slugHistory: record.slugHistory }) : [],
     seoTitle: record.seoTitle,
     seoDescription: record.seoDescription,
     searchTerms: record.searchTerms,
