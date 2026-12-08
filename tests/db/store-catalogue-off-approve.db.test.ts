@@ -141,7 +141,7 @@ run("served-OFF approve gate — the service method (svc.setIntentOff)", () => {
     expect(fresh.showOnWebsite).toBe(false);
     expect(fresh.syncSeq).toBeGreaterThan(published.syncSeq); // the served-set exit stamped
     const changes = await changeRows(record.id);
-    const exit = changes[changes.length - 1];
+    const exit = changes[changes.length - 1]!;
     expect(exit.served).toBe(false); // the tombstone the website pull will serve
     expect(exit.syncSeq).toBe(fresh.syncSeq);
   });
