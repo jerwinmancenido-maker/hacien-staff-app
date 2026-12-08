@@ -220,6 +220,13 @@ export function PrintCompanyForm({
         className="print-company-form"
         onSubmit={(ev) => {
           ev.preventDefault();
+          // PR 7 scenario-hunt fix (1h): an Enter-key submit while a
+          // save is in flight must not reopen the confirm dialog —
+          // confirming it would dispatch a duplicate save whose stale
+          // version pin overwrites the success message with a spurious
+          // conflict. The save button is locked while pending; the
+          // form-level submit now is too.
+          if (pending) return;
           setConfirming(true);
         }}
         onInput={(ev) => {

@@ -12,7 +12,7 @@ import { printSectionValueFromForm, settingsValueFromForm } from "@/lib/settings
 import { legacyClearDecision } from "@/lib/settings/quote-terms-migration";
 import { writeAudit } from "@/lib/audit";
 import { maskAccountLast4 } from "@/lib/print/account-number";
-import { isSettingsKey, paymentTermPresetsSchema } from "@/lib/settings/schema";
+import { isSettingsKey, paymentTermPresetsSchema, settingsSections } from "@/lib/settings/schema";
 import { saveWithholdingRates } from "@/lib/services/withholding";
 import { saveBusiness, setBusinessActive } from "@/lib/services/businesses";
 import { createUser, resendInvite, setUserActive, updateUser, userSchema } from "@/lib/services/users";
@@ -116,11 +116,30 @@ export async function savePrintCompanyAction(_prev: FormState, form: FormData): 
       ...(settingsValueFromForm("company", get) as Record<string, unknown>),
       logoStorageKey,
     };
+    const printValue = printSectionValueFromForm(get, snap.settings.print);
+
+    // PR 7 scenario-hunt fix (1g): validate BOTH sections before
+    // committing either. The two saves are separate transactions, so
+    // validating only at save time let a print-side validation error
+    // land AFTER the company half had already committed — a silent
+    // partial save whose retry then died on the version pin the
+    // first half had moved. The schemas and error mapping are the
+    // service's own, so the errors shown are identical; the saves
+    // below re-validate as before (a conflict can still occur, and
+    // is reported as one).
+    const companyCheck = settingsSections.company.safeParse(companyValue);
+    if (!companyCheck.success) {
+      return { values, fieldErrors: zodFieldErrors(companyCheck.error), message: "Fix the fields marked below." };
+    }
+    const printCheck = settingsSections.print.safeParse(printValue);
+    if (!printCheck.success) {
+      return { values, fieldErrors: zodFieldErrors(printCheck.error), message: "Fix the fields marked below." };
+    }
+
     const companyResult = await saveSettings({ key: "company", value: companyValue, userId: user.id, baseVersionId });
     if (!companyResult.ok) return { values, fieldErrors: companyResult.fieldErrors, message: "Fix the fields marked below." };
     baseVersionId = companyResult.version.id;
 
-    const printValue = printSectionValueFromForm(get, snap.settings.print);
     const printResult = await saveSettings({ key: "print", value: printValue, userId: user.id, baseVersionId });
     if (!printResult.ok) return { values, fieldErrors: printResult.fieldErrors, message: "Fix the fields marked below." };
 
