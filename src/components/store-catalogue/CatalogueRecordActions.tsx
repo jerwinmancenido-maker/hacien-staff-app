@@ -123,9 +123,21 @@ export function CatalogueRecordActions({
         ))}
       {canEdit &&
         (hidden ? (
-          <ActionButton id={id} action={unhideCatalogueAction} label="Unhide" />
+          <ActionButton
+            id={id}
+            action={unhideCatalogueAction}
+            label="Unhide"
+            disabled={published && !canApprove}
+            note={published && !canApprove ? "Only an Approver can unhide a published listing." : undefined}
+          />
         ) : (
-          <ActionButton id={id} action={hideCatalogueAction} label="Hide" />
+          <ActionButton
+            id={id}
+            action={hideCatalogueAction}
+            label="Hide"
+            disabled={published && !canApprove}
+            note={published && !canApprove ? "Only an Approver can hide a published listing." : undefined}
+          />
         ))}
     </div>
   );
