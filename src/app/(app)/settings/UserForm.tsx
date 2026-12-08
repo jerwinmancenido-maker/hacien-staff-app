@@ -4,7 +4,6 @@ import { useFormAction } from "@/components/useFormAction";
 import type { User } from "@prisma/client";
 import { Field } from "@/components/Field";
 import { FileInput } from "@/components/FileInput";
-import { FormActions } from "@/lib/settings/catalog/components";
 import { ROLE_LABELS, ROLES, rolesOf } from "@/lib/permissions";
 import type { FormState } from "@/lib/validation/forms";
 
@@ -21,6 +20,11 @@ export function UserForm({ user, action }: { user: User | null; action: (s: Form
   const current = user ? rolesOf(user) : ["STAFF"];
   return (
     <form ref={formRef} onSubmit={onSubmit} noValidate>
+        <div className="edit-topbar">
+          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
+            {pending ? "Saving…" : user ? "Save" : "Add user and send invite"}
+          </button>
+        </div>
       {state.message && (
         <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
           {state.message}
@@ -79,11 +83,6 @@ export function UserForm({ user, action }: { user: User | null; action: (s: Form
           </label>
         </div>
       </div>
-      <FormActions
-        submitLabel={pending ? "Saving…" : user ? "Save" : "Add user and send invite"}
-        busy={pending}
-        cancelHref="/settings?tab=users"
-      />
     </form>
   );
 }
