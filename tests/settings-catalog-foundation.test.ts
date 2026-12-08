@@ -101,6 +101,27 @@ describe("the plan's specs validate clean", () => {
   });
 });
 
+describe("the PR 4 specs bite under mutation (rule 2)", () => {
+  it("alerts: dropping the save bar's scopeLabel is caught", () => {
+    const spec = clone(ALERTS_SPEC);
+    const bar = spec.components.find((c) => c.component === "StickySaveBar")!;
+    delete bar.props!.scopeLabel;
+    expect(issuesText(spec)).toContain('missing required prop "scopeLabel"');
+  });
+  it("features: pointing the bar at an undeclared action is caught", () => {
+    const spec = featuresSpec("ACME");
+    const bar = spec.components.find((c) => c.component === "StickySaveBar")!;
+    bar.props!.action = "features.nope";
+    expect(issuesText(spec)).toContain('action "features.nope" is not declared');
+  });
+  it("identity: dropping a FieldRow label is caught", () => {
+    const spec = clone(IDENTITY_SPEC);
+    const row = spec.components.find((c) => c.component === "FieldRow")!;
+    delete row.props!.label;
+    expect(issuesText(spec)).toContain('missing required prop "label"');
+  });
+});
+
 describe("rule 2 bites (plan §8 PR 1 proof)", () => {
   it("fails on a deliberately non-catalog component name", () => {
     const spec = specWith([{ id: "x", component: "DataGrid", props: {} }]);

@@ -129,6 +129,8 @@ type Ctx = {
   onRevealValue?: (nodeId: string) => Promise<string | null> | string | null;
   /** Host-supplied remount key for the surface's save bar (PR 4). */
   barKey?: string;
+  /** The host form's save is in flight — the save bar's busy lock. */
+  saveBusy?: boolean;
 };
 
 type ViewProps = { node: SpecComponent; ctx: Ctx; groupKey?: string };
@@ -529,11 +531,20 @@ function DestructiveButtonView({ node, ctx }: ViewProps) {
 }
 
 function StickySaveBarView({ node, ctx }: ViewProps) {
-  // barKey: the host may key the bar by the saved version (SettingsForm
-  // passes the settings version id, PR 4) so a completed save remounts
-  // ONLY the bar — its dirty state resets while the surface's fields,
-  // uncontrolled, never remount (§3's survival rule; the §9.5 note).
-  return <StickySaveBar key={ctx.barKey ?? "save-bar"} scopeLabel={str(node.props?.scopeLabel)} />;
+  // barKey: the host keys the bar by its OWN completed saves
+  // (SettingsForm passes a per-form save counter, PR 4) so a completed
+  // save remounts ONLY this form's bar — its dirty state resets while
+  // the surface's fields, uncontrolled, never remount (§3's survival
+  // rule; the §9.5 note). The key must NOT be the settings version id:
+  // that id is page-global, and keying by it reset every card's bar on
+  // any card's save (PR 4 scenario hunt).
+  return (
+    <StickySaveBar
+      key={ctx.barKey ?? "save-bar"}
+      scopeLabel={str(node.props?.scopeLabel)}
+      busy={ctx.saveBusy ?? false}
+    />
+  );
 }
 
 function FormActionsView({ node, ctx }: ViewProps) {
@@ -809,6 +820,7 @@ export function SpecSurface({
   actionHandlers,
   onRevealValue,
   barKey,
+  saveBusy,
 }: {
   spec: SurfaceSpec;
   model: unknown;
@@ -817,6 +829,7 @@ export function SpecSurface({
   actionHandlers?: Record<string, () => unknown>;
   onRevealValue?: (nodeId: string) => Promise<string | null> | string | null;
   barKey?: string;
+  saveBusy?: boolean;
 }) {
   const issues = validateSpec(spec, SETTINGS_CATALOG);
   if (issues.length > 0) {
@@ -824,7 +837,7 @@ export function SpecSurface({
   }
   const byId = new Map(spec.components.map((c) => [c.id, c]));
   const childIds = new Set(spec.components.flatMap((c) => c.children ?? []));
-  const ctx: Ctx = { spec, model, byId, hostContent, actionHrefs, actionHandlers, onRevealValue, barKey };
+  const ctx: Ctx = { spec, model, byId, hostContent, actionHrefs, actionHandlers, onRevealValue, barKey, saveBusy };
   return (
     <>
       {spec.components

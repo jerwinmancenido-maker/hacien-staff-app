@@ -3,7 +3,7 @@
 // A settings section form. Saving asks "Change <setting>?" first, then creates
 // a new settings version on the server.
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SpecSurface } from "@/lib/settings/catalog/render";
@@ -102,6 +102,19 @@ export function SettingsForm({
   // keeps the top button exactly as built.
   const specHasBar = spec?.components.some((c) => c.component === "StickySaveBar") ?? false;
   const specModel = spec ? { ...model, errors: specErrorsModel(e) } : undefined;
+  // The save bar's remount key counts THIS form's completed saves
+  // (§9.5: a completed save resets the bar's dirty state). It must not
+  // be the settings version id: that id is page-global — every card on
+  // the section shares it — so keying by it reset every spec card's
+  // bar whenever any card saved, telling a card with unsaved edits
+  // that it was clean (PR 4 scenario hunt). A failed save (state.ok
+  // false) never counts, so the bar stays enabled over unsaved work.
+  const [saveCount, setSaveCount] = useState(0);
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (wasPending.current && !pending && state.ok) setSaveCount((c) => c + 1);
+    wasPending.current = pending;
+  }, [pending, state]);
 
   const valueOf = (f: FieldSpec) => {
     const echoed = state.values?.[f.name];
@@ -138,7 +151,7 @@ export function SettingsForm({
         <input type="hidden" name="baseVersionId" value={versionId} />
         <div className="form-grid">
           {spec ? (
-            <SpecSurface spec={spec} model={specModel} barKey={versionId} />
+            <SpecSurface spec={spec} model={specModel} barKey={String(saveCount)} saveBusy={pending} />
           ) : (
             fields.map((f, i) => {
             if (f.kind === "hidden") {

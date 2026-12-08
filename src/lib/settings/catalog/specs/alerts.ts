@@ -11,10 +11,11 @@
  * The events, labels and help texts come from ALERT_EVENTS — the same
  * constants the conventional form renders from — so the spec cannot
  * drift from the form's words. The model carries each rule's roles as
- * three booleans (roles.admin / roles.approver / roles.staff in the
- * model; "role.admin" in the posted name — the model is the renderer's
- * shape, the posted names are the form parser's, and the group root is
- * where they meet).
+ * three booleans (roles.admin / roles.approver / roles.staff). The
+ * posted names compose at render: the group's key ("goodsReceived",
+ * from its root) plus each field's dotted name as written in the spec
+ * — "enabled", "role.admin", "role.approver", "role.staff", "emails"
+ * — giving exactly the parser's names ("goodsReceived.role.admin").
  *
  * Save-scope check (§8): scopeLabel "Saves Email alerts only" ↔ the
  * card's save action writes the `alerts` settings key and nothing else.

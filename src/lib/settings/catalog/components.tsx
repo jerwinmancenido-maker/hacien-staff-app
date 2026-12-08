@@ -45,9 +45,19 @@ export function InlineNote({ text, tone = "muted" }: { text: string; tone?: "mut
 export function StickySaveBar({
   scopeLabel,
   submitLabel = "Save changes",
+  busy = false,
 }: {
   scopeLabel: string;
   submitLabel?: string;
+  /**
+   * The host form's save is in flight: the button locks and reads
+   * "Saving…" — the pending lock the conventional top save button has.
+   * (PR 4 review fix: without it, a second click during a save
+   * reopened the confirm dialog and dispatched a duplicate save with
+   * the stale version pin, overwriting the success message with a
+   * spurious conflict.)
+   */
+  busy?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [dirty, setDirty] = useState(false);
@@ -70,8 +80,8 @@ export function StickySaveBar({
   return (
     <div ref={ref} className="sticky-save-bar">
       <span className="small muted">{scopeLabel}</span>
-      <button type="submit" className="btn" disabled={!dirty}>
-        {submitLabel}
+      <button type="submit" className="btn" disabled={!dirty || busy}>
+        {busy ? "Saving…" : submitLabel}
       </button>
     </div>
   );

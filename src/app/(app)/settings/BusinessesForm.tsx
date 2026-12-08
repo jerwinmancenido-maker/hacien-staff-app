@@ -89,6 +89,10 @@ export function BusinessesForm({
         businesses.map((row) => <BusinessRowForm key={row.id} row={row} saveAction={saveAction} toggleAction={toggleAction} />)
       )}
 
+      {/* The add-row's fields use the app's Field (D5, PR 4): reserved
+          label space above each input. The per-row forms above keep
+          their inline label pattern on purpose — the PR 0 census
+          recorded that shape as this card's parity baseline. */}
       <form onSubmit={add.onSubmit} style={{ borderTop: "1px solid var(--border, #e5e7eb)", paddingTop: 12, marginTop: 6 }}>
         <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>
           Add a business
