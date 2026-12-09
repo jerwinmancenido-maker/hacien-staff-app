@@ -6,9 +6,10 @@
 // (catalog/specs/documents.ts, NUMBERING_SPEC) is its document of
 // record — and adopts the catalogue's StickySaveBar ("Saves
 // Numbering only"); the top save button steps aside (R-O1: one save
-// per card). The page remounts this form on every new settings
-// version, which resets the bar's dirty state after a save (the
-// PrintCompanyForm pattern).
+// per card). The bar is keyed by the settings version id, so a
+// completed save (which lands a new version) resets the bar's dirty
+// state — the form itself is NOT remounted, so the save's result
+// message stays on screen, exactly as it did with the top button.
 
 import { useCallback, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
@@ -167,7 +168,7 @@ export function NumberingForm({
             </tbody>
           </table>
         </div>
-        <StickySaveBar scopeLabel="Saves Numbering only" busy={pending} />
+        <StickySaveBar key={versionId} scopeLabel="Saves Numbering only" busy={pending} />
       </form>
       <ConfirmDialog
         open={confirming}

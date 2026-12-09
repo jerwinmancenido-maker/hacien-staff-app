@@ -152,11 +152,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
         {section === "documents" && (
           <NumberingForm
-            // Remount on every new settings version (the
-            // PrintCompanyForm precedent): the form's fields are
-            // seeded from props, and the adopted StickySaveBar's
-            // dirty state must reset when a save lands a new version.
-            key={snap.versionId}
             label={SETTINGS_LABELS.numbering}
             versionId={snap.versionId}
             action={save("numbering")}
