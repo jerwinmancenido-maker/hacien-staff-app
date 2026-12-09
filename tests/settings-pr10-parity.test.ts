@@ -424,6 +424,18 @@ describe("collections — parity (consistency sweep conversion)", () => {
     const value = settingsValueFromForm("collections", getter(posted));
     expect(settingsSections.collections.parse(value)).toEqual(COLLECTIONS);
   });
+
+  it("the row hint renders as a block (the sweep's 'daysDays' catch)", () => {
+    // Collections is the first spec field carrying BOTH a NumberField
+    // suffix and a FieldRow hint: rendered inline, the hint ran
+    // straight on from the suffix ("daysDays after due date…"). The
+    // renderer's hint is a block div with the conventional .hint
+    // styling, like the conventional field's own hint div.
+    const render = readFileSync("src/lib/settings/catalog/render.tsx", "utf8");
+    expect(render).toContain('<div className="hint">{hint}</div>');
+    const html = specCollections(COLLECTIONS);
+    expect(html).toContain('<div class="hint">Days after due date before a balance is marked overdue.</div>');
+  });
 });
 
 // ------------------------------------------------------------- payment term presets (census card)

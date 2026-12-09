@@ -328,7 +328,11 @@ function FieldRowView({ node, ctx, groupKey }: ViewProps) {
           {error}
         </span>
       ) : hint ? (
-        <span className="small muted">{hint}</span>
+        // A block, like the conventional field's hint div (.field
+        // .hint): inline it would run straight on from a NumberField
+        // suffix ("daysDays after...", caught on the Collections card
+        // in PR 10's sweep).
+        <div className="hint">{hint}</div>
       ) : null}
     </div>
   );
