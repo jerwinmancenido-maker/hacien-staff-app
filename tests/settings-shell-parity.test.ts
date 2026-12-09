@@ -50,7 +50,7 @@ const GOLDEN_SECTIONS = [
   { key: "booklet", label: "Invoice booklet", help: "Booklet invoice numbers and how collections are recorded." },
   { key: "businesses", label: "Businesses", help: "Other businesses whose transactions you record in this app. Their orders stay out of this company's sales, Books and tax." },
   { key: "users", label: "Users and roles", help: "Who can sign in, and what each person may do." },
-  { key: "api-keys", label: "API keys", help: "Keys for other software using /api/v1. Every key acts as the API / Bot user; the full key is shown once, at creation." },
+  { key: "api-keys", label: "API keys", help: "Keys for other software using /api/v1." },
   { key: "audit", label: "Audit log", help: "Every change, sign-in and settings save, plus past settings versions. Records are never deleted." },
 ] as const;
 
