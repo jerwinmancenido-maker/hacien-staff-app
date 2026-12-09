@@ -292,16 +292,30 @@ export function MoneyField({
           const next = e.target.value;
           // Live regrouping (PR 8): the planner reformats the digit
           // stream and names the caret to restore; when it declines
-          // (paste/drop, non-money-shaped text) the typed text stands
-          // exactly as entered, as before.
-          const plan = planMoneyEdit(
-            textRef.current,
-            next,
-            e.target.selectionStart ?? next.length,
-            (e.nativeEvent as InputEvent).inputType ?? "",
-          );
+          // (paste/drop, non-money-shaped text, a mis-grouped string
+          // standing in the field, an IME composition in progress)
+          // the typed text stands exactly as entered, as before.
+          const native = e.nativeEvent as InputEvent;
+          const plan = native.isComposing
+            ? null
+            : planMoneyEdit(
+                textRef.current,
+                next,
+                e.target.selectionStart ?? next.length,
+                native.inputType ?? "",
+              );
           const shown = plan ? plan.text : next;
-          if (plan) pendingCaretRef.current = plan.caret;
+          if (plan && plan.text === textRef.current) {
+            // The regrouped text equals the current state (a typed
+            // comma is the common case): React would bail out of the
+            // re-render, leaving the browser's raw edit — the stray
+            // comma and the caret past it — standing in the box.
+            // Correct the DOM here in the handler instead.
+            e.target.value = plan.text;
+            e.target.setSelectionRange(plan.caret, plan.caret);
+          } else if (plan) {
+            pendingCaretRef.current = plan.caret;
+          }
           setText(shown);
           const parsed = Money.tryParse(shown);
           if (parsed) {

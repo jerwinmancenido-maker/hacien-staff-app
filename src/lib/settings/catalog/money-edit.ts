@@ -17,6 +17,17 @@
  * - A PASTE (or drop) bypasses the planner entirely (null): a
  *   mis-grouped paste is a typo Money.parse refuses at blur/submit,
  *   never something to silently reinterpret digit-by-digit here.
+ *   The same holds for every non-typing input (replacement text,
+ *   undo/redo, composition inserts): only insertText and the two
+ *   delete directions are ever regrouped.
+ * - The text BEFORE the edit must itself be canonically grouped.
+ *   After a declined paste the field can hold a mis-grouped string
+ *   ("12,34"); regrouping the next keystroke from it would launder
+ *   that refused text into a different, postable amount (and the
+ *   separator-deletion branch would spend a digit the user never
+ *   touched). The planner declines instead — the settled PR 1
+ *   refuse/revert path owns the field until the user clears it or
+ *   corrects it with their own edits.
  * - Text holding anything but digits, grouping commas and at most one
  *   dot (letters, a sign, a second dot) is not money-shaped: null, and
  *   the component keeps its PR 1 path — show as typed, flag invalid,
@@ -27,7 +38,10 @@
  * caret with the number unchanged — a dead keystroke. The planner
  * instead removes the digit BEFORE the comma (backspace) or AFTER it
  * (forward delete), which is what money inputs do and what a person
- * means by the gesture.
+ * means by the gesture. The caret follows the gesture: backspace
+ * pulls it back over the spent digit; forward delete leaves it at
+ * its text index, in front of the digit that slides into the spent
+ * digit's place.
  */
 
 export type MoneyEditPlan = { text: string; caret: number };
@@ -49,6 +63,20 @@ function streamOf(text: string): Stream | null {
 
 function groupInt(int: string): string {
   return int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/**
+ * True when `text`'s integer part carries its commas exactly where
+ * canonical grouping puts them (or has none). The component's own
+ * formatted output always qualifies; a declined paste like "12,34"
+ * or "1,23,456" does not.
+ */
+function isCanonicallyGrouped(text: string): boolean {
+  const intRaw = text.split(".")[0] ?? "";
+  if (!intRaw.includes(",")) return true;
+  const digits = intRaw.replace(/,/g, "");
+  if (!/^\d+$/.test(digits)) return false;
+  return groupInt(digits) === intRaw;
 }
 
 function formatStream(s: Stream): string {
@@ -82,13 +110,21 @@ export function planMoneyEdit(
   caret: number,
   inputType: string,
 ): MoneyEditPlan | null {
-  if (inputType === "insertFromPaste" || inputType === "insertFromDrop") return null;
+  if (
+    inputType !== "insertText" &&
+    inputType !== "deleteContentBackward" &&
+    inputType !== "deleteContentForward"
+  ) {
+    return null;
+  }
+  if (!isCanonicallyGrouped(prev)) return null;
   const nextStream = streamOf(next);
   if (!nextStream) return null;
 
   const sigBefore = significantCount(next.slice(0, Math.max(0, caret)));
   let stream = nextStream;
   let sig = sigBefore;
+  let caretIndex: number | null = null;
 
   // A one-character deletion that removed ONLY a comma (the digit
   // stream is unchanged) is a separator deletion: spend the keystroke
@@ -116,11 +152,19 @@ export function planMoneyEdit(
       } else if (inputType === "deleteContentForward" && intDigitsBeforeCaret < nextStream.int.length) {
         const at = intDigitsBeforeCaret;
         stream = { ...nextStream, int: nextStream.int.slice(0, at) + nextStream.int.slice(at + 1) };
-        sig = sigBefore;
+        // Forward delete removes only at/after the caret (the comma
+        // by the browser, the spent digit here), so the caret keeps
+        // its text index — it stays in front of the digit that slides
+        // into the spent digit's place instead of being pushed past
+        // it by the significant-count rule.
+        caretIndex = caret;
       }
     }
   }
 
   const text = formatStream(stream);
-  return { text, caret: caretAfter(text, sig) };
+  return {
+    text,
+    caret: caretIndex !== null ? Math.min(caretIndex, text.length) : caretAfter(text, sig),
+  };
 }

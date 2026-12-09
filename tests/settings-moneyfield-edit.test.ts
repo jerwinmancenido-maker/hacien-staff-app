@@ -11,6 +11,12 @@
  * - A paste/drop is never reinterpreted (null): Money.parse's
  *   grouping rule refuses a mis-grouped paste at blur/submit, and
  *   this planner must not launder it into a different number.
+ * - Nor may a LATER keystroke launder it: when the text already in
+ *   the field is not canonically grouped (a declined paste standing
+ *   as typed), every edit declines until the user clears or corrects
+ *   it — the separator-deletion branch must never spend a digit on
+ *   behalf of a refused string. Only typing input types regroup;
+ *   replacement text, undo/redo and composition inserts decline too.
  * - Text that is not money-shaped (letters, a sign, a second dot)
  *   declines (null) and keeps the component's PR 1 path.
  */
@@ -69,10 +75,18 @@ describe("planMoneyEdit — separator deletion spends the digit", () => {
   });
 
   it("forward-delete just before a comma deletes the digit after it", () => {
+    // The caret keeps its text index (3): forward delete removes only
+    // at/after the caret, so it stays in front of the digit that
+    // slides into the spent digit's place — never pushed past it.
     expect(planMoneyEdit("500,000", "500000", 3, forwardDelete)).toEqual({
       text: "50,000",
-      caret: 4,
+      caret: 3,
     });
+    expect(planMoneyEdit("500,000,000", "500,000000", 7, forwardDelete)).toEqual({
+      text: "50,000,000",
+      caret: 7,
+    });
+    expect(planMoneyEdit("1,000", "1000", 1, forwardDelete)).toEqual({ text: "100", caret: 1 });
   });
 
   it("backspacing a plain digit regroups around the caret as usual", () => {
@@ -94,5 +108,34 @@ describe("planMoneyEdit — declines what is not its to reformat", () => {
     expect(planMoneyEdit("100.5", "100.5.", 6, type)).toBeNull();
     expect(planMoneyEdit("", "-500", 4, type)).toBeNull();
     expect(planMoneyEdit("500", "5 00", 4, type)).toBeNull();
+  });
+
+  it("declines every edit while a mis-grouped string stands in the field", () => {
+    // The paste itself was declined; the field shows "12,34" as typed
+    // and Money.parse refuses it. Typing on must not regroup it into
+    // the valid "12,345" — that reading is the system's, not the
+    // user's. The planner stays out; the PR 1 path owns the field.
+    expect(planMoneyEdit("12,34", "12,345", 5, type)).toBeNull();
+    expect(planMoneyEdit("12,34", "129,34", 3, type)).toBeNull();
+    expect(planMoneyEdit("1,23,456", "1,23,4567", 8, type)).toBeNull();
+    // Backspace over the declined string's comma must NOT spend the
+    // neighbouring digit (which would post ₱234 for a refused text):
+    // the planner declines and the user's own keystroke — removing
+    // the comma, leaving "1234" — is judged by Money.parse as typed.
+    expect(planMoneyEdit("12,34", "1234", 2, backspace)).toBeNull();
+    expect(planMoneyEdit("12,34", "1234", 2, forwardDelete)).toBeNull();
+  });
+
+  it("declines non-typing input types even between well-formed texts", () => {
+    expect(planMoneyEdit("500,000", "500,000", 7, "historyUndo")).toBeNull();
+    expect(planMoneyEdit("500,000", "500,000", 7, "historyRedo")).toBeNull();
+    expect(planMoneyEdit("500,000", "500,000", 7, "insertReplacementText")).toBeNull();
+    expect(planMoneyEdit("500,000", "500,000", 7, "insertCompositionText")).toBeNull();
+    expect(planMoneyEdit("500,000", "500,000", 7, "")).toBeNull();
+  });
+
+  it("still plans from a canonically grouped previous text", () => {
+    expect(planMoneyEdit("1,234", "1,2345", 6, type)).toEqual({ text: "12,345", caret: 6 });
+    expect(planMoneyEdit("12,345", "12,345", 6, type)).toEqual({ text: "12,345", caret: 6 });
   });
 });
