@@ -18,9 +18,18 @@
  * the posted value).
  */
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { Money } from "@/lib/money";
+import { planMoneyEdit } from "./money-edit";
 import { settingsLeafLabel } from "@/lib/settings/labels";
 import { auditDisplayValue } from "@/lib/audit-display";
 import { readableDiffValue } from "@/components/DiffView";
@@ -145,12 +154,18 @@ export function FormActions({
 /**
  * A peso amount input backed by the Money value object. The visible
  * input shows the formatted amount (thousands separators, the peso
- * decimal rule) at rest; while editing it shows what was typed; on
- * blur it reformats from the parsed value. The hidden input carries
- * the field's posted name and the RAW peso string ("3000000",
- * "100.50") — the form payload is byte-identical to a plain number
- * input's. An edit that does not parse as money never moves the
- * posted value.
+ * decimal rule) at rest AND while editing: each keystroke regroups
+ * the digits live, with the caret kept after the same digit it was
+ * after before the reformat (money-edit.ts, PR 8 — plan §5 #18's
+ * "separators while editing", §9.5's named component behaviour).
+ * Edits the planner declines — a paste/drop, or text that is not
+ * money-shaped — keep the typed text as-is until blur, so a
+ * mis-grouped paste is still refused by Money.parse, never
+ * reinterpreted. On blur the text reformats from the parsed value.
+ * The hidden input carries the field's posted name and the RAW peso
+ * string ("3000000", "100.50") — the form payload is byte-identical
+ * to a plain number input's. An edit that does not parse as money
+ * never moves the posted value.
  */
 export function MoneyField({
   name,
@@ -199,6 +214,10 @@ export function MoneyField({
   const [invalid, setInvalid] = useState(false);
   const touched = useRef(false);
   const hiddenRef = useRef<HTMLInputElement>(null);
+  const visibleRef = useRef<HTMLInputElement>(null);
+  // The caret the in-edit planner asked to restore after the
+  // reformat renders (null = leave the caret alone).
+  const pendingCaretRef = useRef<number | null>(null);
   const textRef = useRef(text);
   const rawRef = useRef(raw);
   // Keep the refs current from an effect (never during render): the
@@ -206,6 +225,17 @@ export function MoneyField({
   useEffect(() => {
     textRef.current = text;
     rawRef.current = raw;
+  });
+
+  // Restore the planner's caret before paint, so a regrouped value
+  // never flashes the caret at the end of the input first.
+  useLayoutEffect(() => {
+    const caret = pendingCaretRef.current;
+    pendingCaretRef.current = null;
+    if (caret === null) return;
+    const input = visibleRef.current;
+    if (!input || document.activeElement !== input) return;
+    input.setSelectionRange(caret, caret);
   });
 
   useEffect(() => {
@@ -250,6 +280,7 @@ export function MoneyField({
     <>
       <input ref={hiddenRef} type="hidden" name={name} value={raw} readOnly />
       <input
+        ref={visibleRef}
         type="text"
         inputMode="decimal"
         id={id}
@@ -259,12 +290,38 @@ export function MoneyField({
         onChange={(e) => {
           touched.current = true;
           const next = e.target.value;
-          setText(next);
-          const parsed = Money.tryParse(next);
+          // Live regrouping (PR 8): the planner reformats the digit
+          // stream and names the caret to restore; when it declines
+          // (paste/drop, non-money-shaped text, a mis-grouped string
+          // standing in the field, an IME composition in progress)
+          // the typed text stands exactly as entered, as before.
+          const native = e.nativeEvent as InputEvent;
+          const plan = native.isComposing
+            ? null
+            : planMoneyEdit(
+                textRef.current,
+                next,
+                e.target.selectionStart ?? next.length,
+                native.inputType ?? "",
+              );
+          const shown = plan ? plan.text : next;
+          if (plan && plan.text === textRef.current) {
+            // The regrouped text equals the current state (a typed
+            // comma is the common case): React would bail out of the
+            // re-render, leaving the browser's raw edit — the stray
+            // comma and the caret past it — standing in the box.
+            // Correct the DOM here in the handler instead.
+            e.target.value = plan.text;
+            e.target.setSelectionRange(plan.caret, plan.caret);
+          } else if (plan) {
+            pendingCaretRef.current = plan.caret;
+          }
+          setText(shown);
+          const parsed = Money.tryParse(shown);
           if (parsed) {
             setRaw(parsed.toPesosString());
             setInvalid(false);
-          } else if (next.trim() === "") {
+          } else if (shown.trim() === "") {
             setInvalid(false);
           } else {
             setInvalid(true);
@@ -292,6 +349,59 @@ export function MoneyField({
         <span className="error small">Not a valid amount — the last valid value is kept.</span>
       ) : null}
     </>
+  );
+}
+
+// ---- LinesField (§5 #21) --------------------------------------------------
+
+/**
+ * A multi-line text field whose height fits its content (O9): the box
+ * grows with the text instead of sitting at a fixed ~200px, with the
+ * spec's `rows` as the floor (the catalog default is the plan's
+ * min-3-lines rule). Uncontrolled like every field here — the DOM
+ * owns the typed text; the fit runs on mount, on input and on window
+ * resize (a narrower column wraps the same lines longer, so the fit
+ * is width-aware). The height is set in border-box terms:
+ * scrollHeight measures content + padding, so the border allowance
+ * (offsetHeight - clientHeight, the two 1px borders) is added back —
+ * an exact fit means no phantom scrollbar and no clipped last line.
+ */
+export function LinesField({
+  name,
+  id,
+  defaultValue,
+  rows = 3,
+}: {
+  /** The posted field name (group-composed by the renderer). */
+  name: string;
+  /** The textarea's id (a FieldRow label points at it). */
+  id?: string;
+  defaultValue?: string;
+  /** The minimum height, in lines; the box grows past it. */
+  rows?: number;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const borders = el.offsetHeight - el.clientHeight;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + borders}px`;
+  }, []);
+  useEffect(() => {
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [fit]);
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      name={name}
+      defaultValue={defaultValue ?? ""}
+      rows={rows}
+      onInput={fit}
+    />
   );
 }
 

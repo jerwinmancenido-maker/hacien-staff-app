@@ -20,7 +20,10 @@ import { ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
 import { IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
 import { alertsModel, featuresModel, identityModel } from "./company-model";
 import { taxYearTabSpec } from "@/lib/settings/catalog/specs/tax-year";
+import { approvalTabSpec } from "@/lib/settings/catalog/specs/approval";
+import { LISTS_TAB_SPEC } from "@/lib/settings/catalog/specs/lists";
 import { taxYearModel } from "./tax-model";
+import { approvalModel, listsModel } from "@/app/(app)/settings/quote-terms-model";
 import { BOOKLET_TAB_SPEC } from "@/lib/settings/catalog/specs/booklet";
 import { bookletModel } from "./booklet-model";
 import { TaxCalendarForm } from "./TaxCalendarForm";
@@ -125,18 +128,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               label={SETTINGS_LABELS.approval}
               versionId={snap.versionId}
               action={save("approval")}
-              fields={[
-                { name: "marginBelowPct", label: "Needs approval if margin is below", kind: "number", value: s.approval.marginBelowPct, suffix: "%" },
-                { name: "totalAbove", label: "Needs approval if total is above", kind: "number", value: s.approval.totalAbove, prefix: "₱", hint: `Now ${formatPeso(s.approval.totalAbove)}` },
-                {
-                  name: "poTotalAbove",
-                  label: "PO needs Approver/Admin if total is above",
-                  kind: "number",
-                  value: s.approval.poTotalAbove,
-                  prefix: "₱",
-                  hint: `At ${formatPeso(s.approval.poTotalAbove)} or less: no approval step. Strictly above: Approver/Admin sign-off (Admin may self-approve; Approver may not). Applies to new POs; each PO keeps the limit from when it was created.`,
-                },
-              ]}
+              spec={approvalTabSpec(
+                `Now ${formatPeso(s.approval.totalAbove)}`,
+                `At ${formatPeso(s.approval.poTotalAbove)} or less: no approval step. Strictly above: Approver/Admin sign-off (Admin may self-approve; Approver may not). Applies to new POs; each PO keeps the limit from when it was created.`,
+              )}
+              model={approvalModel(s.approval)}
             />
             <SettingsForm
               title="Quote defaults"
@@ -337,12 +333,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             label={SETTINGS_LABELS.lists}
             versionId={snap.versionId}
             action={save("lists")}
-            fields={[
-              { name: "paymentTerms", label: "Payment terms options", kind: "lines", value: s.lists.paymentTerms, hint: "One per line." },
-              { name: "contactRoles", label: "Contact roles", kind: "lines", value: s.lists.contactRoles, hint: "One per line." },
+            spec={LISTS_TAB_SPEC}
+            model={listsModel(s.lists)}
+            hiddenFields={[
               // Carried invisibly so saving the plain lists never resets the
               // presets edited in the card below (parsed in settings/form.ts).
-              { name: "paymentTermPresets", label: "Payment term presets", kind: "hidden", value: JSON.stringify(s.lists.paymentTermPresets) },
+              { name: "paymentTermPresets", value: JSON.stringify(s.lists.paymentTermPresets) },
             ]}
           />
         )}
