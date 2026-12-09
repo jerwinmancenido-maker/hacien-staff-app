@@ -33,6 +33,11 @@ function groupModel(
   };
 }
 
+/** Collections (PR 10): the stored collections section, verbatim. */
+export function collectionsModel(collections: Settings["collections"]): Record<string, unknown> {
+  return { collections: { ...collections } };
+}
+
 export function bookletModel(booklet: Settings["invoiceBooklet"]): Record<string, unknown> {
   return {
     booklet: {

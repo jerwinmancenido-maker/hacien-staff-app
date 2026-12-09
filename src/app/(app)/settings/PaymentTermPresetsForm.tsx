@@ -10,6 +10,7 @@
 import { useCallback, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { StickySaveBar } from "@/lib/settings/catalog/components";
 import type { PaymentTermPreset } from "@/lib/settings/schema";
 import type { FormState } from "@/lib/validation/forms";
 
@@ -65,9 +66,6 @@ export function PaymentTermPresetsForm({
       >
         <div className="edit-topbar">
           <span className="small faint">Changes apply to new documents only.</span>
-          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
-            {pending ? "Saving…" : "Save changes"}
-          </button>
         </div>
         {state.message && (
           <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
@@ -132,6 +130,12 @@ export function PaymentTermPresetsForm({
             Add preset
           </button>
         </div>
+        {/* PR 10 consistency sweep: the card's save is the catalogue
+            StickySaveBar (R-O1 — one save per card, at the bottom).
+            Keyed by the settings version id so a completed save
+            (which lands a new version) resets the bar's dirty state;
+            a failed save creates no version and leaves it enabled. */}
+        <StickySaveBar key={versionId} scopeLabel="Saves Payment term presets only" busy={pending} />
       </form>
       <ConfirmDialog
         open={confirming}

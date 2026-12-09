@@ -1,10 +1,19 @@
 "use client";
 
 // Settings → Numbering: compact table (doc | restart yearly | prefix | digits | example).
+//
+// PR 10 (Settings plan §8): the card stays a bespoke host — its spec
+// (catalog/specs/documents.ts, NUMBERING_SPEC) is its document of
+// record — and adopts the catalogue's StickySaveBar ("Saves
+// Numbering only"); the top save button steps aside (R-O1: one save
+// per card). The page remounts this form on every new settings
+// version, which resets the bar's dirty state after a save (the
+// PrintCompanyForm pattern).
 
 import { useCallback, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { StickySaveBar } from "@/lib/settings/catalog/components";
 import type { FormState } from "@/lib/validation/forms";
 import { NUMBERED_DOCS } from "@/lib/settings/form";
 import { formatDocNumber } from "@/lib/settings/numbering";
@@ -58,9 +67,6 @@ export function NumberingForm({
       >
         <div className="edit-topbar">
           <span className="small faint">Changes apply to new documents only.</span>
-          <button className="btn" type="submit" disabled={pending} aria-busy={pending || undefined}>
-            {pending ? "Saving…" : "Save changes"}
-          </button>
         </div>
         {state.message && (
           <div className={`alert ${state.ok ? "ok" : "error"}`} role="status">
@@ -161,6 +167,7 @@ export function NumberingForm({
             </tbody>
           </table>
         </div>
+        <StickySaveBar scopeLabel="Saves Numbering only" busy={pending} />
       </form>
       <ConfirmDialog
         open={confirming}

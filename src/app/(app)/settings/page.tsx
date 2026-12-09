@@ -17,14 +17,19 @@ import { SettingsForm } from "./SettingsForm";
 import { featuresTabSpec } from "@/lib/settings/catalog/specs/features";
 import { ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
 import { IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
-import { alertsModel, featuresModel, identityModel } from "./company-model";
+import { alertsModel, featuresModel, identityModel, wordingModel } from "./company-model";
+import { WORDING_TAB_SPEC } from "@/lib/settings/catalog/specs/wording";
+import { DOCUMENTS_TAB_SPEC } from "@/lib/settings/catalog/specs/documents";
+import { documentsModel } from "./documents-model";
+import { QUOTE_DEFAULTS_TAB_SPEC } from "@/lib/settings/catalog/specs/quote-defaults";
+import { COLLECTIONS_TAB_SPEC } from "@/lib/settings/catalog/specs/collections";
 import { taxYearTabSpec } from "@/lib/settings/catalog/specs/tax-year";
 import { approvalTabSpec } from "@/lib/settings/catalog/specs/approval";
 import { LISTS_TAB_SPEC } from "@/lib/settings/catalog/specs/lists";
 import { taxYearModel } from "./tax-model";
-import { approvalModel, listsModel } from "@/app/(app)/settings/quote-terms-model";
+import { approvalModel, listsModel, quotesModel } from "@/app/(app)/settings/quote-terms-model";
 import { BOOKLET_TAB_SPEC } from "@/lib/settings/catalog/specs/booklet";
-import { bookletModel } from "./booklet-model";
+import { bookletModel, collectionsModel } from "./booklet-model";
 import { TaxCalendarForm } from "./TaxCalendarForm";
 import { NumberingForm } from "./NumberingForm";
 import { PrintCompanyForm } from "./PrintCompanyForm";
@@ -57,7 +62,7 @@ const SECTIONS = [
   { key: "booklet", label: "Invoice booklet", help: "Booklet invoice numbers and how collections are recorded." },
   { key: "businesses", label: "Businesses", help: "Other businesses whose transactions you record in this app. Their orders stay out of this company's sales, Books and tax." },
   { key: "users", label: "Users and roles", help: "Who can sign in, and what each person may do." },
-  { key: "api-keys", label: "API keys", help: "Keys for other software using /api/v1. Every key acts as the API / Bot user; the full key is shown once, at creation." },
+  { key: "api-keys", label: "API keys", help: "Keys for other software using /api/v1." },
   { key: "audit", label: "Audit log", help: "Every change, sign-in and settings save, plus past settings versions. Records are never deleted." },
 ] as const;
 type Section = (typeof SECTIONS)[number]["key"];
@@ -134,21 +139,24 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               label={SETTINGS_LABELS.quotes}
               versionId={snap.versionId}
               action={save("quotes")}
-              fields={[
-                { name: "defaultValidityDays", label: "Quotes are valid for", kind: "number", value: s.quotes.defaultValidityDays, suffix: "days" },
-                // The field shows the EFFECTIVE text (the new home, or
-                // the legacy print leaf until the move completes) — what
-                // prints actually use. Saving makes the home
-                // authoritative (the quotes save clears the legacy leaf
-                // when it supersedes it).
-                { name: "quoteTerms", label: "Default quote terms & conditions", kind: "textarea", value: defaultQuoteTermsText(s) },
-              ]}
+              spec={QUOTE_DEFAULTS_TAB_SPEC}
+              // The model carries the EFFECTIVE quote-terms text (the
+              // new home, or the legacy print leaf until the move
+              // completes) — what prints actually use. Saving makes
+              // the home authoritative (the quotes save clears the
+              // legacy leaf when it supersedes it).
+              model={quotesModel(s.quotes, defaultQuoteTermsText(s))}
             />
           </>
         )}
 
         {section === "documents" && (
           <NumberingForm
+            // Remount on every new settings version (the
+            // PrintCompanyForm precedent): the form's fields are
+            // seeded from props, and the adopted StickySaveBar's
+            // dirty state must reset when a save lands a new version.
+            key={snap.versionId}
             label={SETTINGS_LABELS.numbering}
             versionId={snap.versionId}
             action={save("numbering")}
@@ -207,16 +215,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               label={SETTINGS_LABELS.collections}
               versionId={snap.versionId}
               action={save("collections")}
-              fields={[
-                {
-                  name: "overdueGraceDays",
-                  label: "Overdue grace days",
-                  kind: "number",
-                  value: s.collections.overdueGraceDays,
-                  hint: "Days after due date before a balance is marked overdue.",
-                  suffix: "days",
-                },
-              ]}
+              spec={COLLECTIONS_TAB_SPEC}
+              model={collectionsModel(s.collections)}
             />
           </>
         )}
@@ -289,35 +289,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               label={SETTINGS_LABELS.wording}
               versionId={snap.versionId}
               action={save("wording")}
-              fields={[
-                { group: "Document wording", name: "nonVatLabel", label: "Registration label on letterheads", kind: "text", value: s.wording.nonVatLabel },
-                { group: "Document wording", name: "inputTaxDisclaimer", label: "Input-tax disclaimer (billing & collection)", kind: "textarea", value: s.wording.inputTaxDisclaimer },
-                { group: "Document wording", name: "billingDisclaimer", label: "Billing disclaimer (the one disclaimer)", kind: "textarea", value: s.wording.billingDisclaimer },
-                { group: "Document wording", name: "packingListDisclaimer", label: "Packing list disclaimer", kind: "textarea", value: s.wording.packingListDisclaimer },
-                { group: "Document wording", name: "ewt2307Note", label: "2307 note (supplier payment voucher)", kind: "textarea", value: s.wording.ewt2307Note },
-                { group: "Document wording", name: "thankYou", label: "Thank-you line", kind: "text", value: s.wording.thankYou },
-                { group: "Document wording", name: "quotationNotInvoice", label: "Quotation footer line", kind: "text", value: s.wording.quotationNotInvoice },
-                { group: "Document wording", name: "salesOrderNotInvoice", label: "Sales order footer line", kind: "text", value: s.wording.salesOrderNotInvoice },
-                { group: "Terms of Sale — points 1 to 3", name: "termsHeading", label: "Terms heading", kind: "text", value: s.wording.termsHeading },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint1ValidityDefault", label: "Point 1 — validity sentence (default)", kind: "textarea", value: s.wording.termsPoint1ValidityDefault },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint1ValidityCustom", label: "Point 1 — validity sentence (custom days; keep {days})", kind: "text", value: s.wording.termsPoint1ValidityCustom },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint1Body", label: "Point 1 — body", kind: "textarea", value: s.wording.termsPoint1Body },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint2Upfront", label: "Point 2 — 100% upfront", kind: "textarea", value: s.wording.termsPoint2Upfront },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint2FiftyFifty", label: "Point 2 — 50% down, 50% on delivery", kind: "textarea", value: s.wording.termsPoint2FiftyFifty },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint2Net30", label: "Point 2 — Net 30", kind: "textarea", value: s.wording.termsPoint2Net30 },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint2Cod", label: "Point 2 — COD (Option 1A)", kind: "textarea", value: s.wording.termsPoint2Cod },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPaymentAntiFraud", label: "Point 2 — anti-fraud sentence (standard)", kind: "textarea", value: s.wording.termsPaymentAntiFraud },
-                { group: "Terms of Sale — points 1 to 3", name: "termsCustomTermsAntiFraud", label: "Point 2 — anti-fraud sentence (custom terms, Option 3A)", kind: "textarea", value: s.wording.termsCustomTermsAntiFraud },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint3WithLeadTime", label: "Point 3 — with lead time (keep {days})", kind: "textarea", value: s.wording.termsPoint3WithLeadTime },
-                { group: "Terms of Sale — points 1 to 3", name: "termsPoint3NoLeadTime", label: "Point 3 — no lead time", kind: "textarea", value: s.wording.termsPoint3NoLeadTime },
-                { group: "Terms of Sale — points 4 to 7", name: "termsPoint4", label: "Point 4 — delivery & damage reporting", kind: "textarea", value: s.wording.termsPoint4 },
-                { group: "Terms of Sale — points 4 to 7", name: "termsPoint5Goods", label: "Point 5A — warranty (goods)", kind: "textarea", value: s.wording.termsPoint5Goods },
-                { group: "Terms of Sale — points 4 to 7", name: "termsPoint5Services", label: "Point 5B — warranty (services only)", kind: "textarea", value: s.wording.termsPoint5Services },
-                { group: "Terms of Sale — points 4 to 7", name: "termsPoint6", label: "Point 6 — withholding tax", kind: "textarea", value: s.wording.termsPoint6 },
-                { group: "Terms of Sale — points 4 to 7", name: "termsPoint7", label: "Point 7 — ownership, late payment & venue", kind: "textarea", value: s.wording.termsPoint7 },
-                { group: "Terms figures", name: "termsLateInterestPctPerYear", label: "Late-payment interest (point 7)", kind: "number", value: s.wording.termsLateInterestPctPerYear, suffix: "% a year" },
-                { group: "Terms figures", name: "termsAttorneysFeesPct", label: "Attorney's fees (point 7)", kind: "number", value: s.wording.termsAttorneysFeesPct, suffix: "%" },
-              ]}
+              spec={WORDING_TAB_SPEC}
+              model={wordingModel(s.wording)}
             />
           </>
         )}
@@ -348,15 +321,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             label={SETTINGS_LABELS.documents}
             versionId={snap.versionId}
             action={save("documents")}
-            fields={[
-              {
-                name: "expiryWarningDays",
-                label: "Show \"Expires in N days\" from",
-                kind: "number",
-                value: s.documents.expiryWarningDays,
-                suffix: "days before expiry",
-              },
-            ]}
+            spec={DOCUMENTS_TAB_SPEC}
+            model={documentsModel(s.documents)}
           />
         )}
 
