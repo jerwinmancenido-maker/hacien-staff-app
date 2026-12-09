@@ -16,10 +16,15 @@ function humanKey(k: string): string {
  * S-101: plain readable lines, never raw JSON. An items array renders as
  * one "Description: …, Qty: …, …" line per item, joined by "; ".
  */
-export function readableDiffValue(v: Json): string {
+export function readableDiffValue(v: Json, options?: { full?: boolean }): string {
   if (v === null || v === undefined || v === "") return "—";
   if (Array.isArray(v)) {
     if (!v.length) return "—";
+    if (options?.full) {
+      // Full form (an expanded change-log row): every element, no
+      // truncation — a change past index 2 must stay visible.
+      return v.map((el) => readableDiffValue(el, options)).join("; ");
+    }
     // A long items list dumps as one giant line in the Activity feed.
     // Show the first 3, then how many more there are.
     const shown = v.slice(0, 3).map((el) => readableDiffValue(el));
@@ -29,7 +34,7 @@ export function readableDiffValue(v: Json): string {
   if (typeof v === "object") {
     const parts = Object.entries(v as Record<string, Json>)
       .filter(([, val]) => val !== null && val !== undefined && val !== "")
-      .map(([k, val]) => `${humanKey(k)}: ${readableDiffValue(val)}`);
+      .map(([k, val]) => `${humanKey(k)}: ${readableDiffValue(val, options)}`);
     return parts.length ? parts.join(", ") : "—";
   }
   return String(v);

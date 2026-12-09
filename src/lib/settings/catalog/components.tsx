@@ -577,9 +577,13 @@ export function LinkedGroupToggle({
  * One settings change-log row: the leaf's human label (the label
  * registry, §4 — supersedes the camelCase humanizer for settings
  * paths), the before/after values rendered readably through the
- * app's existing diff machinery (bank account numbers masked by the
- * shared audit display layer), and — for long values — an expand
- * control that shows the full diff.
+ * app's existing diff machinery, and — for long values — an expand
+ * control that shows the full diff. Masking, truthfully: scalar
+ * leaves keyed `bankAccountNumber` are masked by the shared audit
+ * display layer (auditDisplayValue); array/object leaves render
+ * through readableDiffValue, and print bank data is protected by
+ * write-time redaction (redactPrintAccountNumbers) before it ever
+ * reaches the log.
  */
 export function DiffRow({
   fieldPath,
@@ -602,10 +606,33 @@ export function DiffRow({
     const display = auditDisplayValue(leafKey, value);
     return <>{typeof display === "string" ? display : String(display)}</>;
   };
+  // The expanded block's rendering: object/array values in FULL
+  // (every element — the summary's first-3 truncation would hide a
+  // change past index 2); scalars exactly as the summary renders
+  // them, audit masking and the — empty form included.
+  const renderFullValue = (value: unknown): ReactNode => {
+    if (value !== null && typeof value === "object") {
+      return (
+        <>{readableDiffValue(value as Parameters<typeof readableDiffValue>[0], { full: true })}</>
+      );
+    }
+    return renderValue(value);
+  };
+  // An object/array whose full rendering differs from its truncated
+  // rendering is "long" even when its JSON is short (a >3-element
+  // array of short values) — without this, no expand control is
+  // emitted and the truncated tail is invisible everywhere.
+  const truncationHides = (value: unknown): boolean =>
+    value !== null &&
+    typeof value === "object" &&
+    readableDiffValue(value as Parameters<typeof readableDiffValue>[0]) !==
+      readableDiffValue(value as Parameters<typeof readableDiffValue>[0], { full: true });
   const long =
     expandable &&
     (String(typeof before === "object" ? JSON.stringify(before) : (before ?? "")).length > 80 ||
-      String(typeof after === "object" ? JSON.stringify(after) : (after ?? "")).length > 80);
+      String(typeof after === "object" ? JSON.stringify(after) : (after ?? "")).length > 80 ||
+      truncationHides(before) ||
+      truncationHides(after));
   const body = (
     <>
       <span className="diff-old">{renderValue(before)}</span>
@@ -621,10 +648,10 @@ export function DiffRow({
           <summary>{body}</summary>
           <div className="diff-row-full">
             <div>
-              <strong>Before:</strong> {renderValue(before)}
+              <strong>Before:</strong> {renderFullValue(before)}
             </div>
             <div>
-              <strong>After:</strong> {renderValue(after)}
+              <strong>After:</strong> {renderFullValue(after)}
             </div>
           </div>
         </details>

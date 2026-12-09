@@ -40,6 +40,13 @@
  *   format. The spec records the TextField + formatHint; the host
  *   keeps the date inputs (§8 parity — the shipped shape wins,
  *   the booklet precedent).
+ * - Person filter: AUDIT_LOG_SPEC binds f-user to SelectField's
+ *   person variant (§5 #19); the host keeps a native <select>
+ *   whose options carry the same name — email pair — the same
+ *   class of named delta as the from/to date inputs above.
+ * - Change-log count: the card-head "N versions recorded" count
+ *   reflects the host's newest-200 window (page.tsx queries with
+ *   take: 200), so the count caps at 200.
  * - The entries DataTable's Who column: §6.4 says the person
  *   column renders via PrimaryCell; in the catalog PrimaryCell is
  *   RecordList's row template, so inside a DataTable the host

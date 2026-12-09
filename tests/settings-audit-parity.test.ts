@@ -232,6 +232,75 @@ describe("change log leaf-path coverage (the PR 9 proof row)", () => {
   });
 });
 
+describe("DiffRow full-value expansion — array truncation fix (M1)", () => {
+  const HOLIDAYS_BEFORE = [
+    { ymd: "2026-01-01", kind: "regular", name: "New Year's Day" },
+    { ymd: "2026-04-09", kind: "regular", name: "Araw ng Kagitingan" },
+    { ymd: "2026-04-03", kind: "regular", name: "Good Friday" },
+    { ymd: "2026-12-25", kind: "regular", name: "Christmas Day" },
+    { ymd: "2026-12-30", kind: "regular", name: "Rizal Day (old observance)" },
+  ];
+  const HOLIDAYS_AFTER = [
+    ...HOLIDAYS_BEFORE.slice(0, 4),
+    { ymd: "2026-12-30", kind: "regular", name: "Rizal Day (new observance)" },
+  ];
+  const renderHoliday = (h: (typeof HOLIDAYS_BEFORE)[number]) => `Ymd: ${h.ymd}, Kind: ${h.kind}, Name: ${h.name}`;
+
+  it("(a) a 5-element array changed only at index 4 shows BOTH 5th values in full in the details block", () => {
+    const html = renderToStaticMarkup(
+      createElement(DiffRow, { fieldPath: "taxYear.holidays", before: HOLIDAYS_BEFORE, after: HOLIDAYS_AFTER }),
+    );
+    expect(html).toContain("<details");
+    const text = extractText(html);
+    // The details (full) block repeats both sides in full.
+    expect(text).toContain("Rizal Day (old observance)");
+    expect(text).toContain("Rizal Day (new observance)");
+    expect(text).toContain(`Before: ${HOLIDAYS_BEFORE.map(renderHoliday).join("; ")}`);
+    expect(text).toContain(`After: ${HOLIDAYS_AFTER.map(renderHoliday).join("; ")}`);
+  });
+
+  it("(b) a >3-element short-string array gets an expand control at all", () => {
+    const html = renderToStaticMarkup(
+      createElement(DiffRow, {
+        fieldPath: "lists.paymentTerms",
+        before: ["Cash", "Net 7", "Net 15", "Net 30"],
+        after: ["Cash", "Net 7", "Net 15", "Net 45"],
+      }),
+    );
+    expect(html).toContain("<details");
+    expect(html).toContain("diff-row-full");
+    const text = extractText(html);
+    expect(text).toContain("Net 30");
+    expect(text).toContain("Net 45");
+  });
+
+  it("(c) readableDiffValue truncates at 3 by default and renders every element with { full: true }", () => {
+    const values = ["one", "two", "three", "four", "five"];
+    const truncated = readableDiffValue(values);
+    expect(truncated).toContain("… and 2 more");
+    expect(truncated).not.toContain("five");
+    const full = readableDiffValue(values, { full: true });
+    expect(full).toBe("one; two; three; four; five");
+    expect(full).not.toContain("more");
+    // Nested: the object branch passes the option down recursively.
+    const nestedFull = readableDiffValue({ holidays: values }, { full: true });
+    expect(nestedFull).toContain("five");
+    expect(nestedFull).not.toContain("more");
+    const nestedTrunc = readableDiffValue({ holidays: values });
+    expect(nestedTrunc).toContain("… and 2 more");
+  });
+
+  it("(d) the existing long-string expansion still holds", () => {
+    const longHtml = renderToStaticMarkup(
+      createElement(DiffRow, { fieldPath: "wording.thankYou", before: "Thank you.", after: LONG_AFTER }),
+    );
+    expect(longHtml).toContain("<details");
+    expect(longHtml).toContain("diff-row-full");
+    expect(extractText(longHtml)).toContain(LONG_AFTER);
+    expect(extractText(longHtml)).toContain(`After: ${LONG_AFTER}`);
+  });
+});
+
 describe("audit tab landings — source pins", () => {
   const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
