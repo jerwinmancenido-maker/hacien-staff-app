@@ -599,7 +599,8 @@ export function DiffRow({
     if (typeof value === "object") {
       return <>{readableDiffValue(value as Parameters<typeof readableDiffValue>[0])}</>;
     }
-    return <>{auditDisplayValue(leafKey, value)}</>;
+    const display = auditDisplayValue(leafKey, value);
+    return <>{typeof display === "string" ? display : String(display)}</>;
   };
   const long =
     expandable &&

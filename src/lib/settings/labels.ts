@@ -20,6 +20,12 @@
  * settings schema and asserts every leaf is registered, so a new schema
  * field without a label fails the gate instead of reaching the log.
  *
+ * The change log's one non-schema family — withholding versions, whose
+ * before/after snapshots are keyed by rate code — is composed by a
+ * dedicated branch in settingsLeafLabel below (WITHHOLDING_FIELD_LABELS):
+ * the codes are data, not schema, so they are deliberately NOT part of
+ * SETTINGS_LEAF_LABELS and the schema-coverage walk does not see them.
+ *
  * Pure functions, no state (OOP rule 7).
  */
 
@@ -53,6 +59,20 @@ const OBLIGATION_LEAVES: Record<string, string> = {
   enabled: "Enabled",
   dueDay: "Due day",
   dueMonth: "Due month",
+};
+
+/**
+ * Withholding rate fields, as saveWithholdingRates' snapshot `view`
+ * names them. Labels are the withholding table's shipped column
+ * labels (§6.2: Label / Applies to / ATC / Rate % / Active / Note).
+ */
+const WITHHOLDING_FIELD_LABELS: Record<string, string> = {
+  label: "Label",
+  appliesTo: "Applies to",
+  atcCode: "ATC",
+  rate: "Rate %",
+  active: "Active",
+  note: "Note",
 };
 
 function spreadGroups(
@@ -144,7 +164,7 @@ const BY_SECTION: Record<string, Record<string, string>> = {
   features: {
     payablesEnabled: "Enable Payables (supplier payments)",
     cashEnabled: "Enable Cash (accounts, expenses, transfers)",
-    booksEnabled: "Enable Books (read-only registers / export)",
+    booksEnabled: "Enable Books — read-only BIR registers / export",
     payables2307Enabled: "Enable Payables 2307 to issue (withholding agent)",
     warrantyClaimsEnabled: "Enable Warranty claims (supplier claims on receiving lines)",
     itemsImportEnabled: "Enable CSV import (Item catalog)",
@@ -266,6 +286,26 @@ const GROUP_PATHS: ReadonlySet<string> = new Set(
 export function settingsLeafLabel(path: string): string {
   if (SECTION_KEYS.has(path)) return SETTINGS_LABELS[path as SettingsKey];
   const segments = path.split(".").filter(Boolean);
+  // Withholding versions (changedKey = WITHHOLDING_SETTINGS_KEY,
+  // "withholding") are not a settings section: their snapshots are
+  // keyed by rate code, so the path is withholding.<CODE>.<field> —
+  // the code is the group, the rate field the leaf, composed exactly
+  // like a schema group. Any other shape, or an unregistered field,
+  // falls back to the raw path (fail-visible).
+  if (segments[0] === "withholding") {
+    if (segments.length !== 3) return path;
+    const field = WITHHOLDING_FIELD_LABELS[segments[2]!];
+    return field === undefined ? path : `${segments[1]} — ${field}`;
+  }
+  if (
+    segments.length === 3 &&
+    segments[0] === "taxYear" &&
+    segments[1] === "incomeTaxMethodsByYear" &&
+    /^\d{4}$/.test(segments[2]!)
+  ) {
+    const group = SETTINGS_LEAF_LABELS["taxYear.incomeTaxMethodsByYear"];
+    if (group !== undefined) return `${group} — ${segments[2]}`;
+  }
   if (segments.length < 2 || !SECTION_KEYS.has(segments[0]!)) return path;
   const leaf = SETTINGS_LEAF_LABELS[path];
   if (leaf === undefined) return path;

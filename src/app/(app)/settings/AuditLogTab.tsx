@@ -2,7 +2,6 @@
 // the sidebar. Rows read as plain sentences with record numbers/names
 // and a link — never raw ids or raw field dumps. Records are never deleted.
 
-import Link from "next/link";
 import type { AuditAction, Prisma } from "@prisma/client";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { db } from "@/lib/db";
@@ -17,6 +16,7 @@ import {
   resolveAuditLabels,
 } from "@/lib/audit-log";
 import { DataTable } from "@/components/DataTable";
+import { ListPager } from "@/components/ListPager";
 import { EmptyState } from "@/components/ui";
 
 const ACTIONS: AuditAction[] = ["create", "update", "archive", "restore", "void", "login", "login_failed", "settings_change", "email_draft", "download", "delete", "reveal"];
@@ -58,13 +58,13 @@ export async function AuditLogTab({ search }: { search: Search }) {
   const [rows, total, users] = await Promise.all([
     db.auditLog.findMany({
       where,
-      include: { user: { select: { name: true } }, apiKey: { select: { name: true } } },
+      include: { user: { select: { name: true, email: true } }, apiKey: { select: { name: true } } },
       orderBy: { at: "desc" },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
     db.auditLog.count({ where }),
-    db.user.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.user.findMany({ select: { id: true, name: true, email: true }, orderBy: { name: "asc" } }),
   ]);
   const labels = await resolveAuditLabels(rows);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -94,7 +94,7 @@ export async function AuditLogTab({ search }: { search: Search }) {
             <option value="">Everyone</option>
             {users.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.name}
+                {u.name} — {u.email}
               </option>
             ))}
           </select>
@@ -130,6 +130,7 @@ export async function AuditLogTab({ search }: { search: Search }) {
                 (r.action === "delete" ? auditDeleteLabel(r.before) ?? auditDeleteLabel(r.after) : null) ??
                 (r.entityId ? labels.get(`${r.entityType}:${r.entityId}`) ?? null : null);
               const link = auditRecordLink(r.entityType, r.entityId, r.action);
+              const actor = auditActorLabel(r.user?.name, r.apiKey?.name);
               return {
                 id: r.id,
                 href: link,
@@ -140,7 +141,14 @@ export async function AuditLogTab({ search }: { search: Search }) {
                       <div className="small muted">{formatDateTime(r.at).split(", ").pop()}</div>
                     </>
                   ),
-                  who: auditActorLabel(r.user?.name, r.apiKey?.name) ?? <span className="faint">System</span>,
+                  who: actor ? (
+                <>
+                  <div>{actor}</div>
+                  {r.user?.email ? <div className="small faint">{r.user.email}</div> : null}
+                </>
+              ) : (
+                <span className="faint">System</span>
+              ),
                   record: (
                     <>
                       <div>{AUDIT_ENTITY_LABELS[r.entityType] ?? r.entityType}</div>
@@ -152,21 +160,22 @@ export async function AuditLogTab({ search }: { search: Search }) {
               };
             })}
           />
-          <div className="card" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <span className="small muted">
-              Page {page} of {pages}
-            </span>
-            {page > 1 && (
-              <Link className="btn btn-secondary btn-sm" href={href(search, { page: String(page - 1) })}>
-                Previous
-              </Link>
-            )}
-            {page < pages && (
-              <Link className="btn btn-secondary btn-sm" href={href(search, { page: String(page + 1) })}>
-                Next
-              </Link>
-            )}
-          </div>
+          <ListPager
+            page={page}
+            totalPages={pages}
+            total={total}
+            noun="entries"
+            hrefFor={(p) => href(search, { page: String(p) })}
+            jumpAction="/settings"
+            jumpParams={{
+              tab: "audit",
+              entity: search.entity,
+              action: search.action,
+              user: search.user,
+              from: search.from,
+              to: search.to,
+            }}
+          />
         </>
       )}
     </>
