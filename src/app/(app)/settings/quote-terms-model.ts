@@ -32,3 +32,22 @@ export function listsModel(lists: Settings["lists"]): Record<string, unknown> {
     },
   };
 }
+
+/**
+ * Quote defaults (PR 10): the stored validity days plus the
+ * EFFECTIVE quote-terms text — the page passes defaultQuoteTermsText
+ * (the quotes home, or the legacy print leaf until the move
+ * completes), exactly the value the conventional field array carried,
+ * so the field shows what prints actually use.
+ */
+export function quotesModel(
+  quotes: Settings["quotes"],
+  effectiveQuoteTerms: string,
+): Record<string, unknown> {
+  return {
+    quotes: {
+      defaultValidityDays: quotes.defaultValidityDays,
+      quoteTerms: effectiveQuoteTerms,
+    },
+  };
+}

@@ -37,3 +37,13 @@ export function alertsModel(alerts: Settings["alerts"]): Record<string, unknown>
 export function identityModel(identity: Settings["identity"]): Record<string, unknown> {
   return { identity: { ...identity } };
 }
+
+/**
+ * Print wording (PR 10): the stored wording section, verbatim — the
+ * spec binds each of the 27 fields by name under the /wording root.
+ * The texts are lawyer-governed values; the model carries them, it
+ * never edits them (§9.4 fence — shell consistency only).
+ */
+export function wordingModel(wording: Settings["wording"]): Record<string, unknown> {
+  return { wording: { ...wording } };
+}

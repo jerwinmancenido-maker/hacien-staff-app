@@ -46,6 +46,12 @@ import { PRINT_SPEC } from "@/lib/settings/catalog/specs/print";
 import { approvalSpec, approvalTabSpec } from "@/lib/settings/catalog/specs/approval";
 import { LISTS_SPEC, LISTS_TAB_SPEC } from "@/lib/settings/catalog/specs/lists";
 import { AUDIT_LOG_SPEC, CHANGELOG_SPEC } from "@/lib/settings/catalog/specs/audit";
+import { WORDING_SPEC, WORDING_TAB_SPEC } from "@/lib/settings/catalog/specs/wording";
+import { DOCUMENTS_SPEC, DOCUMENTS_TAB_SPEC, NUMBERING_SPEC } from "@/lib/settings/catalog/specs/documents";
+import { API_KEYS_SPEC } from "@/lib/settings/catalog/specs/api-keys";
+import { PAYMENT_TERM_PRESETS_SPEC } from "@/lib/settings/catalog/specs/presets";
+import { QUOTE_DEFAULTS_SPEC, QUOTE_DEFAULTS_TAB_SPEC } from "@/lib/settings/catalog/specs/quote-defaults";
+import { COLLECTIONS_SPEC, COLLECTIONS_TAB_SPEC } from "@/lib/settings/catalog/specs/collections";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -126,6 +132,27 @@ describe("the plan's specs validate clean", () => {
   it("§6.4 Audit log + Settings change log (documents of record for the bespoke hosts, PR 9)", () => {
     expect(validateSpec(AUDIT_LOG_SPEC, SETTINGS_CATALOG)).toEqual([]);
     expect(validateSpec(CHANGELOG_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("PR 10 Print wording (full + the tab spec the page renders; §9.4 fence — shell only)", () => {
+    expect(validateSpec(WORDING_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(WORDING_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("PR 10 Documents: Business documents (full + tab) and Numbering (document of record)", () => {
+    expect(validateSpec(DOCUMENTS_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(DOCUMENTS_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(NUMBERING_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("PR 10 API keys (document of record for the bespoke host)", () => {
+    expect(validateSpec(API_KEYS_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("PR 10 Payment term presets (document of record for the bespoke host)", () => {
+    expect(validateSpec(PAYMENT_TERM_PRESETS_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("PR 10 Quote defaults + Collections (full + the tab specs the page renders)", () => {
+    expect(validateSpec(QUOTE_DEFAULTS_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(QUOTE_DEFAULTS_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(COLLECTIONS_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(COLLECTIONS_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
   });
 });
 
