@@ -20,14 +20,16 @@
  *   The same holds for every non-typing input (replacement text,
  *   undo/redo, composition inserts): only insertText and the two
  *   delete directions are ever regrouped.
- * - The text BEFORE the edit must itself be canonically grouped.
- *   After a declined paste the field can hold a mis-grouped string
- *   ("12,34"); regrouping the next keystroke from it would launder
- *   that refused text into a different, postable amount (and the
- *   separator-deletion branch would spend a digit the user never
- *   touched). The planner declines instead — the settled PR 1
- *   refuse/revert path owns the field until the user clears it or
- *   corrects it with their own edits.
+ * - The text BEFORE the edit must be exactly the canonical
+ *   formatting of its own digit stream. After a declined paste the
+ *   field can hold a string Money.parse refuses ("12,34", or
+ *   "100.5,5" with a comma in the fraction); regrouping the next
+ *   keystroke from it would launder that refused text into a
+ *   different, postable amount (and the separator-deletion branch
+ *   would spend a digit the user never touched). The planner
+ *   declines instead — the settled PR 1 refuse/revert path owns the
+ *   field until the user clears it or corrects it with their own
+ *   edits.
  * - Text holding anything but digits, grouping commas and at most one
  *   dot (letters, a sign, a second dot) is not money-shaped: null, and
  *   the component keeps its PR 1 path — show as typed, flag invalid,
@@ -48,8 +50,26 @@ export type MoneyEditPlan = { text: string; caret: number };
 
 type Stream = { int: string; dot: boolean; frac: string };
 
-/** Digits + at most one dot are significant; commas are grouping only. */
+/**
+ * Digits + at most one dot are significant; commas are grouping only
+ * and can only appear in the integer part — a comma in the fraction
+ * makes the text not money-shaped at all (null), never something to
+ * strip away: "100.5,5" must not be read as "100.55".
+ */
 function streamOf(text: string): Stream | null {
+  const parts = text.split(".");
+  if (parts.length > 2) return null;
+  const [intRaw = "", fracRaw = ""] = parts;
+  if (!/^[\d,]*$/.test(intRaw) || !/^\d*$/.test(fracRaw)) return null;
+  return {
+    int: intRaw.replace(/,/g, ""),
+    dot: parts.length === 2,
+    frac: fracRaw,
+  };
+}
+
+/** streamOf with commas tolerated (and stripped) in the fraction. */
+function streamOfLoose(text: string): Stream | null {
   const parts = text.split(".");
   if (parts.length > 2) return null;
   const [intRaw = "", fracRaw = ""] = parts;
@@ -65,22 +85,22 @@ function groupInt(int: string): string {
   return int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/**
- * True when `text`'s integer part carries its commas exactly where
- * canonical grouping puts them (or has none). The component's own
- * formatted output always qualifies; a declined paste like "12,34"
- * or "1,23,456" does not.
- */
-function isCanonicallyGrouped(text: string): boolean {
-  const intRaw = text.split(".")[0] ?? "";
-  if (!intRaw.includes(",")) return true;
-  const digits = intRaw.replace(/,/g, "");
-  if (!/^\d+$/.test(digits)) return false;
-  return groupInt(digits) === intRaw;
-}
-
 function formatStream(s: Stream): string {
   return groupInt(s.int) + (s.dot ? `.${s.frac}` : "");
+}
+
+/**
+ * True when `text` is EXACTLY this module's canonical formatting of
+ * its own digit stream — the only shape the planner ever produces
+ * and the shape Money.format produces. Anything else standing in the
+ * field (a declined paste like "12,34" or "100.5,5", a stray leading
+ * or trailing comma, a preserved legacy string) is not the planner's
+ * to edit: one regrouping keystroke on it could silently change the
+ * amount it is read as.
+ */
+function isCanonicallyGrouped(text: string): boolean {
+  const stream = streamOf(text);
+  return stream !== null && formatStream(stream) === text;
 }
 
 /** Significant characters (digits + the dot) in `text`. */
@@ -118,8 +138,28 @@ export function planMoneyEdit(
     return null;
   }
   if (!isCanonicallyGrouped(prev)) return null;
-  const nextStream = streamOf(next);
-  if (!nextStream) return null;
+  let nextStream = streamOf(next);
+  if (!nextStream) {
+    // The one not-money-shaped proposal that is still safe: a comma
+    // typed into the fraction, when the digit stream is IDENTICAL to
+    // the canonical previous text's — the keystroke was a comma and
+    // nothing else, a no-op like a comma typed in the integer part.
+    // A comma arriving any other way (standing in a refused string,
+    // or changing the digits) declines with the rest.
+    const loose = streamOfLoose(next);
+    const prevStream = streamOf(prev);
+    if (
+      loose &&
+      prevStream &&
+      loose.int === prevStream.int &&
+      loose.dot === prevStream.dot &&
+      loose.frac === prevStream.frac
+    ) {
+      nextStream = loose;
+    } else {
+      return null;
+    }
+  }
 
   const sigBefore = significantCount(next.slice(0, Math.max(0, caret)));
   let stream = nextStream;

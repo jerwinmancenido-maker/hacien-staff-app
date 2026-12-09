@@ -77,6 +77,9 @@ describe("Money.parse — refusals (never a silent round)", () => {
     ["5,", "a trailing comma"],
     ["1,,000", "a doubled comma"],
     ["1,50", "a decimal comma with centavos"],
+    ["100.5,5", "a comma in the decimal part — never ₱100.55"],
+    ["1,234.5,5", "a comma in the decimal part behind separators"],
+    ["100.55,", "a trailing comma behind the decimal part"],
   ])("refuses misplaced separators: %s (%s)", (raw) => {
     expect(() => Money.parse(raw)).toThrow(MoneyError);
     expect(Money.tryParse(raw)).toBeNull();

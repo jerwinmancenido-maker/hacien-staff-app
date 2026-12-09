@@ -77,7 +77,9 @@ export class Money {
    * places are refused — never rounded. Separators must GROUP correctly
    * when present ("1,234,567" parses; "12,34" and "1,2,3" are refused,
    * not reinterpreted — a mis-grouped paste is a typo, not a number).
-   * The same grouping rule applies to space separators ("1 000 000").
+   * A separator in the decimal part is refused on the same rule
+   * ("100.5,5" is not ₱100.55). The same grouping rule applies to
+   * space separators ("1 000 000").
    */
   static parse(raw: string): Money {
     if (typeof raw !== "string") {
@@ -95,8 +97,12 @@ export class Money {
       s = s.replace(/ /g, "");
     }
     if (s.includes(",")) {
-      const intPart = s.split(".")[0]!;
-      if (!/^\d{1,3}(,\d{3})*$/.test(intPart)) {
+      // The grouping rule covers the WHOLE string: separators group
+      // the integer part in threes, and the decimal part (when a point
+      // is present) carries digits only. Testing the integer part
+      // alone would let "100.5,5" through and the comma strip below
+      // would silently read it as ₱100.55.
+      if (!/^\d{1,3}(,\d{3})*(\.\d*)?$/.test(s)) {
         throw new MoneyError(`Money input has misplaced thousands separators: "${raw}".`);
       }
     }

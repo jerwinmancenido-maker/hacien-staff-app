@@ -50,7 +50,10 @@ describe("planMoneyEdit — typing regroups live", () => {
   });
 
   it("handles the decimal point and fraction digits", () => {
-    expect(planMoneyEdit("1000", "1000.", 5, type)).toEqual({ text: "1,000.", caret: 6 });
+    // (The field's standing text is the grouped "1,000" — the
+    // planner formats the fourth digit in the same keystroke that
+    // types it, so an ungrouped "1000" never stands as prev.)
+    expect(planMoneyEdit("1,000", "1,000.", 6, type)).toEqual({ text: "1,000.", caret: 6 });
     expect(planMoneyEdit("100.", "100.5", 5, type)).toEqual({ text: "100.5", caret: 5 });
     expect(planMoneyEdit("100.5", "100.50", 6, type)).toEqual({ text: "100.50", caret: 6 });
   });
@@ -124,6 +127,27 @@ describe("planMoneyEdit — declines what is not its to reformat", () => {
     // the comma, leaving "1234" — is judged by Money.parse as typed.
     expect(planMoneyEdit("12,34", "1234", 2, backspace)).toBeNull();
     expect(planMoneyEdit("12,34", "1234", 2, forwardDelete)).toBeNull();
+  });
+
+  it("declines every edit while a comma stands in the fraction", () => {
+    // "100.5,5" is a refused string too (Money.parse rejects a comma
+    // in the fraction). Stripping that comma would read it as
+    // ₱100.55 — the same laundering through the fraction. The
+    // integer part being well-grouped does not rescue it: the guard
+    // compares the WHOLE text against its canonical formatting.
+    expect(planMoneyEdit("100.5,5", "100.5,55", 7, type)).toBeNull();
+    expect(planMoneyEdit("100.5,5", "1000.5,5", 4, type)).toBeNull();
+    expect(planMoneyEdit("100.5,5", "100.55", 5, backspace)).toBeNull();
+    // (A comma JUST TYPED into the fraction of a canonical value is
+    // the one exception: its digit stream is unchanged, so it stays
+    // the no-op pinned by "treats a typed comma as a no-op" above.)
+  });
+
+  it("declines stray comma placements in the standing text", () => {
+    expect(planMoneyEdit(",500", ",5005", 5, type)).toBeNull();
+    expect(planMoneyEdit("500,", "500,5", 5, type)).toBeNull();
+    expect(planMoneyEdit("1,234.5", "1,234.55", 8, type)).toEqual({ text: "1,234.55", caret: 8 });
+    expect(planMoneyEdit("500.", "500.5", 5, type)).toEqual({ text: "500.5", caret: 5 });
   });
 
   it("declines non-typing input types even between well-formed texts", () => {
