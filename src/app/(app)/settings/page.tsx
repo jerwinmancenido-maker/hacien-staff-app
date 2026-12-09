@@ -12,7 +12,6 @@ import { formatDateTime, formatPeso } from "@/lib/format";
 import { TAX_CALENDAR_PROVISIONAL_BANNER } from "@/lib/tax/calendar-constants";
 import { incomeTaxMethodSelectYears } from "@/lib/tax/income-tax-method";
 import { Chip, EmptyState } from "@/components/ui";
-import { readableDiffValue } from "@/components/DiffView";
 import { PlusIcon } from "@/components/Icons";
 import { SettingsForm } from "./SettingsForm";
 import { featuresTabSpec } from "@/lib/settings/catalog/specs/features";
@@ -43,6 +42,7 @@ import { listApiKeys } from "@/lib/api/keys-admin";
 import { apiKeyPepper } from "@/lib/api/keys";
 import { API_BOT_EMAIL } from "@/lib/api/bot-user";
 import { SpecSurface } from "@/lib/settings/catalog/render";
+import { DiffRow } from "@/lib/settings/catalog/components";
 import { settingsShellModel, settingsShellSpec } from "@/lib/settings/catalog/specs/shell";
 import { USERS_TAB_SPEC } from "@/lib/settings/catalog/specs/users";
 import { userListRow } from "./users-model";
@@ -85,11 +85,6 @@ const SECTION_BY_TAB: Record<string, Section> = {
   changelog: "audit",
 };
 
-function show(v: unknown): string {
-  // readableDiffValue renders arrays/objects in plain words — a raw join
-  // printed "[object Object]" for the banks / e-wallets lists.
-  return readableDiffValue(v);
-}
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string; view?: string; entity?: string; action?: string; user?: string; from?: string; to?: string; page?: string }> }) {
   await requirePagePermission("manage_settings");
@@ -512,12 +507,12 @@ async function ChangeLog() {
                 {v.changedKey ? (
                   <div className="changelog-diff-list">
                     {changedLeaves(v.before, v.after).map((c) => (
-                      <div key={c.key} className="changelog-diff-row">
-                        <span className="diff-key strong">{c.key}:</span>
-                        <span className="diff-old">{show(c.before)}</span>
-                        <span className="diff-arrow faint">→</span>
-                        <span className="diff-new">{show(c.after)}</span>
-                      </div>
+                      <DiffRow
+                        key={c.key}
+                        fieldPath={v.changedKey ? `${v.changedKey}.${c.key}` : c.key}
+                        before={c.before}
+                        after={c.after}
+                      />
                     ))}
                   </div>
                 ) : (

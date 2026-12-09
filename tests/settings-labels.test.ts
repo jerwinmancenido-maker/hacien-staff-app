@@ -117,6 +117,27 @@ describe("settingsLeafLabel — composition", () => {
     expect(settingsLeafLabel("taxYear")).toBe("tax year");
   });
 
+  it("withholding versions compose code — field (the change log's non-schema family, PR 9)", () => {
+    expect(settingsLeafLabel("withholding.GOV_GOODS_1.rate")).toBe("GOV_GOODS_1 — Rate %");
+    expect(settingsLeafLabel("withholding.GOODS_1.appliesTo")).toBe("GOODS_1 — Applies to");
+    expect(settingsLeafLabel("withholding.GOV_VAT_5.active")).toBe("GOV_VAT_5 — Active");
+    // Unregistered field or a malformed shape: raw fallback, fail-visible.
+    expect(settingsLeafLabel("withholding.GOV_GOODS_1.futureField")).toBe(
+      "withholding.GOV_GOODS_1.futureField",
+    );
+    expect(settingsLeafLabel("withholding.GOV_GOODS_1")).toBe("withholding.GOV_GOODS_1");
+  });
+
+  it("the year-keyed income-tax-method record composes group — year (PR 9)", () => {
+    expect(settingsLeafLabel("taxYear.incomeTaxMethodsByYear.2026")).toBe(
+      "Income tax method by year — 2026",
+    );
+    // A non-year key is not this family: raw fallback, fail-visible.
+    expect(settingsLeafLabel("taxYear.incomeTaxMethodsByYear.future")).toBe(
+      "taxYear.incomeTaxMethodsByYear.future",
+    );
+  });
+
   it("unregistered paths fall back to the raw path, unchanged", () => {
     expect(settingsLeafLabel("invoiceBooklet.salesInvoice.futureField")).toBe(
       "invoiceBooklet.salesInvoice.futureField",

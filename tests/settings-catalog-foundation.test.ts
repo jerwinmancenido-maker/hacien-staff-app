@@ -45,6 +45,7 @@ import { IDENTITY_SPEC, IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/i
 import { PRINT_SPEC } from "@/lib/settings/catalog/specs/print";
 import { approvalSpec, approvalTabSpec } from "@/lib/settings/catalog/specs/approval";
 import { LISTS_SPEC, LISTS_TAB_SPEC } from "@/lib/settings/catalog/specs/lists";
+import { AUDIT_LOG_SPEC, CHANGELOG_SPEC } from "@/lib/settings/catalog/specs/audit";
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -121,6 +122,10 @@ describe("the plan's specs validate clean", () => {
   it("§6.4 Lists (full + the tab spec the page renders, PR 8)", () => {
     expect(validateSpec(LISTS_SPEC, SETTINGS_CATALOG)).toEqual([]);
     expect(validateSpec(LISTS_TAB_SPEC, SETTINGS_CATALOG)).toEqual([]);
+  });
+  it("§6.4 Audit log + Settings change log (documents of record for the bespoke hosts, PR 9)", () => {
+    expect(validateSpec(AUDIT_LOG_SPEC, SETTINGS_CATALOG)).toEqual([]);
+    expect(validateSpec(CHANGELOG_SPEC, SETTINGS_CATALOG)).toEqual([]);
   });
 });
 
