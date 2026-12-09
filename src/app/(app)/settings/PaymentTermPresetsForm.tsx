@@ -7,7 +7,7 @@
 // rewrites a document already made. Saving asks first, then writes a new
 // settings version. Presets are never deleted; untick "Active".
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StickySaveBar } from "@/lib/settings/catalog/components";
@@ -25,10 +25,25 @@ export function PaymentTermPresetsForm({
 }) {
   const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [rows, setRows] = useState<PaymentTermPreset[]>(initial);
-  // After a save the page re-renders with the saved rows: take them.
-  const [seenVersion, setSeenVersion] = useState(versionId);
-  if (seenVersion !== versionId) {
-    setSeenVersion(versionId);
+  // This form's completed saves — the StickySaveBar's remount key
+  // (the SettingsForm mechanism). It must not be the settings
+  // version id: that id is page-global, so keying by it reset this
+  // bar whenever ANY card on the section saved (PR 4's scenario
+  // hunt; PR 10 cold review). A failed save never counts.
+  const [saveCount, setSaveCount] = useState(0);
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (wasPending.current && !pending && state.ok) setSaveCount((c) => c + 1);
+    wasPending.current = pending;
+  }, [pending, state]);
+  // After THIS form's own save the page re-renders with the saved
+  // rows: take them. (Keyed to the own save, not to the version id —
+  // another card's save must not discard unsaved edits here; the
+  // hidden baseVersionId below still takes the fresh version from
+  // props, so a later save here posts against the newest version.)
+  const [seenSaveCount, setSeenSaveCount] = useState(saveCount);
+  if (seenSaveCount !== saveCount) {
+    setSeenSaveCount(saveCount);
     setRows(initial);
   }
   const [confirming, setConfirming] = useState(false);
@@ -125,17 +140,22 @@ export function PaymentTermPresetsForm({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => setRows((rs) => [...rs, { name: "", text: "", active: true }])}
+            onClick={(ev) => {
+              setRows((rs) => [...rs, { name: "", text: "", active: true }]);
+              // Adding a row is an edit with no input event of its
+              // own; tell the form (and its StickySaveBar, which
+              // dirties on input events) through the form's channel.
+              ev.currentTarget.form?.dispatchEvent(new Event("input", { bubbles: true }));
+            }}
           >
             Add preset
           </button>
         </div>
         {/* PR 10 consistency sweep: the card's save is the catalogue
-            StickySaveBar (R-O1 — one save per card, at the bottom).
-            Keyed by the settings version id so a completed save
-            (which lands a new version) resets the bar's dirty state;
-            a failed save creates no version and leaves it enabled. */}
-        <StickySaveBar key={versionId} scopeLabel="Saves Payment term presets only" busy={pending} />
+            StickySaveBar (R-O1 — one save per card, at the bottom),
+            keyed by this form's own completed-save count (see the
+            note at the top of the component). */}
+        <StickySaveBar key={saveCount} scopeLabel="Saves Payment term presets only" busy={pending} />
       </form>
       <ConfirmDialog
         open={confirming}

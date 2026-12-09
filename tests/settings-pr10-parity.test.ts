@@ -531,3 +531,42 @@ describe("api keys — spec of record + O3", () => {
     expect(tab).toContain('className="settings-section-title"');
   });
 });
+
+// ------------------------------------------------- cold-review fixes
+
+describe("cold-review fixes — the bespoke bars key on their OWN saves", () => {
+  it("Numbering + Presets bars are keyed by their own save count, never the page-global version id", () => {
+    // PR 4's scenario hunt settled this for the spec cards; the
+    // PR 10 cold review caught the version-id keying on the two
+    // bespoke hosts: another card's save would reset the bar over
+    // unsaved edits, and a "Nothing changed." save would never
+    // reset it. The mechanism is SettingsForm's: count this form's
+    // completed saves (pending → ok) and key the bar by the count.
+    for (const f of ["NumberingForm.tsx", "PaymentTermPresetsForm.tsx"]) {
+      const src = readFileSync(`src/app/(app)/settings/${f}`, "utf8");
+      expect(src, f).toContain("key={saveCount}");
+      expect(src, f).not.toContain("key={versionId}");
+      expect(src, f).toContain("wasPending.current && !pending && state.ok");
+    }
+  });
+
+  it("Presets re-syncs its rows only after its OWN save (never on another card's version)", () => {
+    const src = readFileSync("src/app/(app)/settings/PaymentTermPresetsForm.tsx", "utf8");
+    expect(src).not.toContain("seenVersion");
+    expect(src).toContain("seenSaveCount");
+  });
+
+  it("spec number inputs carry step=\"any\", like the conventional inputs they replace", () => {
+    const html = renderToStaticMarkup(
+      createElement(SettingsForm, {
+        title: "Collections",
+        label: SETTINGS_LABELS.collections,
+        versionId: VERSION_ID,
+        action: noopAction,
+        spec: COLLECTIONS_TAB_SPEC,
+        model: collectionsModel(COLLECTIONS),
+      }),
+    );
+    expect(html).toContain('step="any"');
+  });
+});

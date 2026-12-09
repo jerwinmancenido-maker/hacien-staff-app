@@ -23,9 +23,10 @@
  * What lands in code with PR 10 (the §8 PR 10 consistency sweep):
  * the host adopts the catalogue's StickySaveBar — "Saves Payment
  * term presets only" — and its top save button steps aside (R-O1:
- * one save per card; the bar is keyed by the settings version id so
- * a completed save resets its dirty state, the NumberingForm
- * remount pattern scoped to the bar). The card's bottom action row
+ * one save per card; the bar is keyed by the form's own
+ * completed-save count so a completed save resets its dirty state —
+ * never by the page-global settings version id, which would reset
+ * it on ANY card's save (PR 10 cold review)). The card's bottom action row
  * (the "Add preset" button + its footnote) is the FormActions
  * pattern's local shape and stays as built. Save semantics never
  * change: the same action, the same `rows` JSON payload, the same

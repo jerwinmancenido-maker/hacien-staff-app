@@ -21,9 +21,10 @@
  *    catalogue's StickySaveBar — "Saves Numbering only" (the label
  *    corrected in plan fix round 4 to match the `numbering` key the
  *    card writes) — and its top save button steps aside (R-O1: one
- *    save per card). The page remounts the form on every new
- *    settings version (the PrintCompanyForm precedent), which is
- *    what resets the bar's dirty state after a save.
+ *    save per card). The bar is keyed by the form's own
+ *    completed-save count (the SettingsForm mechanism), which is
+ *    what resets its dirty state after a save — never by the
+ *    page-global settings version id (PR 10 cold review).
  *
  * 2. "Business documents" — DOCUMENTS_SPEC is spec-rendered through
  *    SettingsForm like every converted card: its one field as a

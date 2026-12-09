@@ -364,6 +364,7 @@ function NumberFieldView({ node, ctx, groupKey }: ViewProps) {
       <input
         type="number"
         inputMode="decimal"
+        step="any"
         id={fieldName(node, groupKey)}
         name={fieldName(node, groupKey)}
         defaultValue={typeof value === "number" || typeof value === "string" ? String(value) : ""}

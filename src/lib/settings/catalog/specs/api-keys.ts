@@ -30,8 +30,10 @@
  * - The host renders the keys as a table (Name / Scopes / Created by
  *   / Last used / Status / action), not a RecordList; the spec's
  *   RecordList + PrimaryCell + ChipSet record the same content in
- *   the catalog's list shape: the name is the cell's title, the
- *   "starts <prefix>… · created <date>" line its subtitle, the
+ *   the catalog's list shape: the name is the cell's title and the
+ *   key prefix its data line (the binding below) — the host composes
+ *   that line as "starts <prefix>… · created <date>", the date being
+ *   host-rendered chrome, not a bound field; the
  *   status word its chip. Scopes render as the row's plain text in
  *   the host (a scope list, not a chip set) — the ChipSet binding
  *   below is the row's status/scopes data root, and the header delta
