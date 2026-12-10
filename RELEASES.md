@@ -6,6 +6,40 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 26 — Store catalogue, website sync and the "Show on website" switch (2026-12-10)
+
+Status: LIVE — deployed 2026-12-10.
+Deployed head: main 256c2572475a15965b3984e87135fa79e1f58b24 (staging → main via PR #536; PR head 05255bba).
+Deploy completed: 2026-12-10 21:01 PHT.
+Hostinger build: 01a26009-9f76-7841-899f-569ce200f3e3 (state completed).
+Archive: hsa-256c257-20261210.zip (45,512,515 bytes, sha256 0ce63244683f1ee6eb3a99a97165c1945956ec10390e01cb2b8cedf56fd24fbb).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. Keyless checks: GET /api/v1/store-catalog returned the guard's 401 ("API key is not valid") — the sync route is live and refusing; under Release 25 it did not exist (404). The leads routes still answer 401 without a key (POST /api/v1/gateway/submissions and the tracking GET), unchanged.
+Backup: 28e505ccd2381dbd956da4546b5204250f62fc950693a29cbc026a74724ffb04 — pre-r26-2026-12-10.sql.gz (99,646 bytes), the same-day pre-Release-26 export of the live database, proven before use (gzip integrity, 73 CREATE TABLEs).
+Rollback: redeploy archive hsa-eaf9c23-20261207.zip (Release 25). This release's migrations are additive only (new tables, below); the Release 25 code ignores the new tables, so rollback is a straight archive redeploy. One note: if the website has started pulling the sync feed by then, a rollback removes that endpoint and the website keeps serving its last good catalogue copy, per its settled failed-sync behaviour.
+PRs: #521 (catalogue schema + domain core), #523 (catalogue screen + category vocabulary editor), #526 (listing photos), #527 (specs editor, storefront preview, change history), #530 (catalogue seed), #531 (sync feed endpoint + prune command), #532 (Item Website panel + "Show on website" switch), #533 (switch-off Approver gate), #534 (FAQ editor + Google snippet preview) — all to staging — plus #525, #528 and #529 (test-suite fixes, below), #535 (APP_RELEASE 25 → 26 bump with its companion test pins, to staging), #537 (Hide/Unhide Approver gate, to staging and cherry-picked byte-identically into the release tree), and #536 (release to main).
+Migration: YES — additive only: the store catalogue tables (#521) and 20261208090000_store_catalogue_sync_feed (#531); applied on live by the build's `prisma migrate deploy` step.
+Review: gate of record at the release head 05255bba2c21e3a6c07c0ccdf5b792596efc2faf — lint 0, typecheck 0, build 0, 444/444 test files and 4,022/4,022 tests passed; Actions verify SUCCESS at that head. Every train PR passed its own full gate plus a separate cold review and scenario hunt before merging. The release cold review found one Major — Hide/Unhide of an already-published listing was not behind the Approver gate — fixed as PR #537 and cherry-picked byte-identically into the release tree; the delta cold review of that fix was CLEAR and the scenario hunt on the release head was CLEAR.
+The state this leaves live: the catalogue and the sync feed are live but empty — no listing exists yet, and no store:read API key has been created. The key is created in the ERP at the store cutover (an admin step), the first catalogue seed run is a separate later step, and scheduling the sync-feed prune rides the same cutover.
+
+### Added
+- The Store Catalogue: each Item can carry a website listing prepared inside the ERP — public short description, public specs, governed category, SEO title and description, search terms and FAQs — behind a readiness gate, so nothing reaches the website half-prepared (#521, #523, #527, #534).
+- Listing photos: uploaded in the ERP, ordered by drag-equivalent controls, and served publicly only while the listing itself is live (#526).
+- The "Show on website" switch — on the Item page's Website panel, as a quick toggle in the Items list, and as a checkbox on the item create form. All three are one switch over one publish/unpublish flow; an item created from a quote gets a hidden draft listing automatically (#532).
+- A sync feed for the website: GET /api/v1/store-catalog under the new store:read API key scope. It serves the full published set or just the changes since the last pull (with a checksum), and sends a removal notice whenever a listing stops being served, so the website's copy never keeps a dead product (#531).
+- A catalogue seed command that loads listing drafts from the store file and prints a reconciliation report — entries it cannot match are reported, never force-created, and a price without a committed source lands as indicative, never firm (#530).
+- A prune command for old sync-feed rows, keeping at least 90 days of history (#531).
+- A category vocabulary editor for the governed store categories (#523).
+
+### Changed
+- The sidebar release line now reads "Release 26" (APP_RELEASE 25 → 26 in `src/lib/release.ts`, in PR #535 with its companion test pins).
+- Publishing authority is tightened: switching off, hiding or unhiding a listing that is already published now requires an Approver. Staff can still prepare and edit drafts exactly as before (#533, #537).
+
+### Fixed
+- Test-suite defects the train's own gates caught (test code only; no user-facing behaviour changed): a leads test with a hard-coded date that would have started failing the day after it was written (#528), a catalogue test that leaked a category into later suites and failed them (#529), and a slug-token collision in the twin-slug tests (#525).
+
+### Removed
+- Nothing was removed: no feature, data, or setting was dropped by this release.
+
 ## Release 25 — Website leads intake: website enquiries now land in the ERP (2026-12-07)
 
 Status: LIVE — deployed 2026-12-07.
