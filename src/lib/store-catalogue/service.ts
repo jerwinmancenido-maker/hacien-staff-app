@@ -709,10 +709,6 @@ export class StoreCatalogueService {
     actor: CatalogueActor,
     opts: { intentOnFirst: boolean },
   ): Promise<(PublishResult & { intentCommitted: boolean })> {
-    // Captured synchronously, before anything else in the call: the
-    // audit-witness check inside the transaction compares the OFF
-    // landing's audit timestamp against the moment this call began.
-    const callStartMs = opts.intentOnFirst ? Date.now() : 0;
     if (!can(actor, "approve")) {
       return {
         published: false,
@@ -725,20 +721,28 @@ export class StoreCatalogueService {
     // The in-flight witness, taken as this call's first database act:
     // whether a writer held this record's entry lock at that instant.
     const writerInFlightAtStart = opts.intentOnFirst ? await probeEntryWriteLocked(id) : false;
-    // Explicit Publish (T11) writes intent ON as its first step - but
-    // only over the intent state this call STARTED from. Inside the
-    // transaction, under the entry lock, two witnesses judge the OFF
-    // the locked record shows. The audit log: the most recent row that
-    // switched this record's intent OFF is either a settled OFF (its
-    // timestamp predates this call - the deliberate T11 case) or an
-    // OFF that landed while this call was in flight (its timestamp is
-    // at/after the call's start). The lock probe above: an OFF whose
-    // audit row predates the call but whose transaction was still in
-    // flight when the call began - it commits only after this call
-    // started, so it too landed first. If either witness fires, the
-    // OFF wins (first-lander-wins) and the publish refuses and writes
-    // nothing. The audit scan is unbounded: a fixed window could slide
-    // past a fresh OFF row behind newer child-write rows.
+    // LINEARIZATION POINT: the probe above is this call's first
+    // database act, and callStartMs is captured immediately after it
+    // returns, so both witnesses inside the transaction are judged
+    // at that ONE instant - the only point at which this call can
+    // observe the world. "Landed first" (S5.5) is defined there:
+    // - an OFF committed before that instant has landed first: it
+    //   stands complete in the locked re-read the transaction
+    //   decides on, so this call never publishes over an OFF it
+    //   has not seen;
+    // - an OFF in flight at that instant is caught by the probe -
+    //   it holds the entry lock, so writerInFlightAtStart is true;
+    // - an OFF landing after that instant is caught by the audit
+    //   witness against the same instant (its audit timestamp is
+    //   at/after callStartMs), or it serializes on this publish's
+    //   entry lock and lands after the publish instead.
+    // If either witness fires, the OFF wins (first-lander-wins)
+    // and the publish refuses and writes nothing. A settled OFF -
+    // committed before the instant, no writer in flight - is the
+    // deliberate T11 case and publishes. The audit scan is
+    // unbounded: a fixed window could slide past a fresh OFF row
+    // behind newer child-write rows.
+    const callStartMs = opts.intentOnFirst ? Date.now() : 0;
     try {
       const outcome = await db.$transaction(
         async (tx) => {
