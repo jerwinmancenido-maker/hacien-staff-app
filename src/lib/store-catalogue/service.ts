@@ -699,16 +699,21 @@ export class StoreCatalogueService {
     let intentCommitted = false;
     const publishProgress = { entryWriteLanded: false };
     // Explicit Publish (T11) writes intent ON as its first step - but
-    // only over the intent state this call STARTED from. Snapshot the
-    // stored intent before the transaction opens: if the record stood
-    // intent-ON when the call began and the locked re-read below finds
-    // it OFF, an OFF landed first while this call was in flight and
-    // wins (first-lander-wins) - the publish refuses and writes
-    // nothing, instead of resurrecting intent over the landed OFF. A
-    // record already OFF when the call began is the deliberate T11
-    // case: intent ON is written and the publish proceeds.
+    // only over the intent state this call STARTED from. Two signals,
+    // both judged against the locked re-read below, tell an OFF that
+    // landed while this call was in flight from a settled one: the
+    // stored-intent snapshot taken before the transaction opens, and
+    // the row's updatedAt against this call's start time (an OFF that
+    // commits in flight bumps updatedAt past the start; a settled OFF
+    // predates it). If either says an OFF landed first, the OFF wins
+    // (first-lander-wins) - the publish refuses and writes nothing,
+    // instead of resurrecting intent over the landed OFF. A record
+    // already OFF when the call began is the deliberate T11 case:
+    // intent ON is written and the publish proceeds.
     let intentOnAtStart: boolean | null = null;
+    let callStartMs = 0;
     if (opts.intentOnFirst) {
+      callStartMs = Date.now();
       const pre = await db.storeCatalogueItem.findUnique({
         where: { id },
         select: { showOnWebsite: true },
@@ -728,7 +733,11 @@ export class StoreCatalogueService {
           await lockCatalogueEntry(tx, id);
           let fresh = await loadRecord(tx, id);
           if (opts.intentOnFirst) {
-            if (intentOnAtStart === true && fresh.itemId && !fresh.showOnWebsite) {
+            if (
+              fresh.itemId &&
+              !fresh.showOnWebsite &&
+              (intentOnAtStart === true || fresh.updatedAt.getTime() >= callStartMs)
+            ) {
               // An OFF landed first while this publish was in flight:
               // it wins, and the publish writes nothing at all.
               return { refused: "The listing was switched off — nothing published. Switch it on to publish.", record: null };
