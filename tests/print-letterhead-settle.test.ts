@@ -176,6 +176,26 @@ describe("preview plate, dark header text, and print re-pin (CSS)", () => {
     expect(dark.slice(0, dark.indexOf("}"))).toContain("color: #e9edf5");
   });
 
+  it("dark lift block sits AFTER the base title/docnum rules it overrides (cascade order is load-bearing)", () => {
+    // The lift selectors only TIE the base rules on specificity, so source
+    // order decides the cascade: at its original position ahead of the base
+    // rules the lift was dead CSS and the dark preview rendered the title
+    // and number navy-on-dark, while the colour census stayed green (it
+    // counts declarations, not cascade outcomes). This pin makes that
+    // exact regression a test failure.
+    const liftAt = css.indexOf("@media screen and (prefers-color-scheme: dark) {\n  .pp-title-block h1");
+    expect(liftAt).toBeGreaterThan(-1);
+    const lastBaseAt = Math.max(
+      css.indexOf("\n.pp-title-block h1 {"),
+      css.indexOf("\n.pp-docnum-label {"),
+      css.indexOf("\n.pp-docnum-value {"),
+      css.indexOf("\n.pp-title-sub {"),
+      css.indexOf("\n.pp-docnum-sub {"),
+    );
+    expect(lastBaseAt).toBeGreaterThan(-1);
+    expect(liftAt).toBeGreaterThan(lastBaseAt);
+  });
+
   it("@media print re-pins .pp-page background and --pp-* tokens dark-on-light", () => {
     const printBlock = css.slice(css.indexOf("PR-A print separation"));
     expect(printBlock).toContain("@media print");
