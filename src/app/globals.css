@@ -6284,22 +6284,6 @@ button.contact-card-add {
     border-radius: 2mm;
   }
 }
-/* PR-A dark preview: the preview header text (document title + number)
-   uses --pp-navy, which is a fixed dark ink and is unreadable on the dark
-   preview sheet. Screen + dark only: lift just the title/number text to
-   the dark theme's ink values. Print re-pins the tokens below, so paper
-   always renders dark-on-light. */
-@media screen and (prefers-color-scheme: dark) {
-  .pp-title-block h1,
-  .pp-title-sub,
-  .pp-docnum-value {
-    color: #e9edf5;
-  }
-  .pp-docnum-label,
-  .pp-docnum-sub {
-    color: #99a3b8;
-  }
-}
 /* PR-A print separation: under @media print the sheet and its --pp-*
    tokens are re-pinned to the light paper values, so the letterhead
    always renders dark-on-light regardless of the preview theme, and the
@@ -6429,6 +6413,27 @@ button.contact-card-add {
   font-size: 8.5pt;
   color: var(--pp-muted);
   margin-top: 1px;
+}
+/* PR-A dark preview: the preview header text (document title + number)
+   uses --pp-navy, which is a fixed dark ink and is unreadable on the dark
+   preview sheet. Screen + dark only: lift just the title/number text to
+   the dark theme's ink values. Paper always renders dark-on-light: the
+   print rules re-pin the tokens (see the PR-A print separation block).
+   CASCADE POSITION IS LOAD-BEARING: these selectors only tie the
+   .pp-title-block / .pp-docnum base rules on specificity, so this block
+   must stay AFTER them in the file. At its original position ahead of
+   those rules the lift was dead CSS and the dark preview rendered the
+   title and number navy-on-dark (caught by the PR-A rendered proof). */
+@media screen and (prefers-color-scheme: dark) {
+  .pp-title-block h1,
+  .pp-title-sub,
+  .pp-docnum-value {
+    color: #e9edf5;
+  }
+  .pp-docnum-label,
+  .pp-docnum-sub {
+    color: #99a3b8;
+  }
 }
 /* Legal disclaimer box — same blue-edge treatment as .pp-pay, bold
    lines (the packing list's ATTACHMENT ONLY / input-tax lines). */
