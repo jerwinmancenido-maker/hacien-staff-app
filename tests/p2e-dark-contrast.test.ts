@@ -230,7 +230,7 @@ describe("P2-E class-first completion: the #737373 KPI sub-lines", () => {
 });
 
 describe("P2-E full-class sweep: every hard-coded colour in globals.css", () => {
-  // The census behind this block: all 57 `color: #hex` declarations in
+  // The census behind this block: all 59 `color: #hex` declarations in
   // globals.css outside the :root token blocks, each measured against the
   // dark surface it actually renders on (page #0b0e14 / card #12161f /
   // raised #1c2331, its own background, or print paper). The count lock
@@ -238,9 +238,28 @@ describe("P2-E full-class sweep: every hard-coded colour in globals.css", () => 
   // stylesheet fails this test until the census here is extended.
   const overrideAt = css.indexOf("P2-E dark polish (R2 code census defects)");
 
-  it("census manifest: the stylesheet still holds exactly the 57 measured declarations", () => {
+  it("census manifest: the stylesheet still holds exactly the 59 measured declarations", () => {
     const all = [...css.matchAll(/(?<![\w-])color:\s*#[0-9a-fA-F]{3,8}\b/g)];
-    expect(all.length).toBe(57);
+    expect(all.length).toBe(59);
+  });
+
+  it("PR-A print preview lift: the two hard-coded inks clear 4.5:1 on the dark sheet", () => {
+    // PR-A (next fix batch) added the only two declarations past the
+    // original 57: the dark-preview lift for the print title/number text.
+    // They render on the .pp-page sheet, whose background is var(--white)
+    // — #12161f in dark (darkCard). Both values are the dark theme's own
+    // ink tokens, hard-coded because the pp sheet is token-fenced.
+    const praAt = css.indexOf("PR-A dark preview");
+    expect(praAt).toBeGreaterThan(-1);
+    expect(ruleBlock(".pp-title-block h1,", praAt)).toContain("color: #e9edf5");
+    expect(ruleBlock(".pp-docnum-label,", praAt)).toContain("color: #99a3b8");
+    expect(resolveDark("--text")).toBe("#e9edf5");
+    expect(resolveDark("--text-2")).toBe("#99a3b8");
+    expect(resolveDark("--white")).toBe("#12161f");
+    expect(contrast("#e9edf5", darkCard)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#e9edf5", darkCard)).toBeCloseTo(15.42, 1);
+    expect(contrast("#99a3b8", darkCard)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#99a3b8", darkCard)).toBeCloseTo(7.14, 1);
   });
 
   it("routes the three remaining card-text greys to --text-2 in dark", () => {

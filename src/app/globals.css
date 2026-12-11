@@ -6272,6 +6272,45 @@ button.contact-card-add {
   min-width: 0;
   text-align: right;
 }
+
+/* PR-A print brand block (screen preview only): the letterhead logo sits on
+   a light backing plate so dark artwork stays visible on the dark preview;
+   the plate is a preview aid only — @media print below removes it so it
+   never prints as a grey box. In light preview the plate is white on the
+   white sheet and invisible. */
+@media screen {
+  .pp-logo-clearspace {
+    background: #fff;
+    border-radius: 2mm;
+  }
+}
+/* PR-A print separation: under @media print the sheet and its --pp-*
+   tokens are re-pinned to the light paper values, so the letterhead
+   always renders dark-on-light regardless of the preview theme, and the
+   screen-only logo plate does not print. */
+@media print {
+  .pp-page,
+  .pp-doc-root {
+    background: #fff;
+    --pp-ink: #0a0a0a;
+    --pp-navy: #0d1526;
+    --pp-accent: var(--blue);
+    --pp-rule: #e5e5e5;
+    --pp-rule-soft: #e5e5e5;
+    --pp-muted: #525252;
+    --pp-label: #404040;
+    --pp-fill: #f5f5f5;
+  }
+  .pp-logo-clearspace {
+    background: transparent;
+  }
+}
+/* PR-A: the "Loading letterhead…" hint lives inside the Print button
+   (which carries no-print); it only needs spacing from the label. */
+.print-letterhead-hint {
+  margin-left: 0.5em;
+  font-weight: 400;
+}
 .pp-letterhead-text .pp-pre {
   /* Balance the address wrap so the last line is not left short
      (owner 2026-11-07: "Unit D … Pasig City," filled line 1 and only
@@ -6374,6 +6413,27 @@ button.contact-card-add {
   font-size: 8.5pt;
   color: var(--pp-muted);
   margin-top: 1px;
+}
+/* PR-A dark preview: the preview header text (document title + number)
+   uses --pp-navy, which is a fixed dark ink and is unreadable on the dark
+   preview sheet. Screen + dark only: lift just the title/number text to
+   the dark theme's ink values. Paper always renders dark-on-light: the
+   print rules re-pin the tokens (see the PR-A print separation block).
+   CASCADE POSITION IS LOAD-BEARING: these selectors only tie the
+   .pp-title-block / .pp-docnum base rules on specificity, so this block
+   must stay AFTER them in the file. At its original position ahead of
+   those rules the lift was dead CSS and the dark preview rendered the
+   title and number navy-on-dark (caught by the PR-A rendered proof). */
+@media screen and (prefers-color-scheme: dark) {
+  .pp-title-block h1,
+  .pp-title-sub,
+  .pp-docnum-value {
+    color: #e9edf5;
+  }
+  .pp-docnum-label,
+  .pp-docnum-sub {
+    color: #99a3b8;
+  }
 }
 /* Legal disclaimer box — same blue-edge treatment as .pp-pay, bold
    lines (the packing list's ATTACHMENT ONLY / input-tax lines). */
