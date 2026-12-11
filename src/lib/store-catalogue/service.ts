@@ -698,6 +698,23 @@ export class StoreCatalogueService {
     }
     let intentCommitted = false;
     const publishProgress = { entryWriteLanded: false };
+    // Explicit Publish (T11) writes intent ON as its first step - but
+    // only over the intent state this call STARTED from. Snapshot the
+    // stored intent before the transaction opens: if the record stood
+    // intent-ON when the call began and the locked re-read below finds
+    // it OFF, an OFF landed first while this call was in flight and
+    // wins (first-lander-wins) - the publish refuses and writes
+    // nothing, instead of resurrecting intent over the landed OFF. A
+    // record already OFF when the call began is the deliberate T11
+    // case: intent ON is written and the publish proceeds.
+    let intentOnAtStart: boolean | null = null;
+    if (opts.intentOnFirst) {
+      const pre = await db.storeCatalogueItem.findUnique({
+        where: { id },
+        select: { showOnWebsite: true },
+      });
+      intentOnAtStart = pre ? pre.showOnWebsite : null;
+    }
     try {
       const outcome = await db.$transaction(
         async (tx) => {
@@ -711,6 +728,11 @@ export class StoreCatalogueService {
           await lockCatalogueEntry(tx, id);
           let fresh = await loadRecord(tx, id);
           if (opts.intentOnFirst) {
+            if (intentOnAtStart === true && fresh.itemId && !fresh.showOnWebsite) {
+              // An OFF landed first while this publish was in flight:
+              // it wins, and the publish writes nothing at all.
+              return { refused: "The listing was switched off — nothing published. Switch it on to publish.", record: null };
+            }
             await this.applyIntentOn(tx, fresh, actor);
             intentCommitted = true;
             fresh = await loadRecord(tx, id);
