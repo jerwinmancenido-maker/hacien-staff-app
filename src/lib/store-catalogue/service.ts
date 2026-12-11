@@ -130,6 +130,26 @@ function validateLengths(input: CatalogueRecordInput): void {
   }
 }
 
+/** NOWAIT lock probe for runPublish's explicit-Publish path: true when
+ * another transaction currently holds the entry row's write lock - a
+ * write on this record is in flight at this instant. The probe takes
+ * the lock itself for a moment when the row is free; it never waits,
+ * so it can never deadlock. A lock-contention error means "held"; any
+ * other failure is real and propagates. */
+async function probeEntryWriteLocked(id: string): Promise<boolean> {
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`StoreCatalogueItem\` WHERE \`id\` = ${id} FOR UPDATE NOWAIT`;
+    });
+    return false;
+  } catch (e) {
+    const err = e as { name?: string; message?: string; code?: string };
+    const text = `${err.name ?? ""} ${err.code ?? ""} ${err.message ?? String(e)}`;
+    if (/lock wait timeout|nowait|1205/i.test(text)) return true;
+    throw e;
+  }
+}
+
 async function loadRecord(tx: Tx, id: string): Promise<RecordWithChildren> {
   return tx.storeCatalogueItem.findUniqueOrThrow({
     where: { id },
@@ -699,21 +719,27 @@ export class StoreCatalogueService {
     let intentCommitted = false;
     const publishProgress = { entryWriteLanded: false };
     // Explicit Publish (T11) writes intent ON as its first step - but
-    // only over the intent state this call STARTED from. Two signals,
-    // both judged against the locked re-read below, tell an OFF that
+    // only over the intent state this call STARTED from. Three signals,
+    // all judged against the locked re-read below, tell an OFF that
     // landed while this call was in flight from a settled one: the
-    // stored-intent snapshot taken before the transaction opens, and
-    // the row's updatedAt against this call's start time (an OFF that
-    // commits in flight bumps updatedAt past the start; a settled OFF
-    // predates it). If either says an OFF landed first, the OFF wins
-    // (first-lander-wins) - the publish refuses and writes nothing,
-    // instead of resurrecting intent over the landed OFF. A record
-    // already OFF when the call began is the deliberate T11 case:
+    // stored-intent snapshot taken before the transaction opens; the
+    // row's updatedAt against this call's start time (an OFF whose
+    // write executes in flight bumps updatedAt past the start; a
+    // settled OFF predates it); and a NOWAIT lock probe at call start
+    // (an OFF whose write executed BEFORE the call but whose commit
+    // lands after it still holds the entry lock at call start - the
+    // straddle neither of the other signals can see). If any signal
+    // says an OFF landed first, the OFF wins (first-lander-wins) -
+    // the publish refuses and writes nothing, instead of resurrecting
+    // intent over the landed OFF. A record already OFF when the call
+    // began, with no write in flight, is the deliberate T11 case:
     // intent ON is written and the publish proceeds.
     let intentOnAtStart: boolean | null = null;
     let callStartMs = 0;
+    let writerInFlightAtStart = false;
     if (opts.intentOnFirst) {
       callStartMs = Date.now();
+      writerInFlightAtStart = await probeEntryWriteLocked(id);
       const pre = await db.storeCatalogueItem.findUnique({
         where: { id },
         select: { showOnWebsite: true },
@@ -736,7 +762,9 @@ export class StoreCatalogueService {
             if (
               fresh.itemId &&
               !fresh.showOnWebsite &&
-              (intentOnAtStart === true || fresh.updatedAt.getTime() >= callStartMs)
+              (intentOnAtStart === true ||
+                writerInFlightAtStart ||
+                fresh.updatedAt.getTime() >= callStartMs)
             ) {
               // An OFF landed first while this publish was in flight:
               // it wins, and the publish writes nothing at all.
