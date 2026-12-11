@@ -21,7 +21,7 @@ import type {
 } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "../audit";
-import { db, isForeignKeyViolation, isUniqueViolation, type Tx } from "../db";
+import { db, isForeignKeyViolation, isUniqueViolation, type Db, type Tx } from "../db";
 import { DELETE_ALLOWANCE_KEY } from "../delete-allowance-key";
 import { DocRuleError, requireMatchingUpdatedAt } from "../documents/common";
 import { deleteAllowanceGate } from "../no-delete";
@@ -130,24 +130,50 @@ function validateLengths(input: CatalogueRecordInput): void {
   }
 }
 
-/** NOWAIT lock probe for runPublish's explicit-Publish path: true when
- * another transaction currently holds the entry row's write lock - a
- * write on this record is in flight at this instant. The probe takes
- * the lock itself for a moment when the row is free; it never waits,
- * so it can never deadlock. A lock-contention error means "held"; any
- * other failure is real and propagates. */
-async function probeEntryWriteLocked(id: string): Promise<boolean> {
-  try {
-    await db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT \`id\` FROM \`StoreCatalogueItem\` WHERE \`id\` = ${id} FOR UPDATE NOWAIT`;
-    });
-    return false;
-  } catch (e) {
-    const err = e as { name?: string; message?: string; code?: string };
-    const text = `${err.name ?? ""} ${err.code ?? ""} ${err.message ?? String(e)}`;
-    if (/lock wait timeout|nowait|1205/i.test(text)) return true;
-    throw e;
+/** The newest OFF landing in a set of audit rows, as a comparable
+ * mark: the landing's timestamp plus the ids of EVERY OFF-landing
+ * row at that timestamp (the boundary set - two landings can share
+ * a millisecond, so the timestamp alone does not identify the
+ * newest landing). An OFF landing is an audit row whose changed
+ * fields carry showOnWebsite to false; every OFF writer (the
+ * switch, unpublish, the kind-change retire) writes that row
+ * inside the same entry-locked transaction as the intent write
+ * itself, so a landing becomes visible to a committed read exactly
+ * when it has committed. */
+type OffLandingMark = { atMs: number; rowIds: string[] };
+
+function offLandingMark(rows: readonly { id: string; at: Date; after: unknown }[]): OffLandingMark | null {
+  let mark: OffLandingMark | null = null;
+  for (const row of rows) {
+    const after = (row.after ?? null) as Record<string, unknown> | null;
+    if (after === null || after.showOnWebsite !== false) continue;
+    const atMs = row.at.getTime();
+    if (mark === null || atMs > mark.atMs) mark = { atMs, rowIds: [row.id] };
+    else if (atMs === mark.atMs) mark.rowIds.push(row.id);
   }
+  return mark;
+}
+
+/** True when `current` shows an OFF landing that `start` did not:
+ * a landing strictly newer than the start mark, or one sharing the
+ * start mark's timestamp whose row the start mark does not carry. */
+function offLandedSince(current: OffLandingMark | null, start: OffLandingMark | null): boolean {
+  if (current === null) return false;
+  if (start === null) return true;
+  if (current.atMs !== start.atMs) return current.atMs > start.atMs;
+  return current.rowIds.some((rowId) => !start.rowIds.includes(rowId));
+}
+
+/** A record's current OFF-landing mark, from committed state. The
+ * audit scan is unbounded (a fixed window could slide past a fresh
+ * OFF row behind newer child-write rows). */
+async function readOffLandingMark(client: Db | Tx, id: string): Promise<OffLandingMark | null> {
+  const rows = await client.auditLog.findMany({
+    where: { entityType: "StoreCatalogueItem", entityId: id },
+    orderBy: { at: "desc" },
+    select: { id: true, at: true, after: true },
+  });
+  return offLandingMark(rows);
 }
 
 async function loadRecord(tx: Tx, id: string): Promise<RecordWithChildren> {
@@ -718,31 +744,36 @@ export class StoreCatalogueService {
     }
     let intentCommitted = false;
     const publishProgress = { entryWriteLanded: false };
-    // The in-flight witness, taken as this call's first database act:
-    // whether a writer held this record's entry lock at that instant.
-    const writerInFlightAtStart = opts.intentOnFirst ? await probeEntryWriteLocked(id) : false;
-    // LINEARIZATION POINT: the probe above is this call's first
-    // database act, and callStartMs is captured immediately after it
-    // returns, so both witnesses inside the transaction are judged
-    // at that ONE instant - the only point at which this call can
-    // observe the world. "Landed first" (S5.5) is defined there:
-    // - an OFF committed before that instant has landed first: it
-    //   stands complete in the locked re-read the transaction
-    //   decides on, so this call never publishes over an OFF it
-    //   has not seen;
-    // - an OFF in flight at that instant is caught by the probe -
-    //   it holds the entry lock, so writerInFlightAtStart is true;
-    // - an OFF landing after that instant is caught by the audit
-    //   witness against the same instant (its audit timestamp is
-    //   at/after callStartMs), or it serializes on this publish's
-    //   entry lock and lands after the publish instead.
-    // If either witness fires, the OFF wins (first-lander-wins)
-    // and the publish refuses and writes nothing. A settled OFF -
-    // committed before the instant, no writer in flight - is the
-    // deliberate T11 case and publishes. The audit scan is
-    // unbounded: a fixed window could slide past a fresh OFF row
-    // behind newer child-write rows.
-    const callStartMs = opts.intentOnFirst ? Date.now() : 0;
+    // The OFF-landing witness, read as this call's first database
+    // act: the newest OFF landing committed at that instant, as a
+    // mark (see offLandingMark). LINEARIZATION POINT: "landed
+    // first" (S5.5) is defined at that read - the only instant this
+    // call can observe the world before its transaction takes the
+    // entry lock:
+    // - an OFF committed before that instant stands complete in
+    //   the start mark, and the locked re-read inside the
+    //   transaction finds the same mark - so this call never
+    //   refuses over it: a settled OFF is the deliberate T11 case
+    //   and publishes (its intent-ON write below is the deliberate
+    //   act that supersedes the settled OFF);
+    // - an OFF in flight at that instant is invisible to the start
+    //   mark (its audit row commits with its transaction), and it
+    //   holds the entry lock, so this call's transaction waits for
+    //   it and then decides on the locked re-read, where its
+    //   landing stands as a NEWER mark: the OFF wins
+    //   (first-lander-wins) and the publish refuses and writes
+    //   nothing;
+    // - an OFF landing after that instant likewise shows as a
+    //   newer mark in the locked re-read, or it serializes on this
+    //   publish's entry lock and lands after the publish instead.
+    // The comparison is by row identity at the newest timestamp,
+    // never by this call's wall clock: a writer holding the entry
+    // lock at the start for an unrelated edit writes no OFF row,
+    // so it cannot refuse this publish; and an OFF committed in
+    // the same millisecond as this call is still classified
+    // exactly - the start mark either carries its row (it settled
+    // before the call) or it does not (it landed during the call).
+    const offMarkAtStart = opts.intentOnFirst ? await readOffLandingMark(db, id) : null;
     try {
       const outcome = await db.$transaction(
         async (tx) => {
@@ -757,16 +788,8 @@ export class StoreCatalogueService {
           let fresh = await loadRecord(tx, id);
           if (opts.intentOnFirst) {
             if (fresh.itemId && !fresh.showOnWebsite) {
-              const recent = await tx.auditLog.findMany({
-                where: { entityType: "StoreCatalogueItem", entityId: id },
-                orderBy: { at: "desc" },
-                select: { at: true, after: true },
-              });
-              const offLanding = recent.find((row) => {
-                const after = (row.after ?? null) as unknown as Record<string, unknown> | null;
-                return after !== null && after.showOnWebsite === false;
-              });
-              if (offLanding && (offLanding.at.getTime() >= callStartMs || writerInFlightAtStart)) {
+              const offMarkNow = await readOffLandingMark(tx, id);
+              if (offLandedSince(offMarkNow, offMarkAtStart)) {
                 // An OFF landed first while this publish was in flight:
                 // it wins, and the publish writes nothing at all.
                 return { refused: "The listing was switched off — nothing published. Switch it on to publish.", record: null };
