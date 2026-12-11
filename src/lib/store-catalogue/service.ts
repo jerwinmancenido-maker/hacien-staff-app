@@ -130,6 +130,26 @@ function validateLengths(input: CatalogueRecordInput): void {
   }
 }
 
+/** NOWAIT lock probe for runPublish's explicit-Publish path: true when
+ * another transaction currently holds the entry row's write lock - a
+ * write on this record is in flight at this instant. The probe takes
+ * the lock itself for a moment when the row is free; it never waits,
+ * so it can never deadlock. A lock-contention error means "held"; any
+ * other failure is real and propagates. */
+async function probeEntryWriteLocked(id: string): Promise<boolean> {
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`StoreCatalogueItem\` WHERE \`id\` = ${id} FOR UPDATE NOWAIT`;
+    });
+    return false;
+  } catch (e) {
+    const err = e as { name?: string; message?: string; code?: string };
+    const text = `${err.name ?? ""} ${err.code ?? ""} ${err.message ?? String(e)}`;
+    if (/lock wait timeout|nowait|1205/i.test(text)) return true;
+    throw e;
+  }
+}
+
 async function loadRecord(tx: Tx, id: string): Promise<RecordWithChildren> {
   return tx.storeCatalogueItem.findUniqueOrThrow({
     where: { id },
@@ -702,17 +722,23 @@ export class StoreCatalogueService {
     }
     let intentCommitted = false;
     const publishProgress = { entryWriteLanded: false };
+    // The in-flight witness, taken as this call's first database act:
+    // whether a writer held this record's entry lock at that instant.
+    const writerInFlightAtStart = opts.intentOnFirst ? await probeEntryWriteLocked(id) : false;
     // Explicit Publish (T11) writes intent ON as its first step - but
     // only over the intent state this call STARTED from. Inside the
-    // transaction, under the entry lock, the audit log is the witness:
-    // the most recent audit row that switched this record's intent OFF
-    // is either a settled OFF (its timestamp predates this call - the
-    // deliberate T11 case) or an OFF that landed while this call was
-    // in flight (its timestamp is at/after the call's start - the OFF
-    // wins, first-lander-wins, and the publish refuses and writes
-    // nothing). The timestamp is stamped when the OFF's transaction
-    // writes its audit row, so the comparison holds however long this
-    // call's own reads took to reach the lock.
+    // transaction, under the entry lock, two witnesses judge the OFF
+    // the locked record shows. The audit log: the most recent row that
+    // switched this record's intent OFF is either a settled OFF (its
+    // timestamp predates this call - the deliberate T11 case) or an
+    // OFF that landed while this call was in flight (its timestamp is
+    // at/after the call's start). The lock probe above: an OFF whose
+    // audit row predates the call but whose transaction was still in
+    // flight when the call began - it commits only after this call
+    // started, so it too landed first. If either witness fires, the
+    // OFF wins (first-lander-wins) and the publish refuses and writes
+    // nothing. The audit scan is unbounded: a fixed window could slide
+    // past a fresh OFF row behind newer child-write rows.
     try {
       const outcome = await db.$transaction(
         async (tx) => {
@@ -730,14 +756,13 @@ export class StoreCatalogueService {
               const recent = await tx.auditLog.findMany({
                 where: { entityType: "StoreCatalogueItem", entityId: id },
                 orderBy: { at: "desc" },
-                take: 20,
                 select: { at: true, after: true },
               });
               const offLanding = recent.find((row) => {
                 const after = (row.after ?? null) as unknown as Record<string, unknown> | null;
                 return after !== null && after.showOnWebsite === false;
               });
-              if (offLanding && offLanding.at.getTime() >= callStartMs) {
+              if (offLanding && (offLanding.at.getTime() >= callStartMs || writerInFlightAtStart)) {
                 // An OFF landed first while this publish was in flight:
                 // it wins, and the publish writes nothing at all.
                 return { refused: "The listing was switched off — nothing published. Switch it on to publish.", record: null };
