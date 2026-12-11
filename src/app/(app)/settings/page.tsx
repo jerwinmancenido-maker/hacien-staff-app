@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { createHash } from "node:crypto";
 import { AccessReviewCard } from "./AccessReviewCard";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { db } from "@/lib/db";
@@ -102,6 +103,20 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   // number — it gets the redacted print section plus each account's
   // mask, so the page payload carries no full number (plan §4).
   const printForm = redactPrintForForm(s.print);
+  // Print & company remount key: a hash of exactly the data the form
+  // seeds its state from (company + print + the account masks), so
+  // the form remounts when its OWN save lands (dropping cleared rows,
+  // re-aligning the masks) but NOT when a sibling card's save bumps
+  // the global settings version - keying by snap.versionId silently
+  // discarded unsaved edits on this card (Release 27 scenario hunt,
+  // Major 1). The legacy quoteTerms leaf is excluded from the basis:
+  // the quotes card's best-effort clear of it must not remount this
+  // form either - the field no longer lives here.
+  const printSeed: Record<string, unknown> = { ...printForm.print };
+  delete printSeed.quoteTerms;
+  const printCompanyKey = createHash("sha256")
+    .update(JSON.stringify({ company: s.company, print: printSeed, masks: printForm.masks }))
+    .digest("hex");
   const businesses = section === "businesses" ? await listBusinesses() : [];
   const save = (key: string) => saveSettingsAction.bind(null, key);
 
@@ -248,10 +263,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
         {section === "company" && (
           <PrintCompanyForm
-            // Remount on every new settings version: the form's row
-            // state is seeded from props, and a save that drops a row
-            // must not leave stale rows (or shifted masks) mounted.
-            key={snap.versionId}
+            // Remount when the data this form seeds from changes
+            // (printCompanyKey, above): its own save must drop
+            // cleared rows and re-align the account masks, but a
+            // sibling card's save must not discard unsaved edits.
+            key={printCompanyKey}
             company={s.company}
             print={printForm.print}
             accountMasks={printForm.masks}
