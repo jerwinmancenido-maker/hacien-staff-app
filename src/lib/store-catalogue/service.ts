@@ -701,6 +701,14 @@ export class StoreCatalogueService {
     try {
       const outcome = await db.$transaction(
         async (tx) => {
+          // The entry lock comes FIRST, before the deciding read (the
+          // same fix-5 discipline as unpublish / setIntentOn /
+          // setIntentOff): an OFF that lands first holds this lock while
+          // it commits, so this publish re-reads the record as it
+          // actually landed and decides on locked state - an OFF and a
+          // publish can never both win off one pre-commit snapshot
+          // (catalogue S5.5 first-lander-wins).
+          await lockCatalogueEntry(tx, id);
           let fresh = await loadRecord(tx, id);
           if (opts.intentOnFirst) {
             await this.applyIntentOn(tx, fresh, actor);
