@@ -6,6 +6,160 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 26 — Store catalogue, website sync and the "Show on website" switch (2026-12-10)
+
+Status: LIVE — deployed 2026-12-10.
+Deployed head: main 256c2572475a15965b3984e87135fa79e1f58b24 (staging → main via PR #536; PR head 05255bba).
+Deploy completed: 2026-12-10 21:01 PHT.
+Hostinger build: 01a26009-9f76-7841-899f-569ce200f3e3 (state completed).
+Archive: hsa-256c257-20261210.zip (45,512,515 bytes, sha256 0ce63244683f1ee6eb3a99a97165c1945956ec10390e01cb2b8cedf56fd24fbb).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. Keyless checks: GET /api/v1/store-catalog returned the guard's 401 ("API key is not valid") — the sync route is live and refusing; under Release 25 it did not exist (404). The leads routes still answer 401 without a key (POST /api/v1/gateway/submissions and the tracking GET), unchanged.
+Backup: 28e505ccd2381dbd956da4546b5204250f62fc950693a29cbc026a74724ffb04 — pre-r26-2026-12-10.sql.gz (99,646 bytes), the same-day pre-Release-26 export of the live database, proven before use (gzip integrity, 73 CREATE TABLEs).
+Rollback: redeploy archive hsa-eaf9c23-20261207.zip (Release 25). This release's migrations are additive only (new tables, below); the Release 25 code ignores the new tables, so rollback is a straight archive redeploy. One note: if the website has started pulling the sync feed by then, a rollback removes that endpoint and the website keeps serving its last good catalogue copy, per its settled failed-sync behaviour.
+PRs: #521 (catalogue schema + domain core), #523 (catalogue screen + category vocabulary editor), #526 (listing photos), #527 (specs editor, storefront preview, change history), #530 (catalogue seed), #531 (sync feed endpoint + prune command), #532 (Item Website panel + "Show on website" switch), #533 (switch-off Approver gate), #534 (FAQ editor + Google snippet preview) — all to staging — plus #525, #528 and #529 (test-suite fixes, below), #535 (APP_RELEASE 25 → 26 bump with its companion test pins, to staging), #537 (Hide/Unhide Approver gate, to staging and cherry-picked byte-identically into the release tree), and #536 (release to main).
+Migration: YES — additive only: the store catalogue tables (#521) and 20261208090000_store_catalogue_sync_feed (#531); applied on live by the build's `prisma migrate deploy` step.
+Review: gate of record at the release head 05255bba2c21e3a6c07c0ccdf5b792596efc2faf — lint 0, typecheck 0, build 0, 444/444 test files and 4,022/4,022 tests passed; Actions verify SUCCESS at that head. Every train PR passed its own full gate plus a separate cold review and scenario hunt before merging. The release cold review found one Major — Hide/Unhide of an already-published listing was not behind the Approver gate — fixed as PR #537 and cherry-picked byte-identically into the release tree; the delta cold review of that fix was CLEAR and the scenario hunt on the release head was CLEAR.
+The state this leaves live: the catalogue and the sync feed are live but empty — no listing exists yet, and no store:read API key has been created. The key is created in the ERP at the store cutover (an admin step), the first catalogue seed run is a separate later step, and scheduling the sync-feed prune rides the same cutover.
+
+### Added
+- The Store Catalogue: each Item can carry a website listing prepared inside the ERP — public short description, public specs, governed category, SEO title and description, search terms and FAQs — behind a readiness gate, so nothing reaches the website half-prepared (#521, #523, #527, #534).
+- Listing photos: uploaded in the ERP, ordered by drag-equivalent controls, and served publicly only while the listing itself is live (#526).
+- The "Show on website" switch — on the Item page's Website panel, as a quick toggle in the Items list, and as a checkbox on the item create form. All three are one switch over one publish/unpublish flow; an item created from a quote gets a hidden draft listing automatically (#532).
+- A sync feed for the website: GET /api/v1/store-catalog under the new store:read API key scope. It serves the full published set or just the changes since the last pull (with a checksum), and sends a removal notice whenever a listing stops being served, so the website's copy never keeps a dead product (#531).
+- A catalogue seed command that loads listing drafts from the store file and prints a reconciliation report — entries it cannot match are reported, never force-created, and a price without a committed source lands as indicative, never firm (#530).
+- A prune command for old sync-feed rows, keeping at least 90 days of history (#531).
+- A category vocabulary editor for the governed store categories (#523).
+
+### Changed
+- The sidebar release line now reads "Release 26" (APP_RELEASE 25 → 26 in `src/lib/release.ts`, in PR #535 with its companion test pins).
+- Publishing authority is tightened: switching off, hiding or unhiding a listing that is already published now requires an Approver. Staff can still prepare and edit drafts exactly as before (#533, #537).
+
+### Fixed
+- Test-suite defects the train's own gates caught (test code only; no user-facing behaviour changed): a leads test with a hard-coded date that would have started failing the day after it was written (#528), a catalogue test that leaked a category into later suites and failed them (#529), and a slug-token collision in the twin-slug tests (#525).
+
+### Removed
+- Nothing was removed: no feature, data, or setting was dropped by this release.
+
+## Release 25 — Website leads intake: website enquiries now land in the ERP (2026-12-07)
+
+Status: LIVE — deployed 2026-12-07.
+Deployed head: main eaf9c237b8590f966061721cc1b30396904b0364 (staging → main via PR #522; PR head 07b56e5).
+Deploy completed: 2026-12-07 17:28 PHT.
+Hostinger build: 01a24fd4-0421-7329-8721-c9beb4950ed8 (state completed).
+Archive: hsa-eaf9c23-20261207.zip (45,265,116 bytes, sha256 2936f0a4e88cf029d82df38a69b305f1de7b316d1a19d4a84fae28ec28eba54b).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. Keyless checks against the new leads routes returned the guard's 401 ("API key is not valid") on both the submission POST and the tracking GET — the routes are live and refusing; under Release 24 they did not exist (404). No live API key has been created and no live lead has been fired: the live key is Jerwin's step, and the joint live proof with the Website lane follows it.
+Backup: 0715fd56f6168a02a1bcf9a0854cd03e6d821a5a388cbc71037f858e8b7e80af — pre-r25-2026-12-07.sql.gz (98,763 bytes), the same-day pre-Release-25 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, User and Session tables present).
+Rollback: redeploy archive hsa-0969730-20261206.zip (Release 24). This release carries an additive migration (below); the new tables are ignored by the Release 24 code, with ONE caveat from the scenario hunt: if a LEAD DocumentSeries row has been created on live, the Release 24 Prisma client does not know that series — check before any rollback once leads exist.
+PRs: #515 (leads schema), #516 (intake endpoint), #517 (tracking reads), #518 (staff leads inbox), #519 (intake review fixes), #520 (idempotency replay fix) — all to staging — and #522 (release to main, including the APP_RELEASE 24 → 25 bump with its companion test pins and both release-branch fix rounds below).
+Migration: YES — 20261206183000_add_lead_tables, additive only (the new Lead tables); applied on live by the build's `prisma migrate deploy` step.
+Review: the leads train passed the full gate per PR on staging (PR #520 at head 60b4372d: Actions verify run 47739147024 SUCCESS), and the joint test fire with the Website lane passed all 9 cases against staging (real submission 201 + reference; replay with fresh per-attempt fields deduped, never 409, no serial consumed; same-key/changed-body 409 with the exact contract body; concurrent double-submit produced exactly one lead; tracking and timeline shapes exact; the /track page rendered against the real response; the Slice 3 cart re-walk passed; sends fail closed with no key). On PR #522 the cold review was CLEAR and the scenario hunt found one Major (M1, admin-triggered, in the leads tracking/settings area) — fixed on the release branch (73604617); the delta passes on that fix found a flaw in the fix itself (M1-F1: the pin sat in the shared settings schema, where an already-stored value could clash with it) — fixed in round 2, and delta round 2 closed CLEAR on both passes at the merged head. Noted Minors are recorded in PR #522 and do not block.
+The unlock for this release: Jerwin's "approve all" on 2026-12-07, given after the joint test fire passed. The website side already carries the sender (their PR #132, dormant in their v9.6); the chain goes live when Jerwin creates the live leads key in Settings → API Keys and the value is placed in the website's hPanel env — until then the intake sits dormant.
+
+### Added
+- The website leads intake: POST /api/v1/gateway/submissions accepts the website's lead submissions (quote requests, contact enquiries, callback requests, quick RFQs) under a Bearer API key holding the new leads:write scope, behind the existing API guard. An Idempotency-Key is required; an honest retry of the same submission returns the original reference instead of a duplicate or an error (#516, #520).
+- Public tracking reads for a lead reference — GET /api/v1/gateway/submissions/{ref}/tracking and GET /api/v1/timeline/public/references/{ref} — under the new leads:read scope, returning status and dates only (#517).
+- A staff Leads inbox in the ERP for the received leads, including the guarded proposal that matches a lead to an existing customer (#518).
+- Two new API key scopes, leads:write ("Leads — create (website intake)") and leads:read ("Leads — read tracking status"), so the website's key holds exactly those and nothing else (#515).
+
+### Changed
+- The sidebar release line now reads "Release 25" (APP_RELEASE 24 → 25 in `src/lib/release.ts`, in PR #522 with its companion test pins).
+- The API idempotency guard gained an opt-in exclusion list for per-attempt volatile fields; only the leads route uses it — the store-orders and customers routes still compare the full body exactly as before (#520).
+
+### Fixed
+- Honest website retries no longer hit a 409 wall: the idempotency comparison excludes the fields that legitimately change per attempt (the single-use Turnstile token, the anti-spam verification timestamp, the submitter IP, and the payload's submitted-at time), so a lost-response retry replays to the original lead; a changed stable field still conflicts with a 409 (#520).
+- Intake validation now matches the database columns exactly (length caps and integer ranges), so an oversized or out-of-range submission is refused with a clean 400 instead of a 500 that lost the lead; the inbox bulk change is capped and reported, and the customer-match cascade keeps its ambiguity guards (#519).
+- Two flaws caught by this release's own review passes and fixed on the release branch before deploy: the scenario hunt's Major in the leads tracking/settings area, and — found by the delta passes on the first fix — a pin placed in the shared settings schema that an already-stored value could clash with. The second fix round closed both; delta round 2 passed CLEAR (#522).
+
+### Removed
+- Nothing was removed: no feature, data, or setting was dropped by this release. Existing API routes are unchanged in behaviour, except for the opt-in idempotency exclusion that only the new leads route uses.
+## Release 24 — Booklet serial release: an admin can free an orphaned booklet number (2026-12-06)
+
+Status: LIVE — deployed 2026-12-06.
+Deployed head: main 0969730a27a9d5df6dec7d85c144dc7e689d3831 (staging → main via PR #513; tree 23e49dc9613e60452917e070d0af72631400f028 — the gated staging tree, with main's release-note history preserved verbatim).
+Deploy completed: 2026-12-06 17:53 PHT.
+Hostinger build: 01a24ac4-b189-715a-9f96-4a2bf31df0d4 (state completed).
+Archive: hsa-0969730-20261206.zip (45,211,654 bytes, sha256 0e1dc6b597b9511917cd885ca5382f7496c78743a35b121beb7eec5040637aea).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed.
+Backup: b95aed674e1628ca9a72dceaa30ded879322ac8838a2cafe42538bb168638e34 — the same-day pre-Release-24 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, login-critical tables present).
+Rollback: redeploy archive hsa-66086a1-20261206.zip (Release 23). No migration in this release, so the Release 23 code serves this release's data unchanged — rollback is a straight archive redeploy.
+PRs: #509 (booklet claim release action, to staging), #512 (APP_RELEASE 23 → 24 with its companion test pins, to staging), and #513 (release to main).
+Migration: NO MIGRATION — no schema change in this release.
+Review: PR #509 passed the full gate at its rebased head 2b9f72ee — the rebased patch is byte-identical to the build-gated patch (range-diff '='), so the build-phase passes carry over unchanged: cold review CLEAN, scenario hunt NO BREAKS, and both mutation proofs (guard disabled → exactly the 5 holder-refusal tests fail; claim lock removed → the concurrency test breaks, giving 2 successes instead of 1 success + 1 refusal + 1 audit row). The gate's full suite read 3,582/3,587, the only failures being the known shared-test-DB serial-collision flake family in the customer-return tests, cleared by a scoped re-run at the same exact head (5/5 PASS); Actions verify run 47631000287 SUCCESS. PR #512 passed at its exact head 7b009419 (417 files / 3,587 tests ALL PASSED, Actions verify 47632845653 SUCCESS). The release head 0969730a received CI run 47634540746 SUCCESS at the exact head. One design decision is recorded in PR #509's body: the codebase hard-blocks deletes except through the symbol-keyed allowance gate in `src/lib/no-delete.ts`, so the claim release is sanctioned as the app's second gated delete path — the gate scoped to exactly `["BookletSerialClaim"]`, admin-only, audited; the two no-delete test pins were extended to name the new file and no assertion was weakened. The post-release delta re-round (Review Board run 130, signed DELTA-COMPLETE 9.5) closes finding 1645 as FIXED on this evidence.
+Known follow-ups (queued for the next fix batch; neither blocks anything): the success message over-promises "free to be claimed again" in the voided-spoiled case — a state no app code can reach today; and a stale header comment in `src/lib/delete-allowance-key.ts` still says "exactly two" importing files where there are now three.
+
+### Added
+- An Admin-only "Release claim" action on the booklet page (#509): when a booklet serial number's (SI/DR/CR) claim is orphaned — the claiming document is gone and the number was never marked spoiled — an admin can now free the number so it can be claimed again. The release runs inside the write transaction behind a lock on the claim row, refuses while any billing, delivery or collection still holds the number in any state (a voided document keeps its claim) or while an active spoiled record holds it, requires a reason, and writes an audit-log entry in the same transaction as the claim is released.
+
+### Changed
+- The sidebar release line now reads "Release 24" (APP_RELEASE 23 → 24 in `src/lib/release.ts`, #512).
+
+### Fixed
+- Finding 1645: an orphaned booklet serial claim — its document deleted, never marked spoiled — could never be released, so the serial number stayed blocked permanently and there was no path in the app to free it. The new Admin-only release action above is the fix.
+
+### Removed
+- Nothing was removed from the app: no feature, data, or setting was dropped by this release. The one deletion this release performs is its purpose: releasing a claim deletes that claim record — admin-only, reason required, and audit-logged in the same transaction.
+
+## Release 23 — Terms of Sale version line moves to v3.1 (2026-12-06)
+
+Status: LIVE — deployed 2026-12-06.
+Deployed head: main 66086a1bb1d3b23550370fa4c7af1bd9ae323810 (staging → main via PR #510; tree d8ab59658488fd3b59822fe194c1f67819c99c1a — the gated staging tree, with the Release 22 entry above preserved).
+Deploy completed: 16:27 PHT.
+Hostinger build: 01a24a75-aa36-707f-96f4-c6d39179c746 (state completed).
+Archive: hsa-66086a1-20261206.zip (45,203,320 bytes, sha256 467a8c8e4dff2ee5c47f5c8be960e51253cee38046047e7b6fb790e1bd729228).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. The sidebar on the live app was read in Jerwin's Chrome after the deploy and shows "HACIEN Staff · Release 23".
+Backup: 87af234fd271475ea8ff8c60ea3ba83d04912eec9fa5210d41f62689b3820622 — the same-day pre-Release-23 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, login-critical tables present).
+Rollback: redeploy archive hsa-262ea25-20261206.zip (Release 22). No migration in this release, so the Release 22 code serves this release's data unchanged — rollback is a straight archive redeploy. The Settings step below is data, not code: rolling the code back does not undo it, and the v3.1 line is the correct wording under either release.
+PRs: #507 (Terms of Sale version-line bump, to staging), #508 (APP_RELEASE 22 → 23 with its companion test pins, to staging), and #510 (release to main).
+Migration: NO MIGRATION — no schema change in this release.
+Review: PR #507 passed the full gate at its exact head c417fa20512a4da96f6a2e395f9ea4eb308c0947, with print proof as a hard gate: before/after prints of a COD quote and a custom-terms quote differ by exactly one line — the version line — with both Point 2 variants byte-identical; cold review CLEAN, and a scenario hunt that caught the live-Settings catch recorded below. PR #508 passed at its exact head 3abf675e with Actions SUCCESS. The release head 66086a1b received CI run 47627137264 SUCCESS at the exact head.
+Live Settings step (part of this deploy, done 2026-12-06 16:31 PHT): live prints read the policy version line from the stored Settings, not from the code default — and the live stored line still read "Terms of Sale v1.1 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies", older than the code's v3 default. After the deploy, the field was set in Settings → App identity to "Terms of Sale v3.1 · Warranty v1.1 · Privacy v2.3 · haciensolutions.com/policies", saved and read back after a reload; it is Settings Version 11, in effect since Dec 6, 2026, 4:31 PM. Documents already issued keep the version line pinned in their own settings snapshot; documents created from now on carry v3.1.
+The unlock for this release: the printed wording has been the v3.1 text while the version line stayed at v3, held until the retained lawyer confirmed v3.1. Jerwin confirmed on 2026-12-06 that the lawyer has read v3.1 and given the go. The three optional refinements suggested by an AI review were not adopted — the go was on the text as written.
+The post-release delta re-round on the Review Board closes findings 128 and 175 as DECIDED on the 2026-12-06 evidence dig (both proven not defects), and records the dig's identified dispositions on findings 119, 134 and 174 without closing them — 119 and 134 are data-completeness records whose fix options are still to be planned, and 174 is pure data variation under one print rule, with no build proposed.
+
+### Added
+- Nothing — this release adds no feature. It carries one version-label fix (below) and the release-number bump.
+
+### Changed
+- The sidebar release line now reads "Release 23" (APP_RELEASE 22 → 23 in `src/lib/release.ts`, #508).
+
+### Fixed
+- The printed policy version line now matches the terms wording that has actually been printing: "Terms of Sale v3.1" instead of v3 (#507 — the single source constant `TERMS_OF_SALE_VERSION` in `src/lib/print/terms-block.ts`, with the seed default, test pins and snapshots moved in lockstep; the two Point 2 texts are byte-identical to before). On the live site the stored Settings line was older still (v1.1) and was brought to the full v3.1 line by the Settings step above, so new live prints now show v3.1.
+
+### Removed
+- Nothing was removed: no feature, data, or setting was dropped by this release.
+
+## Release 22 — Fix batch: menus, booklet paging, TIN masking, print stamp, search fit, sidebar release line (2026-12-06)
+
+Status: LIVE — deployed 2026-12-06.
+Deployed head: main ae2862cebeed1e7629ab9a9da6256c0a9c81fffc (staging → main via PR #505; gated head staging 262ea25d8cb742db41a6c66d01e0b6b61cd9c1ad — merge tree proven equal to the gated staging tree d9c7306390f32b34636e8b0846cf812027999dec by git merge-tree before the merge).
+Deploy completed: 13:34 PHT.
+Hostinger build: 01a249d7-8ee3-707b-9d7e-4eda3267a4ca (state completed).
+Archive: hsa-262ea25-20261206.zip (45,201,205 bytes, sha256 b8fe9e8b8ffb0ba1adf4bce59e1a2d3947e701223c8c89dd4e3dd7f414cc55d0).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed.
+Backup: 99692b7a6d35ffc82b544f3a53b73b83f7a482db5cc7a7d6b42537a86d8cc6ee — the same-day pre-Release-22 export of the live database, proven before use (gzip integrity, 71 CREATE TABLEs, login-critical tables present).
+Rollback: redeploy archive hsa-3e59bd2-20261205.zip (Release 21). No migration in this release, so the Release 21 code serves this release's data unchanged — rollback is a straight archive redeploy.
+PRs: #497 (B3 tile titles), #498 (B1 menu clamp + click ownership), #499 (B6 search placeholders), #500 (minimatch bump), #501 (B4 supplier-TIN masking), #502 (clarity sidebar release line), #503 (B5 print stamp), #504 (B2 booklet paging) — all to staging — and #505 (release to main). B7 (finding 714, Backups leg) was evidence-only and carries no PR.
+Migration: NO MIGRATION — no schema change in this release. `prisma/schema.prisma` and `prisma/migrations/` do not appear in the release diff (25 files), verified from the diff file list in PR #505.
+Review: every batch PR passed the full gate at its own exact head plus an independent cold review and scenario hunt during the build phase. The release head 262ea25d received its own passes: CI run 47609230470 SUCCESS at the exact head (verify job green), a cold review of the full release diff CLEAN (review-release22-cold.md; two non-blocking observations — the lockfile carries npm dev-flag churn beyond the one minimatch version change, and one search-affordances test pin was deliberately replaced with an exact-match pin, documented in the code), and a scenario hunt NO BREAKS (review-release22-hunt.md) covering migration safety, rollback compatibility, the booklet paging + dropped save-cap decision, and the TIN masking surfaces. The hunt adds one rollback-runbook note: if an admin widens a booklet range while Release 22 is live and the release then rolls back, narrow the range in Settings around the rollback — Release 21's unpaged grid has the same wide-range memory exposure this release fixes (a pre-existing Release 21 behaviour, not something this release introduces). The post-release delta re-round on the Review Board closes this batch's findings: 1668, 1669, 1670, the 51/214 stamp leg, the 763 N-21 leg, the 162 TIN follow-up leg, and 714 on evidence.
+Known follow-ups (named, none blocks this release): the purchase-order detail page still shows the supplier TIN in full — this release masks the suppliers list and top search only; the PO page is the one remaining unmasked surface and is a named follow-up for the delta re-round. Finding 225 (native date inputs render in each browser's locale) was closed by decision on 2026-12-05 — KEEP, no build — and files as DECIDED at the delta re-round, together with findings 1419/1420 (rounding artefacts of a one-off ARTA report PDF, proposed DECIDED under Jerwin's 2026-12-03 ruling). Residuals 119/128/134/174/175 remain open, still waiting on the data named in the improvement plan.
+
+### Added
+- The sidebar now shows which release the app is running — "Release 22" — read from one place in the code (`src/lib/release.ts`, APP_RELEASE), so the version is visible in the app for the first time (#502).
+
+### Changed
+- minimatch, a file-matching library used only by the build and test tools, moves from 11.0.5 to 11.0.10 (lockfile only, #500). It clears a known advisory (GHSA-cf2h-pxjq-68xw — a crafted pattern could make the matcher grind); it never runs in the live app and changes no app behaviour.
+
+### Fixed
+- Dropdown menus (Actions, More, row menus) now stay inside the screen at every width — including the 641–768px band — and an open menu owns its clicks, so a tap on a menu item can no longer land on the row underneath and open the wrong record (findings 1668 and the 1654 residual band, #498).
+- The booklet page now shows a very large series range one page at a time instead of building every slot at once, so a wide range can no longer exhaust the app's memory and kill the page (finding 1670, #504). The delivery skipped-serial count is now computed arithmetically and matches the paged grid (#504).
+- Tile titles with long unbroken text now wrap inside their own tile instead of spilling across the neighbouring tiles (finding 1669, #497).
+- Supplier TINs are now masked on the suppliers list and in the top search results, the same masking the rest of the app already used (finding 162 follow-up, #501).
+- The DRAFT / VOID stamp on printed documents now repeats on every page instead of appearing on page 1 only, so no later page of a draft or voided document can pass as final (findings 51/214 residual leg, #503).
+- Search box placeholder text now renders whole, with its margin, at phone and desktop widths instead of being cut off (finding 763, N-21 leg, #499).
+
+### Removed
+- The save-time cap on the booklet series range is removed (#504): a wide stored range is legitimate data, and the paged grid — not a save cap — is the fix for the memory problem. Nothing else was removed: no feature, data, or setting was dropped by this release.
+
 ## Release 21 — Documents sub-tabs on the sales order page (2026-12-05)
 
 Status: LIVE — deployed 2026-12-05.

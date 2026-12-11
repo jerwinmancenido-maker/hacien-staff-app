@@ -59,7 +59,22 @@ function toSnapshot(v: SettingsVersionRecord): SettingsSnapshot {
     settings: settingsSchema.parse({
       ...DEFAULT_SETTINGS,
       ...v.data,
-      numbering: { ...DEFAULT_SETTINGS.numbering, ...(v.data as Partial<Settings>).numbering },
+      numbering: (() => {
+        const merged = { ...DEFAULT_SETTINGS.numbering, ...(v.data as Partial<Settings>).numbering };
+        // Scenario-hunt M1 round 2: tolerance is READ-path only, like the
+        // finding-1653 website coercion below. The Leads prefix is pinned
+        // to "LEAD" because website tracking links are built from the
+        // issued lead reference, but that pin lives on the SAVE path only
+        // (see saveSettingsSection): a stored snapshot saved before the
+        // pin (e.g. a prefix of "ENQ") must not brick every settings read
+        // — the app shell loads the snapshot on every signed-in page, and
+        // a corrective save reads the snapshot first. Coerce just the
+        // stored lead prefix back to "LEAD" so reads succeed; padding,
+        // resetYearly and every other document's prefix stay as stored.
+        const lead = merged.lead;
+        if (!lead || lead.prefix === "LEAD") return merged;
+        return { ...merged, lead: { ...lead, prefix: "LEAD" } };
+      })(),
       approval: { ...DEFAULT_SETTINGS.approval, ...(v.data as Partial<Settings>).approval },
       invoiceBooklet: (() => {
         const raw = ((v.data as Partial<Settings>).invoiceBooklet ?? {}) as Record<string, unknown>;
@@ -249,6 +264,28 @@ export async function saveSettingsSection<K extends SettingsKey>(
         ok: false,
         fieldErrors: {
           holidays: `Duplicate holiday date: ${[...dupes].join(", ")}. Each date may be listed only once \u2014 remove the extra line.`,
+        },
+      };
+    }
+  }
+
+  // Scenario-hunt M1 round 2: refuse a Leads prefix other than "LEAD",
+  // but ONLY here on the save path (the finding-1650 pattern above). The
+  // website's public tracking links are built from the issued lead
+  // reference, so a free-text prefix change would strand every
+  // already-issued reference (Lead.number is never renumbered). The shared
+  // schema must stay tolerant on read: toSnapshot parses stored data
+  // through it and coerces a legacy stored lead prefix back to "LEAD"
+  // instead, so a pre-pin snapshot can never brick reads or block the
+  // corrective save. Padding/resetYearly for lead stay saveable, and
+  // other documents' prefixes stay free.
+  if (input.key === "numbering") {
+    const lead = (parsed.data as { lead?: { prefix?: string } }).lead;
+    if (lead?.prefix !== "LEAD") {
+      return {
+        ok: false,
+        fieldErrors: {
+          "lead.prefix": "The Leads prefix is fixed as LEAD because website tracking links use it.",
         },
       };
     }
