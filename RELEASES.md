@@ -6,6 +6,37 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 27 — Settings rebuilt on the spec renderer + the explicit-Publish race fix (2026-12-11)
+
+Status: LIVE — deployed 2026-12-11.
+Deployed head: main 92434320dd2d0f9234f66409c0ac0cd39b0c37be (staging → main via PR #551; PR head 12f4fd9eb28bf4ea1aeb7a436b348823f4ba2968).
+Deploy completed: 2026-12-11 22:24 PHT.
+Hostinger build: 01a2657c-9d16-7ab0-978a-6b04ac45fb3b (state completed).
+Archive: hsa-9243432-20261211.zip (45,684,185 bytes, sha256 59f6e3b31ea5885bc74a21b65521275f1cc3963f94081b513405ff70708a347d).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. Keyless checks all answered the guard's 401 ("API key is not valid"): GET /api/v1/store-catalog, POST /api/v1/gateway/submissions and the tracking GET — the routes are live and refusing without a key, unchanged. The public store-photo route answers 404 for a nonexistent id (the gated route is live).
+Backup: 506a4d3b720278b9ebb9b0be763376137903b3be272b8aecfbbe91437dde1df5 — u981195404_7Yzwf-pre-r27-2026-12-11.sql.gz (99,004 bytes), the same-day pre-Release-27 export of the live database, proven before use (gzip integrity, 80 CREATE TABLEs).
+Rollback: redeploy archive hsa-256c257-20261210.zip (Release 26). The one schema migration is additive (below); the Release 26 code ignores it, so rollback is a straight archive redeploy.
+PRs: #538 (renderer spike on the Users list), #539 (catalog foundation — all 32 Settings cards catalogued, Money handling, label registry, hardened validator/renderer), #540 (the Settings shell goes spec-rendered), #541 (Users), #542 (Businesses, Features, Email alerts, App identity), #543 (PR 4 fix round), #544 (Tax and BIR), #545 (Invoice booklet), #546 (Print & company + Quote terms), #547 (Approval rules), #548 (Audit), #549 (Documents + API keys + consistency sweep) — all to staging — and #551 (release to main, carrying the race-fix rounds below).
+Migration: YES — one additive schema migration, 20261209120000_audit_action_reveal (from #548), applied on live by the build's `prisma migrate deploy` step. PENDING FOLLOW-UP: the armed quote-terms data migration (`tests/ops/migrate-quote-terms-home.ops.test.ts`, from #546) has NOT run on live yet — it needs the live database password, which only Jerwin can hand over (as a mode-600 file on the server desk, never in chat). Until it runs, quote terms keep working from their current home; its completion will be recorded in the next release note.
+Review: gate of record at the release PR head 12f4fd9eb28bf4ea1aeb7a436b348823f4ba2968 — lint 0, typecheck 0, build 0, 461/462 test files and 4,321/4,322 tests passed (1 skipped, as before); Actions verify SUCCESS at that head (run 48798569206). The race fix on this PR went through six review rounds (full gate + separate cold review + scenario hunt each round, verdicts before merge). The last Major (round 5, F5-R5-1) is closed by the probe-instant fix described under Fixed; round 6 closed CLEAR on Majors, with two Minor notes recorded, both in the safe direction: in rare timing coincidences a publish can refuse when it could have proceeded (a switched-off listing is never published over, and simply retrying the publish succeeds) — F6-R6-1 (the lock probe cannot tell which writer held the entry lock) and F6-R6-2 (a same-millisecond tie breaks toward refusing).
+
+### Added
+- The Settings area is rebuilt on the in-house spec renderer (the A2UI direction): every one of the 32 Settings cards — Users, Businesses, Features, Email alerts, App identity, Tax and BIR, Invoice booklet, Print & company, Quote terms, Approval rules, Audit, Documents, API keys — is now described as data and rendered by the app's own components, so wording, order and layout stay consistent and future Settings changes are small data edits instead of new screens (#538–#549).
+- The Audit change log gained readable diffs: field labels from the shared label registry, person-pair rows shown as people, and a pager for long logs (#548).
+- The Invoice booklet card gained the linked-group toggle and a sticky save bar, so long cards keep their save action in reach (#545).
+
+### Changed
+- The sidebar release line now reads "Release 27" (APP_RELEASE 26 → 27 in `src/lib/release.ts`, with its companion test pins).
+- Money fields across Settings now format as you type and accept the comma decimal separator without mangling the value (typing 0,5 no longer becomes 5) (#539, #547).
+- Bank account numbers on the Print & company card are masked in the editor, and the Quote terms card moved to its settled home with summary hints and a save bar (#546).
+
+### Fixed
+- The explicit-Publish race (the Release 26 defect that stopped this release's first attempt): if a listing was switched OFF at the very moment someone published it, the publish could win and put a switched-off listing live. The publish decides the race with two checks — the audit trail's record of the switch-off, and a lock probe that sees whether a switch-off is still in flight. Before, the two checks were read at two slightly different moments, and a switch-off landing exactly between those moments slipped past both. Now both checks are judged at ONE single instant: the moment the publish first touches the database (the probe). In plain words, that instant is the line that decides what "landed first" means — a switch-off already landed at that instant stands complete in the record the publish re-reads under its lock, so the publish never acts on a state it has not seen; a switch-off still in flight at that instant is caught by the probe; one landing later is caught by the audit check against the same instant, or waits behind the publish's lock and lands after it through the normal switch-off path. That definition is written in the code where the decision is made (`runPublish` in `src/lib/store-catalogue/service.ts`).
+- Label association, save-bar span and error presentation defects the Settings train's own cold review caught in PR 4 (#543).
+
+### Removed
+- Nothing removed.
+
 ## Release 26 — Store catalogue, website sync and the "Show on website" switch (2026-12-10)
 
 Status: LIVE — deployed 2026-12-10.
