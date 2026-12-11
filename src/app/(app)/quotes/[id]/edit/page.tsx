@@ -5,6 +5,7 @@ import { can, canSeeCosts } from "@/lib/permissions";
 import { getSettingsSnapshot } from "@/lib/settings";
 import { activePaymentTermPresets } from "@/lib/settings/schema";
 import { editableItems, getQuoteView } from "@/lib/quotes/views";
+import { defaultQuoteTermsText } from "@/lib/print/quote-terms";
 import { PageHeader } from "@/components/ui";
 import { QuoteEditor } from "@/components/docs/QuoteEditor";
 import { editorCustomers, editorRates, editorStaffUsers, editorSuppliers } from "../../editor-data";
@@ -51,7 +52,7 @@ export default async function EditQuotePage({ params }: { params: Promise<{ id: 
         contactRoles={settings.lists.contactRoles}
         defaultValidityDays={settings.quotes.defaultValidityDays}
         printDefaults={{
-          quoteTerms: settings.print.quoteTerms ?? "",
+          quoteTerms: defaultQuoteTermsText(settings),
           deliveryNotes: settings.print.deliveryNotes ?? "",
           warrantyNotes: settings.print.warrantyNotes ?? "",
         }}

@@ -1218,6 +1218,20 @@ a.tracker-card:hover {
 .table-wrap table.list {
   min-width: min(calc(640px * var(--ui-scale, 1)), 100%); /* wider than 360px phone so .table-wrap scrolls sideways — but never wider than the wrap itself: the bare floor alone half-cut the last column on narrow phones (finding 1026) */
 }
+
+/* DataTable sticky header (catalog §5 #25, PR 5): a table that opts in
+   through the component carries its own guarantee — its header stays
+   pinned inside its scroll wrap, at the shared list header's values. */
+.table-wrap.dt-sticky-header table.list thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--grey-100);
+}
+/* A blank cell's kind glyph (R-O10): a marker, not a value. */
+.dt-blank {
+  color: var(--text-3);
+}
 /* D12 phone tables (≤640px): a sideways-scrolling table must LOOK scrollable
    instead of clipped — scroll shadows on the wrap, a sticky first column so a
    half-scrolled table keeps its row identity, and column-priority classes:
@@ -1846,16 +1860,20 @@ tr.inactive .cell-primary .sub {
   color: var(--text);
   line-height: 1.45;
 }
+/* PR 5 (O9): the obligations table renders through the shared
+   DataTable — the wrap below is the component's own .table-wrap, so
+   this family's selectors target the shared table.list inside it.
+   The wrap's overflow-x: visible is gone with the hand-rendered
+   table: the wrap is a scroll region again, per the component. */
 .tax-cal-settings-wrap {
   width: 100%;
-  overflow-x: visible;
 }
-.tax-cal-settings-table {
+.tax-cal-settings-wrap table.list {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
 }
-.tax-cal-settings-table th {
+.tax-cal-settings-wrap table.list th {
   font-size: calc(11px * var(--ui-text-scale, 1));
   font-weight: 600;
   letter-spacing: 0.03em;
@@ -1866,46 +1884,44 @@ tr.inactive .cell-primary .sub {
   padding: calc(5px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
   vertical-align: bottom;
 }
-.tax-cal-settings-table th .tax-cal-th-label {
+.tax-cal-shared-hints {
+  /* PR 5: the two shared due hints live here at every width — they no
+     longer sit inside the Due day / Due month column headers, which
+     wrapped to five lines with them inside. */
   display: block;
+  margin: 0 0 calc(10px * var(--ui-scale, 1));
+  padding: 0;
 }
-.tax-cal-settings-table th .tax-cal-col-hint {
-  /* Shared default hints once under Due day / Due month headers (desktop). */
-  display: block;
-  margin-top: calc(3px * var(--ui-scale, 1));
+.tax-cal-shared-hints .hint {
+  margin: 0;
   font-size: calc(11px * var(--ui-text-scale, 1));
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
   color: var(--text-3);
-  line-height: 1.3;
-  white-space: normal;
+  line-height: 1.35;
 }
-.tax-cal-shared-hints-mobile {
-  /* Phone only — desktop uses column-header hints. */
-  display: none;
+.tax-cal-shared-hints .hint + .hint {
+  margin-top: calc(4px * var(--ui-scale, 1));
 }
-.tax-cal-settings-table td {
+.tax-cal-settings-wrap table.list td {
   padding: calc(3px * var(--ui-scale, 1)) calc(8px * var(--ui-scale, 1));
   vertical-align: top;
   border-bottom: 1px solid var(--border);
 }
-.tax-cal-settings-table tbody tr:last-child td {
+.tax-cal-settings-wrap table.list tbody tr:last-child td {
   border-bottom: none;
 }
-.tax-cal-settings-table th:nth-child(1),
-.tax-cal-settings-table td:nth-child(1) {
+.tax-cal-settings-wrap table.list th:nth-child(1),
+.tax-cal-settings-wrap table.list td:nth-child(1) {
   /* Form + sourceNote under name — wider so notes wrap to 1–2 lines at 1280. */
   width: 48%;
 }
-.tax-cal-settings-table th:nth-child(2),
-.tax-cal-settings-table td:nth-child(2) {
+.tax-cal-settings-wrap table.list th:nth-child(2),
+.tax-cal-settings-wrap table.list td:nth-child(2) {
   width: 8%;
 }
-.tax-cal-settings-table th:nth-child(3),
-.tax-cal-settings-table td:nth-child(3),
-.tax-cal-settings-table th:nth-child(4),
-.tax-cal-settings-table td:nth-child(4) {
+.tax-cal-settings-wrap table.list th:nth-child(3),
+.tax-cal-settings-wrap table.list td:nth-child(3),
+.tax-cal-settings-wrap table.list th:nth-child(4),
+.tax-cal-settings-wrap table.list td:nth-child(4) {
   width: 22%;
 }
 .tax-cal-settings-form .strong {
@@ -2163,19 +2179,19 @@ tr.inactive .cell-primary .sub {
   border: 0;
 }
 
-/* Withholding: Code/Label/Applies full text; Note narrow + wraps; rows ≤48px.
- * Beat later .edit-table table.list td padding/align with equal-or-higher specificity. */
-.withholding-settings-table {
-  overflow-x: visible;
-  max-height: none;
-}
-.edit-table.withholding-settings-table table.list,
-.withholding-settings-table.edit-table table.list,
-.withholding-settings-table table.list {
-  min-width: 0 !important;
-  width: 100%;
-  table-layout: fixed;
-}
+/* Withholding: Code/Label/Applies full text; Note wraps; rows ≤48px.
+ * Beat later .edit-table table.list td padding/align with equal-or-higher specificity.
+ * PR 5 (D1): the old override here — overflow-x: visible + max-height: none
+ * on the wrap, and a fixed layout at 100% width with the shared 640px floor
+ * removed — killed the wrap's scroll region and squeezed every column
+ * until codes and ATCs clipped. It is gone, and so are the percentage
+ * column widths below it: they were the fixed layout's grid, and in an
+ * auto layout they still capped each column at its percentage of the
+ * card, so the editors clipped their text exactly as before (verified
+ * on the PR's first after-capture). The columns now size to their
+ * editors and the table scrolls inside its wrap — the shared
+ * DataTable's behaviour (§5 #25). The phone block keeps its own
+ * overflow-x: visible (its layout is stacked). */
 .edit-table.withholding-settings-table table.list th,
 .edit-table.withholding-settings-table table.list td,
 .withholding-settings-table table.list th,
@@ -2185,49 +2201,10 @@ tr.inactive .cell-primary .sub {
   padding: calc(3px * var(--ui-scale, 1)) calc(4px * var(--ui-scale, 1));
   overflow: visible;
 }
-/* ~901px table at 1280: Code/ATC wide enough for SERVICES_2 / WI158; Note narrow. */
-.edit-table.withholding-settings-table table.list th.col-code,
-.edit-table.withholding-settings-table table.list td.col-code,
-.withholding-settings-table table.list th.col-code,
-.withholding-settings-table table.list td.col-code {
-  width: 11.5%;
-}
-.edit-table.withholding-settings-table table.list th.col-label,
-.edit-table.withholding-settings-table table.list td.col-label,
-.withholding-settings-table table.list th.col-label,
-.withholding-settings-table table.list td.col-label {
-  width: 31%;
-}
-.edit-table.withholding-settings-table table.list th.col-applies,
-.edit-table.withholding-settings-table table.list td.col-applies,
-.withholding-settings-table table.list th.col-applies,
-.withholding-settings-table table.list td.col-applies {
-  width: 27%;
-}
-.edit-table.withholding-settings-table table.list th.col-atc,
-.edit-table.withholding-settings-table table.list td.col-atc,
-.withholding-settings-table table.list th.col-atc,
-.withholding-settings-table table.list td.col-atc {
-  width: 8%;
-}
-.edit-table.withholding-settings-table table.list th.col-rate,
-.edit-table.withholding-settings-table table.list td.col-rate,
-.withholding-settings-table table.list th.col-rate,
-.withholding-settings-table table.list td.col-rate {
-  width: 6%;
-}
-.edit-table.withholding-settings-table table.list th.col-active,
-.edit-table.withholding-settings-table table.list td.col-active,
-.withholding-settings-table table.list th.col-active,
-.withholding-settings-table table.list td.col-active {
-  width: 6%;
-  text-align: center;
-}
 .edit-table.withholding-settings-table table.list th.col-note,
 .edit-table.withholding-settings-table table.list td.col-note,
 .withholding-settings-table table.list th.col-note,
 .withholding-settings-table table.list td.col-note {
-  width: 10.5%;
   vertical-align: middle;
 }
 .edit-table.withholding-settings-table table.list thead th {
@@ -2261,8 +2238,35 @@ tr.inactive .cell-primary .sub {
 .withholding-settings-table table.list textarea {
   box-sizing: border-box;
   max-width: none !important;
-  min-width: 0 !important;
   width: 100% !important;
+}
+/* PR 5 (D1): each editor keeps a floor width sized to the content it
+   holds, so the auto layout's natural table width reflects the
+   editors and the wrap scrolls the excess — no editor's text clips.
+   The selectors carry the family's full weight: they must beat the
+   generic .edit-table input floor (60px) and select cap further
+   down. (The phone block re-asserts min-width: 0 for its stacked
+   cells; the note textarea wraps, so it needs no floor.) */
+.withholding-settings-table table.list .withholding-code-input {
+  min-width: calc(132px * var(--ui-scale, 1));
+}
+.withholding-settings-table table.list .withholding-label-input {
+  min-width: calc(300px * var(--ui-scale, 1));
+}
+.withholding-settings-table table.list .withholding-applies-select {
+  min-width: calc(250px * var(--ui-scale, 1));
+}
+.withholding-settings-table table.list .withholding-atc-input {
+  min-width: calc(124px * var(--ui-scale, 1));
+}
+.withholding-settings-table table.list .withholding-rate-input {
+  min-width: calc(56px * var(--ui-scale, 1));
+}
+.withholding-settings-table table.list .withholding-note-input {
+  /* !important to beat the note rule's own min-width: 0 further down;
+     the textarea wraps, but at its min-content width ("verify") the
+     note was unreadable — the floor restores its two-line wrap. */
+  min-width: calc(132px * var(--ui-scale, 1)) !important;
 }
 .withholding-code-input,
 .withholding-label-input,
@@ -2346,18 +2350,18 @@ tr.inactive .cell-primary .sub {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tax-cal-settings-table tbody tr[data-obligation] td {
+.tax-cal-settings-wrap table.list tbody tr[data-obligation] td {
   border-bottom: none;
 }
-.tax-cal-settings-table tbody tr.tax-cal-hint-row:last-child td,
-.tax-cal-settings-table tbody tr[data-obligation]:last-child td {
+.tax-cal-settings-wrap table.list tbody tr.tax-cal-hint-row:last-child td,
+.tax-cal-settings-wrap table.list tbody tr[data-obligation]:last-child td {
   border-bottom: none;
 }
-.tax-cal-settings-table tbody tr[data-obligation]:not(:has(+ .tax-cal-hint-row)) td {
+.tax-cal-settings-wrap table.list tbody tr[data-obligation]:not(:has(+ .tax-cal-hint-row)) td {
   border-bottom: 1px solid var(--border);
   padding-bottom: calc(6px * var(--ui-scale, 1));
 }
-.tax-cal-settings-table tbody tr[data-obligation]:has(+ .tax-cal-hint-row) td {
+.tax-cal-settings-wrap table.list tbody tr[data-obligation]:has(+ .tax-cal-hint-row) td {
   padding-bottom: calc(2px * var(--ui-scale, 1));
 }
 
@@ -2413,6 +2417,28 @@ tr.inactive .cell-primary .sub {
 }
 .print-collapse-chevron.is-open {
   transform: rotate(90deg);
+}
+/* PR 7: the panel summary hint sits at the far end of the toggle row. */
+.print-collapse-hint {
+  margin-left: auto;
+  font-weight: 400;
+  text-align: right;
+}
+/* PR 7: payment accounts are single-column rows (plan §6.4), so a long
+   account name is never clipped by the two-column form grid. */
+.print-account-row {
+  display: grid;
+  gap: calc(10px * var(--ui-scale, 1));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: calc(12px * var(--ui-scale, 1));
+  margin-bottom: calc(12px * var(--ui-scale, 1));
+}
+.masked-account-row {
+  display: flex;
+  gap: calc(10px * var(--ui-scale, 1));
+  align-items: center;
+  flex-wrap: wrap;
 }
 .print-collapse-body.is-collapsed,
 .print-field-visually-hidden {
@@ -3337,10 +3363,17 @@ tr:has(.more-menu-dropdown),
 /* Style C: Tile grid */
 .record-tile-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(280px * var(--ui-scale, 1)), 1fr));
+  /* D2 (Settings plan §5 #26): a track can never exceed the grid's own
+     width — min(…, 100%) caps the 280px minimum on narrow screens, so
+     the last tile in a row is never pushed past the card edge. */
+  grid-template-columns: repeat(auto-fill, minmax(min(calc(280px * var(--ui-scale, 1)), 100%), 1fr));
   gap: calc(14px * var(--ui-scale, 1));
 }
 .record-tile-card {
+  /* Grid items shrink below their content size; without this a long
+     unbroken email sets the tile's minimum width and shoves its
+     content — menu button included — outside the tile (D2). */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -3378,6 +3411,13 @@ tr:has(.more-menu-dropdown),
   display: flex;
   align-items: center;
   gap: calc(12px * var(--ui-scale, 1));
+  min-width: 0;
+}
+.tile-identity > div {
+  min-width: 0;
+}
+.tile-head > [data-no-row-click] {
+  flex-shrink: 0;
 }
 .tile-title {
   font-size: calc(15px * var(--ui-text-scale, 1));
@@ -3394,6 +3434,9 @@ tr:has(.more-menu-dropdown),
   font-size: calc(12px * var(--ui-text-scale, 1));
   color: var(--text-2);
   margin-top: calc(2px * var(--ui-scale, 1));
+  /* D2: an email is one unbroken word — it wraps inside its tile
+     (same rule as .tile-title, finding 1669) instead of overflowing. */
+  overflow-wrap: anywhere;
 }
 .tile-chips {
   display: flex;
@@ -3418,6 +3461,8 @@ tr:has(.more-menu-dropdown),
 .tile-meta-val {
   color: var(--text-2);
   font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .tile-foot {
   display: flex;
@@ -4031,31 +4076,21 @@ tr:has(.more-menu-dropdown),
   }
   .tax-cal-settings-wrap {
     overflow-x: visible;
+    /* The stacked phone layout flows with the page (the shared
+       .table-wrap max-height would cap it inside the wrap). */
+    max-height: none;
   }
-  .tax-cal-shared-hints-mobile {
-    display: block;
-    margin: 0 0 calc(10px * var(--ui-scale, 1));
-    padding: 0;
-  }
-  .tax-cal-shared-hints-mobile .hint {
-    margin: 0;
-    font-size: calc(11px * var(--ui-text-scale, 1));
-    color: var(--text-3);
-    line-height: 1.35;
-  }
-  .tax-cal-shared-hints-mobile .hint + .hint {
-    margin-top: calc(4px * var(--ui-scale, 1));
-  }
-  .tax-cal-settings-table,
-  .tax-cal-settings-table thead,
-  .tax-cal-settings-table tbody,
-  .tax-cal-settings-table tr,
-  .tax-cal-settings-table th,
-  .tax-cal-settings-table td {
+  .tax-cal-settings-wrap table.list,
+  .tax-cal-settings-wrap table.list thead,
+  .tax-cal-settings-wrap table.list tbody,
+  .tax-cal-settings-wrap table.list tr,
+  .tax-cal-settings-wrap table.list th,
+  .tax-cal-settings-wrap table.list td {
     display: block;
     width: 100%;
+    min-width: 0;
   }
-  .tax-cal-settings-table thead {
+  .tax-cal-settings-wrap table.list thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -4066,17 +4101,17 @@ tr:has(.more-menu-dropdown),
     white-space: nowrap;
     border: 0;
   }
-  .tax-cal-settings-table tr {
+  .tax-cal-settings-wrap table.list tr {
     display: grid;
     grid-template-columns: 1fr auto;
     gap: calc(8px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
     padding: calc(14px * var(--ui-scale, 1)) 0;
     border-bottom: 1px solid var(--border);
   }
-  .tax-cal-settings-table tbody tr:last-child {
+  .tax-cal-settings-wrap table.list tbody tr:last-child {
     border-bottom: none;
   }
-  .tax-cal-settings-table td {
+  .tax-cal-settings-wrap table.list td {
     padding: 0;
     border-bottom: none;
   }
@@ -4100,9 +4135,6 @@ tr:has(.more-menu-dropdown),
   .tax-cal-settings-month {
     grid-column: 1 / -1;
     grid-row: 3;
-  }
-  .tax-cal-settings-month:has(.tax-cal-month-na) {
-    display: none;
   }
   .tax-cal-settings-day input,
   .tax-cal-settings-month input {
@@ -4136,11 +4168,17 @@ tr:has(.more-menu-dropdown),
   }
   .withholding-settings-table {
     overflow-x: visible;
+    /* The stacked phone layout flows with the page, as it did while
+       the (removed) base override carried max-height: none. */
+    max-height: none;
   }
   .edit-table.withholding-settings-table table.list,
   .withholding-settings-table.edit-table table.list,
   .withholding-settings-table table.list {
     table-layout: auto;
+    /* Stacked blocks take the wrap's width — the shared 640px table
+       floor would push the page sideways on a phone. */
+    min-width: 0;
   }
   .edit-table.withholding-settings-table table.list,
   .edit-table.withholding-settings-table table.list thead,
@@ -11066,7 +11104,7 @@ a.home-count {
   .tax-cal-settings-wrap {
     overflow-x: auto;
   }
-  .tax-cal-settings-table {
+  .tax-cal-settings-wrap table.list {
     min-width: calc(480px * var(--ui-scale, 1));
   }
 }
@@ -11426,6 +11464,54 @@ a.home-count {
     white-space: normal;
     overflow-wrap: break-word;
   }
+}
+
+/* ---------- Settings catalog components (PR 1 foundation) ----------
+   The catalog's new components (plan §5) in the app's own tokens.
+   FormActions reuses .form-actions; DiffRow reuses the change-log
+   classes (.changelog-diff-row / .diff-key / .diff-old / .diff-new);
+   the toggles reuse .check. Only what did not exist is defined here. */
+.sticky-save-bar {
+  /* Span the form grid when the surface renders inside one (in a
+     plain block context the declaration is simply ignored). */
+  grid-column: 1 / -1;
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: calc(10px * var(--ui-scale, 1));
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px * var(--ui-scale, 1)) 0;
+  margin-top: calc(14px * var(--ui-scale, 1));
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+.collapsible-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: calc(10px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
+  margin-bottom: calc(12px * var(--ui-scale, 1));
+}
+.collapsible-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.preview-pane {
+  min-width: 0;
+}
+.masked-field {
+  display: inline-flex;
+  gap: calc(8px * var(--ui-scale, 1));
+  align-items: center;
+}
+.diff-row-details {
+  min-width: 0;
+}
+.diff-row-full {
+  flex-basis: 100%;
+  padding-top: calc(6px * var(--ui-scale, 1));
+  overflow-wrap: anywhere;
 }
 
 /* ==========================================================================

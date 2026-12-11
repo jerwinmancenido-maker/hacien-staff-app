@@ -15,6 +15,7 @@ import type { FormState } from "@/lib/validation/forms";
 import type { Settings } from "@/lib/settings/schema";
 
 const noopAction = async (): Promise<FormState> => ({ ok: true });
+const stubReveal = async (): Promise<string | null> => null;
 
 const company: Settings["company"] = {
   name: "HACIEN Sample Co",
@@ -46,17 +47,28 @@ const print: Settings["print"] = {
   eWallets: [],
 };
 
+// PR 7: the form receives the print section REDACTED (no full account
+// number) plus one mask per stored number — page.tsx runs
+// redactPrintForForm before rendering.
+const formProps = {
+  company,
+  print: {
+    ...print,
+    banks: print.banks.map((b) => ({ ...b, accountNumberFull: "" })),
+  },
+  accountMasks: {
+    banks: [{ maskedValue: "****1234", revealable: true as const }],
+    eWallets: [] as null[],
+  },
+  versionId: "ver-print",
+  action: noopAction,
+  revealAction: stubReveal,
+  maxMb: 10,
+};
+
 describe("PrintCompanyForm letterhead autofill guard — finding 1653", () => {
   it("letterhead inputs opt out of browser autofill", () => {
-    const html = renderToStaticMarkup(
-      createElement(PrintCompanyForm, {
-        company,
-        print,
-        versionId: "ver-print",
-        action: noopAction,
-        maxMb: 10,
-      }),
-    );
+    const html = renderToStaticMarkup(createElement(PrintCompanyForm, formProps));
     // Every letterhead field (name, tradeName, tin, address, phone, email,
     // website) renders autoComplete="off" so a browser cannot write an email
     // address into the Website field again.
@@ -70,15 +82,7 @@ describe("PrintCompanyForm letterhead autofill guard — finding 1653", () => {
 
 describe("PrintCompanyForm collapsed sections", () => {
   it("keeps every section mounted with aria-expanded and collapsed fields still in the form", () => {
-    const html = renderToStaticMarkup(
-      createElement(PrintCompanyForm, {
-        company,
-        print,
-        versionId: "ver-print",
-        action: noopAction,
-        maxMb: 10,
-      }),
-    );
+    const html = renderToStaticMarkup(createElement(PrintCompanyForm, formProps));
 
     expect(html).toContain('data-section="letterhead"');
     expect(html).toContain('data-section="paper"');
@@ -100,12 +104,25 @@ describe("PrintCompanyForm collapsed sections", () => {
     expect(html).toContain('name="showInputTaxDisclaimer"');
     expect(html).not.toContain("showTermsQr");
     expect(html).not.toContain("Show terms QR on prints");
-    expect(html).toContain('name="quoteTerms"');
+    // PR 7 (O4): the quote terms field moved to the Quote terms
+    // section — it is no longer part of this form.
+    expect(html).not.toContain('name="quoteTerms"');
     expect(html).toContain('name="deliveryNotes"');
     expect(html).toContain('name="warrantyNotes"');
     expect(html).toContain('name="banks.0.bankName"');
-    expect(html).toContain('name="banks.0.accountNumberFull"');
-    expect(html).toContain('value="1234-5678-9012"');
+    // PR 7 (masking): the stored full number is not in the page at
+    // all — the row shows its mask, and no input carries the field.
+    expect(html).not.toContain('name="banks.0.accountNumberFull"');
+    expect(html).not.toContain("1234-5678-9012");
+    expect(html).toContain("****1234");
+
+    // PR 7: summary hints on the panel headers + the scoped save bar.
+    expect(html).toContain("No logo · contact details set");
+    expect(html).toContain("A4 paper · receiving costs hidden");
+    expect(html).toContain("Delivery notes set · warranty notes set");
+    expect(html).toContain("2 payment accounts · 1 with full number stored");
+    expect(html).toContain("Saves Print &amp; company only");
+    expect(html).not.toContain("edit-topbar");
 
     // Pairing: trade name + TIN present; email + website present.
     expect(html).toContain('name="tradeName"');
@@ -118,22 +135,11 @@ describe("PrintCompanyForm collapsed sections", () => {
   });
 
   it("collapsed sections still contribute field values (not disabled / not omitted)", () => {
-    const html = renderToStaticMarkup(
-      createElement(PrintCompanyForm, {
-        company,
-        print,
-        versionId: "ver-print",
-        action: noopAction,
-        maxMb: 10,
-      }),
-    );
+    const html = renderToStaticMarkup(createElement(PrintCompanyForm, formProps));
 
     // Behavior check without a DOM: collapsed-section controls keep name + current
     // value and are not disabled, so a real form submit would include them.
-    const inputs = [
-      { name: "banks.0.bankName", valueAttr: 'value="Sample Bank"' },
-      { name: "banks.0.accountNumberFull", valueAttr: 'value="1234-5678-9012"' },
-    ] as const;
+    const inputs = [{ name: "banks.0.bankName", valueAttr: 'value="Sample Bank"' }] as const;
     for (const field of inputs) {
       const re = new RegExp(`<[^>]+name="${field.name.replace(/\./g, "\\.")}"[^>]*>`);
       const tag = html.match(re)?.[0];
@@ -141,12 +147,14 @@ describe("PrintCompanyForm collapsed sections", () => {
       expect(tag!).not.toMatch(/\bdisabled\b/);
       expect(tag!).toContain(field.valueAttr);
     }
+    // PR 7: the masked full number contributes NOTHING to a submit —
+    // the server-side preservation wrapper keeps the stored value.
+    expect(html).not.toMatch(/name="banks\.0\.accountNumberFull"/);
 
     // Textareas put their value between tags (not value="…").
-    expect(html).toMatch(/<textarea[^>]*name="quoteTerms"[^>]*>Net 30<\/textarea>/);
+    expect(html).not.toMatch(/name="quoteTerms"/);
     expect(html).toMatch(/<textarea[^>]*name="deliveryNotes"[^>]*>Deliver weekdays<\/textarea>/);
     expect(html).toMatch(/<textarea[^>]*name="warrantyNotes"[^>]*>1 year<\/textarea>/);
-    expect(html).not.toMatch(/name="quoteTerms"[^>]*\bdisabled\b/);
 
     // Select keeps selected option. The old input-tax flag is a hidden value.
     // The terms QR switch is not in this form.

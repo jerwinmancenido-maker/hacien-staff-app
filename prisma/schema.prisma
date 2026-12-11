@@ -499,6 +499,11 @@ enum AuditAction {
   catalogue_auto_draft
   seed_create
   seed_publish_attempt
+  // Settings PR 7: a settings manager revealed a stored full bank /
+  // e-wallet account number (the number itself is never logged).
+  // Appended at the end so existing rows keep their values (MySQL
+  // ENUM order). No backfill.
+  reveal
 }
 
 // ---------------------------------------------------------------------------

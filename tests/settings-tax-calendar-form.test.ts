@@ -20,7 +20,7 @@ import {
   obligationUsesDueMonth,
 } from "@/lib/tax/calendar-obligations";
 import { TAX_CALENDAR_PROVISIONAL_BANNER } from "@/lib/tax/calendar-constants";
-import { TaxCalendarForm } from "@/app/(app)/settings/TaxCalendarForm";
+import { TaxCalendarForm, dueDayBlankKind, dueMonthBlankKind } from "@/app/(app)/settings/TaxCalendarForm";
 import { SettingsForm } from "@/app/(app)/settings/SettingsForm";
 import type { FormState } from "@/lib/validation/forms";
 
@@ -89,33 +89,44 @@ describe("TaxCalendarForm markup", () => {
     expect(html).toContain("settings-cor-check");
     expect(html).toContain("COR uploaded and checked");
     expect(html).toContain(TAX_CALENDAR_PROVISIONAL_BANNER);
-    expect(html).toContain("tax-cal-settings-table");
+    // PR 5: the table renders through the shared DataTable (its wrap
+    // carries the family class; the table itself is the shared list).
+    expect(html).toContain("tax-cal-settings-wrap");
+    expect(html).toContain('aria-label="Tax calendar"');
     expect(html).toContain(">Form</th>");
     expect(html).toContain(">Show</th>");
-    expect(html).toContain("tax-cal-th-label");
+    // PR 5: the shared hints no longer live inside the column headers —
+    // the header chrome (th-label spans, in-header hint divs) is gone.
+    expect(html).not.toContain("tax-cal-th-label");
+    expect(html).not.toContain("tax-cal-col-hint");
+    expect(html).not.toContain('data-shared-hint="due-day"');
+    expect(html).not.toContain('data-shared-hint="due-month"');
     // Main field labels (ranges live in shared hints, not the header chrome).
     expect(html).toContain("Due day of month");
     expect(html).toContain("Due month (annual / year-end)");
     expect(html).not.toContain("Due day (1–31)");
     expect(html).not.toContain("Due month (1–12)");
-    expect(html).toContain('data-shared-hint="due-day"');
-    expect(html).toContain('data-shared-hint="due-month"');
-    expect(html).toContain('data-shared-hints="mobile"');
-    expect(html).toContain("tax-cal-shared-hints-mobile");
-    expect(html).toContain("tax-cal-col-hint");
+    expect(html).toContain('data-shared-hints="all"');
+    expect(html).toContain("tax-cal-shared-hints");
+    expect(html).not.toContain("tax-cal-shared-hints-mobile");
     expect(html).toContain(SHARED_MONTH);
     expect(html).toContain(SHARED_DAY);
     expect(html).toContain(UNDATED_HINT);
     expect(html).toContain(QUARTERLY_HINT);
-    expect(html).toContain("edit-topbar");
+    // PR 5 (O1): the top save button is gone; the card's save is the
+    // sticky save bar at its foot.
+    expect(html).not.toContain("edit-topbar");
+    expect(html).toContain("sticky-save-bar");
+    expect(html).toContain("Saves Tax calendar only");
     expect(html).toContain("Save changes");
 
-    // Shared default hints appear once in desktop headers + once in the mobile banner
-    // (not repeated on every row).
+    // Shared default hints appear exactly once, in the hints block
+    // above the table (not repeated on every row, no longer duplicated
+    // into the headers).
     const sharedDayCount = html.split(SHARED_DAY).length - 1;
     const sharedMonthCount = html.split(SHARED_MONTH).length - 1;
-    expect(sharedDayCount).toBe(2);
-    expect(sharedMonthCount).toBe(2);
+    expect(sharedDayCount).toBe(1);
+    expect(sharedMonthCount).toBe(1);
 
     // App defaults: 2551Q is OFF by default on 8% option; 2550Q Show ON (not a seed override).
     expect(seed.obligations["2551q"].enabled).toBe(false);
@@ -168,6 +179,20 @@ describe("TaxCalendarForm markup", () => {
         ),
       );
       expect(row.match(/type="number"/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+
+      // PR 5 (R-O10): a blank due cell names its kind through the
+      // input's placeholder — "—" unset, "n/a" not applicable. (The
+      // per-obligation ground truth is pinned in
+      // settings-tax-parity.test.ts.)
+      const glyph = { unset: "—", notApplicable: "n/a" } as const;
+      const dayInput = row.match(
+        new RegExp(`<input[^>]*id="obligations\\.${def.key}\\.dueDay"[^>]*>`),
+      )![0];
+      const monthInput = row.match(
+        new RegExp(`<input[^>]*id="obligations\\.${def.key}\\.dueMonth"[^>]*>`),
+      )![0];
+      expect(dayInput).toContain(`placeholder="${glyph[dueDayBlankKind(def)]}"`);
+      expect(monthInput).toContain(`placeholder="${glyph[dueMonthBlankKind(def)]}"`);
 
       // Per-row day hint only when it differs from the shared default.
       if (obligationDueDayHintIsShared(def)) {
@@ -242,10 +267,12 @@ describe("settings layout CSS contracts", () => {
     expect(css).toMatch(
       /@media\s*\(max-width:\s*768px\)[\s\S]*\.settings-page\s+\.form-grid[\s\S]*grid-template-columns:\s*1fr/,
     );
-    expect(css).toMatch(/\.tax-cal-settings-table/);
-    expect(css).toMatch(/\.tax-cal-settings-table\s+th\s*\{[^}]*font-size:\s*11px/);
-    expect(css).toMatch(/\.tax-cal-col-hint/);
-    expect(css).toMatch(/\.tax-cal-shared-hints-mobile/);
+    // PR 5: the family targets the shared table.list inside the wrap.
+    expect(css).toMatch(/\.tax-cal-settings-wrap table\.list/);
+    expect(css).toMatch(/\.tax-cal-settings-wrap table\.list th\s*\{[^}]*font-size:\s*11px/);
+    expect(css).not.toMatch(/\.tax-cal-col-hint/);
+    expect(css).toMatch(/\.tax-cal-shared-hints\s*\{/);
+    expect(css).not.toMatch(/\.tax-cal-shared-hints-mobile/);
     expect(css).toMatch(/\.tax-cal-settings-form\s+\.tax-cal-source-note/);
     expect(css).toMatch(/\.settings-form-actions[^}]*sticky/);
     expect(css).toMatch(/\.settings-pill-tabs[\s\S]*\.pill-tab[\s\S]*min-height:\s*40px/);

@@ -52,8 +52,8 @@ export function ApiKeysTab({ keys, pepperSet }: { keys: ApiKeyRow[]; pepperSet: 
   }
 
   return (
-    <div className="card">
-      <h3>API keys</h3>
+    <div className="card settings-section">
+      <h2 className="settings-section-title">API keys</h2>
       <p className="small muted">
         Keys let other software use the staff app through /api/v1. Every key acts as the dedicated{" "}
         <strong>API / Bot</strong> user, so a key can never do more than that user could here — and it can never

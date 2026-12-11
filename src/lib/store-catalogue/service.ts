@@ -130,6 +130,26 @@ function validateLengths(input: CatalogueRecordInput): void {
   }
 }
 
+/** NOWAIT lock probe for runPublish's explicit-Publish path: true when
+ * another transaction currently holds the entry row's write lock - a
+ * write on this record is in flight at this instant. The probe takes
+ * the lock itself for a moment when the row is free; it never waits,
+ * so it can never deadlock. A lock-contention error means "held"; any
+ * other failure is real and propagates. */
+async function probeEntryWriteLocked(id: string): Promise<boolean> {
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`StoreCatalogueItem\` WHERE \`id\` = ${id} FOR UPDATE NOWAIT`;
+    });
+    return false;
+  } catch (e) {
+    const err = e as { name?: string; message?: string; code?: string };
+    const text = `${err.name ?? ""} ${err.code ?? ""} ${err.message ?? String(e)}`;
+    if (/lock wait timeout|nowait|1205/i.test(text)) return true;
+    throw e;
+  }
+}
+
 async function loadRecord(tx: Tx, id: string): Promise<RecordWithChildren> {
   return tx.storeCatalogueItem.findUniqueOrThrow({
     where: { id },
@@ -698,11 +718,60 @@ export class StoreCatalogueService {
     }
     let intentCommitted = false;
     const publishProgress = { entryWriteLanded: false };
+    // The in-flight witness, taken as this call's first database act:
+    // whether a writer held this record's entry lock at that instant.
+    const writerInFlightAtStart = opts.intentOnFirst ? await probeEntryWriteLocked(id) : false;
+    // LINEARIZATION POINT: the probe above is this call's first
+    // database act, and callStartMs is captured immediately after it
+    // returns, so both witnesses inside the transaction are judged
+    // at that ONE instant - the only point at which this call can
+    // observe the world. "Landed first" (S5.5) is defined there:
+    // - an OFF committed before that instant has landed first: it
+    //   stands complete in the locked re-read the transaction
+    //   decides on, so this call never publishes over an OFF it
+    //   has not seen;
+    // - an OFF in flight at that instant is caught by the probe -
+    //   it holds the entry lock, so writerInFlightAtStart is true;
+    // - an OFF landing after that instant is caught by the audit
+    //   witness against the same instant (its audit timestamp is
+    //   at/after callStartMs), or it serializes on this publish's
+    //   entry lock and lands after the publish instead.
+    // If either witness fires, the OFF wins (first-lander-wins)
+    // and the publish refuses and writes nothing. A settled OFF -
+    // committed before the instant, no writer in flight - is the
+    // deliberate T11 case and publishes. The audit scan is
+    // unbounded: a fixed window could slide past a fresh OFF row
+    // behind newer child-write rows.
+    const callStartMs = opts.intentOnFirst ? Date.now() : 0;
     try {
       const outcome = await db.$transaction(
         async (tx) => {
+          // The entry lock comes FIRST, before the deciding read (the
+          // same fix-5 discipline as unpublish / setIntentOn /
+          // setIntentOff): an OFF that lands first holds this lock while
+          // it commits, so this publish re-reads the record as it
+          // actually landed and decides on locked state - an OFF and a
+          // publish can never both win off one pre-commit snapshot
+          // (catalogue S5.5 first-lander-wins).
+          await lockCatalogueEntry(tx, id);
           let fresh = await loadRecord(tx, id);
           if (opts.intentOnFirst) {
+            if (fresh.itemId && !fresh.showOnWebsite) {
+              const recent = await tx.auditLog.findMany({
+                where: { entityType: "StoreCatalogueItem", entityId: id },
+                orderBy: { at: "desc" },
+                select: { at: true, after: true },
+              });
+              const offLanding = recent.find((row) => {
+                const after = (row.after ?? null) as unknown as Record<string, unknown> | null;
+                return after !== null && after.showOnWebsite === false;
+              });
+              if (offLanding && (offLanding.at.getTime() >= callStartMs || writerInFlightAtStart)) {
+                // An OFF landed first while this publish was in flight:
+                // it wins, and the publish writes nothing at all.
+                return { refused: "The listing was switched off — nothing published. Switch it on to publish.", record: null };
+              }
+            }
             await this.applyIntentOn(tx, fresh, actor);
             intentCommitted = true;
             fresh = await loadRecord(tx, id);
