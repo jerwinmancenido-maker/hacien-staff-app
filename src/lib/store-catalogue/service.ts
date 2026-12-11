@@ -719,32 +719,39 @@ export class StoreCatalogueService {
     let intentCommitted = false;
     const publishProgress = { entryWriteLanded: false };
     // Explicit Publish (T11) writes intent ON as its first step - but
-    // only over the intent state this call STARTED from. Three signals,
-    // all judged against the locked re-read below, tell an OFF that
-    // landed while this call was in flight from a settled one: the
-    // stored-intent snapshot taken before the transaction opens; the
-    // row's updatedAt against this call's start time (an OFF whose
-    // write executes in flight bumps updatedAt past the start; a
-    // settled OFF predates it); and a NOWAIT lock probe at call start
-    // (an OFF whose write executed BEFORE the call but whose commit
-    // lands after it still holds the entry lock at call start - the
-    // straddle neither of the other signals can see). If any signal
-    // says an OFF landed first, the OFF wins (first-lander-wins) -
+    // only over the intent state this call STARTED from. The call's
+    // start is observed, not assumed: a bracket of two stored-intent
+    // snapshots with a NOWAIT lock probe between them, all judged
+    // against the locked re-read below. An OFF that lands anywhere
+    // from the bracket onward necessarily shows itself - intent ON in
+    // either snapshot (it landed after that observation), the probe
+    // finding the entry lock held (its write was in flight inside the
+    // bracket, including a write that executed before the call but
+    // commits inside it), or the row's updatedAt moving past the
+    // bracket's end (a write landed between the bracket and the lock).
+    // If any signal fires, the OFF landed first (first-lander-wins) -
     // the publish refuses and writes nothing, instead of resurrecting
-    // intent over the landed OFF. A record already OFF when the call
-    // began, with no write in flight, is the deliberate T11 case:
-    // intent ON is written and the publish proceeds.
+    // intent over the landed OFF. A record OFF in both snapshots, with
+    // the probe free and its row untouched since, is the deliberate
+    // T11 case: intent ON is written and the publish proceeds.
     let intentOnAtStart: boolean | null = null;
-    let callStartMs = 0;
+    let bracketEndUpdatedAtMs = 0;
     let writerInFlightAtStart = false;
     if (opts.intentOnFirst) {
-      callStartMs = Date.now();
-      writerInFlightAtStart = await probeEntryWriteLocked(id);
-      const pre = await db.storeCatalogueItem.findUnique({
+      const before = await db.storeCatalogueItem.findUnique({
         where: { id },
-        select: { showOnWebsite: true },
+        select: { showOnWebsite: true, updatedAt: true },
       });
-      intentOnAtStart = pre ? pre.showOnWebsite : null;
+      writerInFlightAtStart = await probeEntryWriteLocked(id);
+      const after = await db.storeCatalogueItem.findUnique({
+        where: { id },
+        select: { showOnWebsite: true, updatedAt: true },
+      });
+      intentOnAtStart =
+        before?.showOnWebsite === true || after?.showOnWebsite === true
+          ? true
+          : (after?.showOnWebsite ?? before?.showOnWebsite ?? null);
+      bracketEndUpdatedAtMs = (after?.updatedAt ?? before?.updatedAt)?.getTime() ?? 0;
     }
     try {
       const outcome = await db.$transaction(
@@ -764,7 +771,7 @@ export class StoreCatalogueService {
               !fresh.showOnWebsite &&
               (intentOnAtStart === true ||
                 writerInFlightAtStart ||
-                fresh.updatedAt.getTime() >= callStartMs)
+                fresh.updatedAt.getTime() > bracketEndUpdatedAtMs)
             ) {
               // An OFF landed first while this publish was in flight:
               // it wins, and the publish writes nothing at all.
