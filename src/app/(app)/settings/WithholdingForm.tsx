@@ -29,6 +29,20 @@ export type RateRow = {
   note: string;
 };
 
+/**
+ * The seed identity of the withholding rows: every field the form
+ * seeds its state from, in a fixed order. Two renders carry the same
+ * seed only when the rows themselves are identical — a new settings
+ * version alone never changes it. (The print form's seed-hash key in
+ * page.tsx is the same rule, hashed server-side; here the stringified
+ * seed is compared directly.)
+ */
+export function withholdingRowsSeed(rows: readonly RateRow[]): string {
+  return JSON.stringify(
+    rows.map((r) => [r.id ?? "", r.code, r.label, r.lineKind, r.atcCode, r.ratePct, r.active, r.note]),
+  );
+}
+
 export function WithholdingForm({
   rows: initial,
   versionId,
@@ -40,10 +54,19 @@ export function WithholdingForm({
 }) {
   const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [rows, setRows] = useState<RateRow[]>(initial);
-  // After a save the page re-renders with the saved rows (new ones now have ids): take them.
-  const [seenVersion, setSeenVersion] = useState(versionId);
-  if (seenVersion !== versionId) {
-    setSeenVersion(versionId);
+  // Re-seed only when THIS card's own seed data changes: after its
+  // own save the page re-renders with the saved rows (new ones now
+  // have ids, rates re-formatted) — take them. A sibling card's save
+  // bumps the page-global settings version but leaves these rows
+  // identical, and must not discard unsaved edits here: keying this
+  // re-seed to the version id did exactly that (PR-B census — the
+  // last version-keyed re-seed in Settings; the presets form's
+  // own-save re-seed and the print form's seed-hash key are the
+  // same rule in their shapes).
+  const [seenSeed, setSeenSeed] = useState(() => withholdingRowsSeed(initial));
+  const seed = withholdingRowsSeed(initial);
+  if (seenSeed !== seed) {
+    setSeenSeed(seed);
     setRows(initial);
   }
   const [confirming, setConfirming] = useState(false);
