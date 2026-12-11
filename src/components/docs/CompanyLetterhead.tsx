@@ -5,6 +5,7 @@
 // right-aligned (CSS in globals.css); the NON-VAT tag stays in the TIN row.
 
 import { BRAND_LETTERHEAD_LOGO } from "@/lib/print/company";
+import { LetterheadLogo } from "./LetterheadLogo";
 import { NON_VAT_LABEL } from "@/lib/print/tax-wording";
 import type { ProfessionalPrintModel } from "@/lib/print/types";
 
@@ -21,13 +22,7 @@ export function CompanyLetterhead({ company }: { company: ProfessionalPrintModel
     <div className="pp-letterhead">
       <div className="pp-letterhead-row">
         <div className="pp-logo-clearspace" title="Clear space = 2× blue square (≈2.2 mm at 45 mm width)">
-          {/* eslint-disable-next-line @next/next/no-img-element -- print/PDF; brand kit SVG as-is */}
-          <img
-            className="pp-logo"
-            src={logoSrc}
-            alt={isBrandLogo ? "HACIEN" : companyLine}
-            data-brand-logo={isBrandLogo ? "full" : "custom"}
-          />
+          <LetterheadLogo src={logoSrc} alt={companyLine} isBrandLogo={isBrandLogo} />
         </div>
         <div className="pp-letterhead-text">
           {/* Empty address/TIN: omit the line. Warning lives only in PrintShell toolbar. */}

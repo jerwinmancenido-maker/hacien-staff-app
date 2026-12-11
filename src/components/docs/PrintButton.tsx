@@ -1,6 +1,12 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { missingFieldsPrintConfirm } from "@/lib/print/company";
+import {
+  getLetterheadSettled,
+  getLetterheadSettledServer,
+  subscribeLetterheadSettled,
+} from "./letterhead-settled";
 
 /**
  * Screen-only Print / Save PDF.
@@ -14,10 +20,20 @@ export function PrintButton({
   missing?: string[];
   documentTitle?: string;
 }) {
+  // PR-A gate: Print stays disabled until the mounted letterhead's logo
+  // has settled (loaded, swapped to the brand logo and loaded, or failed
+  // open). The hint renders INSIDE this button element, which carries
+  // no-print, so it can never reach paper.
+  const letterheadSettled = useSyncExternalStore(
+    subscribeLetterheadSettled,
+    getLetterheadSettled,
+    getLetterheadSettledServer,
+  );
   return (
     <button
       type="button"
       className="btn no-print"
+      disabled={!letterheadSettled}
       onClick={() => {
         const confirmMsg = missingFieldsPrintConfirm(missing ?? []);
         if (confirmMsg) {
@@ -37,6 +53,7 @@ export function PrintButton({
       }}
     >
       Print / Save PDF
+      {!letterheadSettled && <span className="print-letterhead-hint">Loading letterhead…</span>}
     </button>
   );
 }
