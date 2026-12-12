@@ -95,6 +95,7 @@ const EXEMPT: Record<string, string> = {
   "customers/[id]": "record page — inherits the customers skeleton (1b)",
   "customers/new": "create form — inherits the customers skeleton (1b)",
   "items/[id]": "record page — inherits the items skeleton",
+  "items/duplicates": "review list — inherits the items skeleton",
   "items/compare": "compare tool — inherits the items skeleton",
   "items/import": "import form — inherits the items skeleton",
   "items/new": "create form — inherits the items skeleton",

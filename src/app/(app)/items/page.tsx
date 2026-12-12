@@ -65,16 +65,23 @@ export default async function ItemsPage({
             : "Last price and last cost per item, from quotes, sales orders and purchase orders."
         }
         actions={
-          activeTab === "catalog" && canEdit ? (
+          activeTab === "catalog" ? (
             <>
-              {importEnabled ? (
-                <Link className="btn secondary" href="/items/import">
-                  Import CSV
-                </Link>
-              ) : null}{" "}
-              <Link className="btn" href="/items/new">
-                + New item
-              </Link>
+              <Link className="btn secondary" href="/items/duplicates">
+                Possible duplicates
+              </Link>{" "}
+              {canEdit ? (
+                <>
+                  {importEnabled ? (
+                    <Link className="btn secondary" href="/items/import">
+                      Import CSV
+                    </Link>
+                  ) : null}{" "}
+                  <Link className="btn" href="/items/new">
+                    + New item
+                  </Link>
+                </>
+              ) : null}
             </>
           ) : undefined
         }

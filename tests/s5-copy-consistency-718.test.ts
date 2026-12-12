@@ -55,7 +55,7 @@ describe("finding 223: purchase orders are the settled name (Phase 1a)", () => {
   it("the catalogue is Items in the editor too (no Add to Products)", () => {
     const editor = read("src/components/docs/QuoteEditor.tsx");
     expect(editor).toContain("+ Add to Items");
-    expect(editor).toContain("+ New item — will be added to Items when saved");
+    expect(editor).toContain("New product — the details you added will be saved with it.");
     expect(editor).toContain('line.itemId ? "Item details" : "Add to Items"');
     expect(editor).toContain("<span>Item — search by name or SKU</span>");
     expect(editor).toContain("No item found for");

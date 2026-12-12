@@ -42,11 +42,11 @@ import { getSettingsSnapshot } from "@/lib/settings";
 
 const day = (ymd: string) => formatDate(new Date(`${ymd}T00:00:00.000Z`));
 
-export default async function QuotePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function QuotePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; notice?: string }> }) {
   const user = await requirePagePermission("view");
   const { settings } = await getSettingsSnapshot();
   const { id } = await params;
-  const { tab: raw } = await searchParams;
+  const { tab: raw, notice } = await searchParams;
   const tab = raw === "sales-orders" || raw === "conforme" || raw === "activity" ? raw : "overview";
   // Built on the server without cost fields for users who can't see costs.
   const q = await getQuoteView(id, user);
@@ -86,6 +86,15 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   return (
     <>
       <RecordBreadcrumbLabel label={q.number} />
+      {/* Auto-Item plan §2: the save's resolution notices ride the
+          redirect here — shown once with the saved quote, never stored. */}
+      {notice ? (
+        <div className="alert warn" role="status">
+          {notice.split("\n").map((line, i) => (
+            <div key={i}>{line}</div>
+          ))}
+        </div>
+      ) : null}
       <PageHeader
         title={
           <>
