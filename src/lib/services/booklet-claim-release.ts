@@ -83,7 +83,27 @@ export class BookletClaimRelease {
           diff: false,
         });
 
-        return { type, number };
+        // PR-H classification, computed after this claim's own row is
+        // deleted (the row being released is excluded from every set):
+        // the number is claimable iff it appears in NONE of (a) any
+        // live document for the type, any status (the holder check
+        // below), and (b) any SpoiledBookletNumber row for
+        // (type, number) REGARDLESS of voidedAt. Clause (b)
+        // deliberately differs from the release guard's active-spoiled
+        // predicate above (voidedAt: null): it matches getBookletView's
+        // unfiltered spoiled set and the claim write path, which are
+        // what the grid shows and what a new claim is judged by.
+        // Branch (a) is defensive completeness — the guard in this
+        // same transaction already refused if a document held the
+        // number. The classification is true as of this commit.
+        const holder = await this.findLiveDocumentHolder(tx, type, number);
+        const spoiledRow = await tx.spoiledBookletNumber.findFirst({
+          where: { type, number },
+          select: { id: true },
+        });
+        const claimable = holder === null && !spoiledRow;
+
+        return { type, number, claimable };
       }, DOC_TX),
     );
   }
@@ -93,47 +113,45 @@ export class BookletClaimRelease {
     await tx.$queryRaw`SELECT \`number\` FROM \`BookletSerialClaim\` WHERE \`type\` = ${type} AND \`number\` = ${number} FOR UPDATE`;
   }
 
-  /**
-   * A live document = a document row that EXISTS in any status (a VOID
-   * billing/collection/delivery still consumed its number — void keeps the
-   * claim by design; only hard-deleted documents orphan a claim).
-   */
+  /** Refuse while a live document holds the number (the release guard). */
   private async assertNoLiveDocument(tx: Tx, type: BookletType, number: number) {
-    const label = `${type} no. ${formatBookletNumber(number)}`;
+    const holder = await this.findLiveDocumentHolder(tx, type, number);
+    if (holder) {
+      throw new DocRuleError(
+        `${type} no. ${formatBookletNumber(number)} cannot be released: ${holder} still holds this number.`,
+        "number",
+      );
+    }
+  }
+
+  /**
+   * The live document holding (type, number), described for messages
+   * ("billing …", "delivery …", "collection …"), or null when none
+   * does. A live document = a document row that EXISTS in any status
+   * (a VOID billing/collection/delivery still consumed its number —
+   * void keeps the claim by design; only hard-deleted documents
+   * orphan a claim).
+   */
+  private async findLiveDocumentHolder(tx: Tx, type: BookletType, number: number): Promise<string | null> {
     if (type === "SI") {
       const billing = await tx.billing.findFirst({
         where: { invoiceNo: number },
         select: { id: true, number: true },
       });
-      if (billing) {
-        throw new DocRuleError(
-          `${label} cannot be released: billing ${billing.number} still holds this number.`,
-          "number",
-        );
-      }
+      return billing ? `billing ${billing.number}` : null;
     } else if (type === "DR") {
       const deliveries = await tx.delivery.findMany({
         select: { id: true, drNumber: true },
       });
       const holder = deliveries.find((d) => parseBookletSerial(d.drNumber) === number);
-      if (holder) {
-        throw new DocRuleError(
-          `${label} cannot be released: delivery ${holder.drNumber} still holds this number.`,
-          "number",
-        );
-      }
+      return holder ? `delivery ${holder.drNumber}` : null;
     } else {
       const collections = await tx.collection.findMany({
         where: { receiptNo: { not: null } },
         select: { id: true, number: true, receiptNo: true },
       });
       const holder = collections.find((c) => parseBookletSerial(c.receiptNo) === number);
-      if (holder) {
-        throw new DocRuleError(
-          `${label} cannot be released: collection ${holder.number} still holds this number.`,
-          "number",
-        );
-      }
+      return holder ? `collection ${holder.number}` : null;
     }
   }
 

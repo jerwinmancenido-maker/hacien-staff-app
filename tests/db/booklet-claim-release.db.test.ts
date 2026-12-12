@@ -12,6 +12,7 @@ const env = vi.hoisted(() => {
 });
 
 import { db } from "@/lib/db";
+import { bookletGrid, releasedNumberStatusText } from "@/lib/billing/booklet";
 import { releaseBookletSerialClaim } from "@/lib/services/booklet-claim-release";
 import { ForbiddenError } from "@/lib/permissions";
 import { getSettingsSnapshot } from "@/lib/settings";
@@ -260,6 +261,86 @@ describe.skipIf(!env.hasDb)("Booklet serial claim release (MySQL)", () => {
     ).rejects.toThrow(/collection/i);
     expect(await claimRow("CR", held)).not.toBeNull();
     expect(await auditRows("CR", held)).toHaveLength(0);
+  });
+
+  it("11. PR-H classification agrees with bookletGrid: free for a clean release, spoiled for the voided-spoiled fixture", async () => {
+    // The grid status for a number, built from the same sets
+    // getBookletView feeds bookletGrid (live documents + surviving
+    // claims as used; spoiled rows UNFILTERED by voidedAt), evaluated
+    // at a one-number range so the grid's actual status for the
+    // number is read directly. The fixture numbers live far outside
+    // the configured booklet range — the out-of-range case: no slot
+    // exists on the real page, yet the classification must still
+    // follow the spoiled row.
+    async function gridStatusFor(n: number) {
+      const [billings, claims, spoiledRows] = await Promise.all([
+        db.billing.findMany({
+          where: { invoiceNo: n },
+          select: { id: true, number: true, invoiceNo: true, status: true },
+        }),
+        db.bookletSerialClaim.findMany({ where: { type: "SI", number: n }, select: { number: true } }),
+        db.spoiledBookletNumber.findMany({
+          where: { type: "SI", number: n },
+          select: { id: true, number: true, reason: true },
+        }),
+      ]);
+      const covered = new Set<number>([
+        ...billings.map((b) => b.invoiceNo),
+        ...spoiledRows.map((r) => r.number),
+      ]);
+      const used = [
+        ...billings,
+        ...claims
+          .filter((c) => !covered.has(c.number))
+          .map((c) => ({ invoiceNo: c.number, status: "RECORDED" })),
+      ];
+      const grid = bookletGrid({ seriesFrom: n, seriesTo: n }, used, spoiledRows, "Sales Invoice");
+      return grid.slots.find((slot) => slot.invoiceNo === n)!.status;
+    }
+
+    // Ordinary released case (test-1 shape): claimable, grid free.
+    const clean = nextSerial();
+    await orphanClaim("SI", clean);
+    const cleanRes = await releaseBookletSerialClaim(
+      { type: "SI", number: clean, reason: "Billing hard-deleted in error cleanup" },
+      admin,
+    );
+    expect(cleanRes.claimable).toBe(true);
+    const cleanGrid = await gridStatusFor(clean);
+    expect(cleanGrid).toBe("free");
+    expect(cleanGrid === "free").toBe(cleanRes.claimable);
+    expect(releasedNumberStatusText(cleanRes.claimable ? "claimable" : "voided-spoiled")).toBe(
+      "Released. The number is free to be claimed again.",
+    );
+
+    // Voided-spoiled case (test-5 shape): the release succeeds (the
+    // guard reads active spoiled rows only), but the number is NOT
+    // claimable — its voided spoiled row still holds it, the grid
+    // shows spoiled, and the message must say so.
+    const held = nextSerial();
+    await orphanClaim("SI", held);
+    await db.spoiledBookletNumber.create({
+      data: {
+        type: "SI",
+        number: held,
+        reason: "Torn sheet",
+        createdById: admin.id,
+        voidedAt: new Date("2026-06-02T00:00:00.000Z"),
+        voidReason: "Marked spoiled by mistake",
+      },
+    });
+    const heldRes = await releaseBookletSerialClaim(
+      { type: "SI", number: held, reason: "Spoiled row was voided" },
+      admin,
+    );
+    expect(await claimRow("SI", held)).toBeNull();
+    expect(heldRes.claimable).toBe(false);
+    const heldGrid = await gridStatusFor(held);
+    expect(heldGrid).toBe("spoiled");
+    expect(heldGrid === "free").toBe(heldRes.claimable);
+    expect(releasedNumberStatusText(heldRes.claimable ? "claimable" : "voided-spoiled")).toBe(
+      "Released. The number stays marked voided/spoiled and cannot be claimed again.",
+    );
   });
 
   it("10. concurrency: two simultaneous releases — exactly one wins, one clean refusal, one audit row", async () => {

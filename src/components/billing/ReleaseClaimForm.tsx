@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useFormAction } from "@/components/useFormAction";
 import { releaseBookletSerialClaimAction } from "@/app/(app)/billing/actions";
 import { Modal } from "@/components/docs/Dialogs";
-import type { BookletType } from "@/lib/billing/booklet";
+import { releasedNumberStatusText, type BookletType } from "@/lib/billing/booklet";
 
 export function ReleaseClaimForm({
   type,
@@ -36,7 +36,9 @@ export function ReleaseClaimForm({
                 {state.message}
               </div>
             )}
-            {state.ok && <p className="faint">Released. The number is free to be claimed again.</p>}
+            {state.ok && state.releasedNumberStatus && (
+              <p className="faint">{releasedNumberStatusText(state.releasedNumberStatus)}</p>
+            )}
             <p className="faint small">
               For a serial whose document was deleted but whose claim stayed behind. Release is refused
               while a document or an active spoiled record still holds the number.
