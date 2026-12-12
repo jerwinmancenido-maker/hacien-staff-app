@@ -6,6 +6,38 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 29 — Typed products become Items on quote save (auto-Item) (2026-12-13)
+
+Status: LIVE — deployed 2026-12-13.
+Deployed head: main 399421f2f30075829f9721d2a95ef8ed75406eb3 (staging → main via PR #564; PR head f71028bc0e5fb921a69fa9d5005db60cdbdfa47b).
+Deploy completed: 2026-12-13 02:54 PHT.
+Hostinger build: 01a26b99-b4ea-7c66-b431-a445ec5f97bc (state completed).
+Archive: hsa-399421f-20261213.zip (45,755,709 bytes, sha256 09c547be5ae5538270df5e4d2d89c15a79e2980ea724ac31e2039ce373843ebf).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on two fresh fetches after the build completed. Keyless GET /api/v1/store-catalog answered the guard's 401 — the route is live and refusing without a key, unchanged.
+Backup: e5243988cfce263751a40704c5bee5853002cbecd4ddf9cf44af265e030029de — u981195404_7Yzwf-pre-r29-2026-12-13.sql.gz (99,201 bytes), the pre-Release-29 export of the live database, proven before use (gzip integrity, 80 CREATE TABLEs, clean FK-constraint + COMMIT footer, table list identical to the proven pre-Release-28 export).
+Rollback: redeploy archive hsa-7c5c28f-20261212.zip (Release 28). No schema migration in this release, so rollback is a straight archive redeploy.
+PRs: #561 (typed-product auto-Item — the whole content of this release, to staging) and #564 (release to main, carrying the APP_RELEASE → 29 bump with its companion test pins).
+Migration: NO — the release diff touches no prisma/ files; nothing to apply.
+Review: PR #561 passed its own full gate at its exact head plus a separate cold review and scenario hunt, all CLEAR, before merging to staging. The release PR was gated twice at exact heads, both green with identical counts: at 4a4e159a68f5b5fe2428b7ae0ea9332e6998028f (lint 0, typecheck 0, build 0, 477/478 test files and 4,460/4,461 tests passed, 1 skipped; Actions verify SUCCESS, run 48997006837) and — after current main was merged into the release branch to resolve the version-line conflict (the only conflict: src/lib/release.ts and its test pins, resolved to 29) — at the final PR head f71028bc0e5fb921a69fa9d5005db60cdbdfa47b (same counts; Actions verify SUCCESS, run 49001223782). Noted Minors from the #561 panel, none blocking: the resolution notices ride a ?notice= URL parameter (escaped, never stored; a server-side flash would remove the spoof surface); one test comment overstates its race branch; the deactivate-then-record pair on the duplicates page is two writes (the list self-heals on read). PENDING FOLLOW-UP carried over: the armed quote-terms data migration has still NOT run on live — it is parked by Jerwin's 2026-12-12 decision (the live database password is not to be changed); quote terms keep working from their current home, and its completion will be recorded in a later release note.
+
+### Added
+- A product typed on a quote now becomes a real Item automatically when the quote is saved: it is matched exactly to an existing Item (same name, kind and unit, under one shared normalisation) or created new and linked — no extra step for staff (#561).
+- A "Possible duplicates" page under Items: when a newly created Item is a near-match of an existing one, the pair is flagged there for staff review — keep both, or deactivate one. A quote save never blocks on a possible duplicate (#561).
+- Lot components resolve the same way as top-level lines, and a component-created Item carries no selling price (a component's cost never becomes a selling price) (#561).
+- Resolution notices: after a save, staff see what was created, linked or flagged — on the saved quote, and appended to the duplicate/revision messages on quote copies (#561).
+
+### Changed
+- The sidebar release line now reads "Release 29" (APP_RELEASE → 29 in `src/lib/release.ts`, with its companion test pins) (#564).
+- The "+ Add to Items" drawer is now optional enrichment only: its fields write only onto Items the line itself creates, and never overwrite a linked Item (#561).
+- Editing an existing quote resolves all of its lines on save (migration-on-touch): the existing quotes' free-text lines link or create their Items the first time each quote is edited (#561).
+- Typing over a lot component's description no longer clears the component's Item link (#561).
+
+### Fixed
+- The sales-order fence is pinned by regression tests: the auto-Item force lives in the quote service only, and sales-order saves behave exactly as before — an SO line typed as a new product still stores as text and creates no Item (#561).
+
+### Removed
+- The warn-and-block gates on quote save (the near-match warning prompt and the 191-character line block): a typed line over 191 characters now stays text-only, per Jerwin's noted decision, instead of failing the save (#561).
+
 ## Release 28 — Next fix batch: print brand block, Settings sibling-save class fix, privacy guards, booklet + caret Minors (2026-12-12)
 
 Status: LIVE — deployed 2026-12-12.
