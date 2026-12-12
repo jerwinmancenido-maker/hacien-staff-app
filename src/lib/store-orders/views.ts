@@ -12,7 +12,7 @@ import { money } from "../documents/common";
 import { fromScaled, toScaled } from "../quotes/calc";
 import { getSettingsSnapshot } from "../settings";
 import { listSupplierPriceComparison } from "../items/history";
-import { manilaToday } from "../format";
+import { formatDateTime, manilaToday } from "../format";
 import { NOTIFICATION_ITEM_LIMIT } from "../notification-types";
 
 export const STORE_ORDER_STATUS_LABELS: Record<StoreOrderStatus, string> = {
@@ -105,6 +105,44 @@ export async function listStoreOrders(input: {
       };
     }),
   };
+}
+
+/**
+ * The newest store order's arrival time — when the ERP received it
+ * (createdAt), across ALL store orders: unfiltered by status, renewal
+ * window or page, so a filtered or out-of-range empty list still reads
+ * the true global fact. This is the single permitted source for the
+ * empty state's connection status line (PR-F). paidAt is the
+ * sender-claimed payment time and is never used as arrival; leads are
+ * not orders and are never read here.
+ */
+export async function getLastStoreOrderArrivalAt(): Promise<Date | null> {
+  const newest = await db.storeOrder.findFirst({
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return newest?.createdAt ?? null;
+}
+
+/**
+ * The Store Orders empty state's connection status line (PR-F — the
+ * six state cells). The renewals worklist is about subscription terms
+ * ending, not arrivals, so it never carries the line, and it wins over
+ * a status filter when both are set (the page's existing renewals
+ * precedence). Otherwise the line always says the app is listening,
+ * plus the global last arrival when one exists: the unfiltered,
+ * status-filtered and out-of-range-page empty states all read that
+ * same global fact, and with no arrival ever it is the never-arrived
+ * text (no time exists to display, and no connection test is implied).
+ */
+export function storeOrderEmptyStatusLine(input: {
+  renewalsOnly: boolean;
+  lastArrivalAt: Date | null;
+}): string | null {
+  if (input.renewalsOnly) return null;
+  if (!input.lastArrivalAt)
+    return "Listening for website orders. No website order has arrived yet.";
+  return `Listening for website orders. Last website order arrival: ${formatDateTime(input.lastArrivalAt)}.`;
 }
 
 export async function getStoreOrderDetail(id: string) {
