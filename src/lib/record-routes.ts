@@ -43,6 +43,9 @@ const RESERVED_LAST_SEGMENTS: ReadonlySet<string> = new Set([
   "aging",
   "dispatch",
   "settings",
+  // The possible-duplicates review list (auto-Item plan §2) is a static
+  // page at record depth under Items, not a record page.
+  "duplicates",
 ]);
 
 export function isRecordRoute(pathname: string): boolean {

@@ -266,14 +266,14 @@ describe.skipIf(!hasDb)("Review round 2 — minors c(ii)/(iii): child scrub post
   });
 });
 
-describe.skipIf(!hasDb)("Review round 2 — minor c(iv): divergence subset confirmation is NOT confirmed (exact-set rule)", () => {
+describe.skipIf(!hasDb)("Review round 2 — minor c(iv): the divergence helper keeps its exact-set rule; the quote save no longer consults it (auto-Item plan §3)", () => {
   it("unit pin: displayed {brand, category} does not confirm a recomputed {brand}", () => {
     const d = { sku: "SUBSET-1", skuKey: "subset-1", fields: ["brand"] as never };
     expect(isDivergenceConfirmed(d, [{ sku: "SUBSET-1", fields: ["brand", "category"] }])).toBe(false);
     expect(isDivergenceConfirmed(d, [{ sku: "SUBSET-1", fields: ["brand"] }])).toBe(true);
   });
 
-  it("DB pin: a quote whose lines diverge on brand only is withheld when the confirmation carries the larger displayed set {brand, category}", async () => {
+  it("DB pin (auto-Item plan §3): diverging lines save whole with no confirmation concept at all", async () => {
     const admin = await makeUser("costs");
     const customer = await makeCustomer();
     const year = await freshYear();
@@ -291,16 +291,11 @@ describe.skipIf(!hasDb)("Review round 2 — minor c(iv): divergence subset confi
       newCatalog: { brand, model: "Q1", category: "Tools", sku, details: "" },
     });
     const lines = [line("Acme"), line("OtherBrand")];
-    await expect(
-      createQuote(quoteInput(customer.id, year, { items: lines as never }), admin, {
-        confirmedSkuDivergences: new Map([[sku.toLowerCase(), ["brand", "category"]]]),
-      }),
-    ).rejects.toThrow(/differ/);
-    expect(await db.item.findMany({ where: { sku } })).toHaveLength(0);
-    const saved = await createQuote(quoteInput(customer.id, year, { items: lines as never }), admin, {
-      confirmedSkuDivergences: new Map([[sku.toLowerCase(), ["brand"]]]),
-    });
+    const saved = await createQuote(quoteInput(customer.id, year, { items: lines as never }), admin);
     expect(saved.id).toBeTruthy();
+    const items = await db.item.findMany({ where: { sku } });
+    expect(items).toHaveLength(1);
+    expect(items[0]!.brand).toBe("Acme");
   });
 });
 

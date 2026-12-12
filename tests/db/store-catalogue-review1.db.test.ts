@@ -425,41 +425,31 @@ describe.skipIf(!hasDb)("Review round 1 — fix 7: divergence confirmation is bo
     };
   }
 
-  it("confirming field A does not cover the same SKU newly diverging on field B — the save is withheld again", async () => {
+  it("diverging lines save whole whatever fields differ (auto-Item plan §3): no confirmation exists; the first line's fields win", async () => {
     const admin = await makeUser("costs");
     const customer = await makeCustomer();
     const year = await freshYear();
     const sku = `FIELDBIND-${tag()}`;
     const first = newCatalogLine(sku);
-    // Round 1: diverges on brand only; staff confirm exactly that set.
     const brandOnly = newCatalogLine(sku, {
       description: first.description,
       newCatalog: { brand: "OtherBrand", model: "Q1", category: "Tools", sku, details: "" },
     });
-    const ok = await createQuote(quoteInput(customer.id, year, { items: [first, brandOnly] as never }), admin, {
-      confirmedSkuDivergences: new Map([[sku.toLowerCase(), ["brand"]]]),
-    });
+    const ok = await createQuote(quoteInput(customer.id, year, { items: [first, brandOnly] as never }), admin);
     expect(ok.id).toBeTruthy();
-    // Round 2 (a NEW quote): the same SKU now ALSO diverges on category.
-    // The old confirmation (brand only) must NOT cover it.
+    const okLines = await db.quoteItem.findMany({ where: { quoteId: ok.id }, orderBy: { sortOrder: "asc" } });
+    expect(okLines[1]!.itemId).toBe(okLines[0]!.itemId);
     const sku2 = `FIELDBIND2-${tag()}`;
     const g1 = newCatalogLine(sku2);
     const g2 = newCatalogLine(sku2, {
       description: g1.description,
       newCatalog: { brand: "OtherBrand", model: "Q1", category: "Garden", sku: sku2, details: "" },
     });
-    await expect(
-      createQuote(quoteInput(customer.id, year, { items: [g1, g2] as never }), admin, {
-        confirmedSkuDivergences: new Map([[sku2.toLowerCase(), ["brand"]]]),
-      }),
-    ).rejects.toThrow(/differ/);
-    expect(await db.item.findMany({ where: { sku: sku2 } })).toHaveLength(0);
-    // Confirming the FULL displayed set (brand + category) saves.
-    const saved = await createQuote(quoteInput(customer.id, year, { items: [g1, g2] as never }), admin, {
-      confirmedSkuDivergences: new Map([[sku2.toLowerCase(), ["brand", "category"]]]),
-    });
+    const saved = await createQuote(quoteInput(customer.id, year, { items: [g1, g2] as never }), admin);
     expect(saved.id).toBeTruthy();
-    void sku;
+    const savedItem = await db.item.findFirst({ where: { sku: sku2 } });
+    expect(savedItem!.brand).toBe("Acme");
+    expect(savedItem!.category).toBe("Tools");
   });
 });
 

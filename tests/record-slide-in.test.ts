@@ -50,6 +50,7 @@ describe("record routes — the matcher", () => {
       "/items/compare",
       "/items/history",
       "/items/import",
+      "/items/duplicates",
       "/sales-orders/aging",
       "/sales-orders/dispatch",
       "/purchase-orders/new",
