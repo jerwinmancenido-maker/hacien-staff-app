@@ -62,6 +62,7 @@ function record(overrides: Partial<ExistingRecord> = {}): ExistingRecord {
   return {
     id: `rec-${seq}`,
     itemId: "item-1",
+    itemName: "Widget",
     itemBrand: "Canon",
     batchId: "batch-prev",
     supplierCode: "CANON-PH",

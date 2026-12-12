@@ -226,6 +226,7 @@ function xlsxBytes(sheetXml: string, shared: string[], extra: Partial<Record<str
     { name: "xl/worksheets/sheet1.xml", data: Buffer.from(sheetXml) },
   ];
   for (const [name, content] of Object.entries(extra)) {
+    if (content === undefined) continue;
     entries.push({ name, data: Buffer.from(content) });
   }
   return buildZip(entries);
