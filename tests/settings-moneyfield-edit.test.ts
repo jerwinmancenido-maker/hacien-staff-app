@@ -77,18 +77,42 @@ describe("planMoneyEdit — separator deletion spends the digit", () => {
     expect(planMoneyEdit("1,000", "1000", 1, backspace)).toEqual({ text: "000", caret: 0 });
   });
 
+  it("forward-delete separator removal preserves the significant-digit caret (PR-H proving case)", () => {
+    // "123,456,789", caret after "123" (3 significant digits); the
+    // browser forward-deletes the comma and the planner spends the
+    // "4". Significant-digit preservation puts the caret after 3
+    // significant digits in "12,356,789" — index 4. (The old
+    // text-index rule returned caret 3, after only 2 significant
+    // digits.)
+    expect(planMoneyEdit("123,456,789", "123456,789", 3, forwardDelete)).toEqual({
+      text: "12,356,789",
+      caret: 4,
+    });
+  });
+
   it("forward-delete just before a comma deletes the digit after it", () => {
-    // The caret keeps its text index (3): forward delete removes only
-    // at/after the caret, so it stays in front of the digit that
-    // slides into the spent digit's place — never pushed past it.
+    // PR-H deliberate rule reversal: the caret follows
+    // SIGNIFICANT-DIGIT preservation, not its old text index — after
+    // the spent digit is removed and the text regroups, the caret
+    // sits after the same number of significant digits it sat after
+    // before the gesture.
+    // "500,000": 3 significant digits before the caret; the spent
+    // digit is the first "0" after the comma, leaving "50,000",
+    // where the caret after 3 significant digits is index 4
+    // (was 3 under the text-index rule).
     expect(planMoneyEdit("500,000", "500000", 3, forwardDelete)).toEqual({
       text: "50,000",
-      caret: 3,
+      caret: 4,
     });
+    // "500,000,000": 6 significant digits before the caret; the
+    // spent digit leaves "50,000,000", where the caret after 6
+    // significant digits is index 8 (was 7 under the text-index rule).
     expect(planMoneyEdit("500,000,000", "500,000000", 7, forwardDelete)).toEqual({
       text: "50,000,000",
-      caret: 7,
+      caret: 8,
     });
+    // "1,000": 1 significant digit before the caret — caret 1 under
+    // BOTH rules; this pin is unchanged by the reversal.
     expect(planMoneyEdit("1,000", "1000", 1, forwardDelete)).toEqual({ text: "100", caret: 1 });
   });
 

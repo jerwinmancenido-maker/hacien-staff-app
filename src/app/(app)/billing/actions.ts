@@ -300,9 +300,15 @@ export async function releaseBookletSerialClaimAction(_prev: FormState, form: Fo
     const user = await getCurrentUser();
     if (!user) redirect("/login");
     assertCanReleaseBookletClaim(user);
-    await releaseBookletSerialClaim({ type, number, reason }, user);
+    const released = await releaseBookletSerialClaim({ type, number, reason }, user);
     revalidatePath("/billing/booklet");
     revalidatePath("/");
-    return { ok: true, message: `Released the claim on ${type} no. ${String(number).padStart(3, "0")}.` };
+    return {
+      ok: true,
+      message: `Released the claim on ${type} no. ${String(number).padStart(3, "0")}.`,
+      // PR-H: the form renders the success sentence matching this
+      // classification instead of the old static free-to-claim line.
+      releasedNumberStatus: released.claimable ? ("claimable" as const) : ("voided-spoiled" as const),
+    };
   }, values);
 }
