@@ -7,7 +7,7 @@ import { listCashTransfers } from "@/lib/services/cash-transfers";
 import { CashNav } from "@/components/cash/CashNav";
 import { CASH_DISCLAIMER, TransferStatusChip } from "@/components/cash/CashParts";
 import { EmptyState, PageHeader } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, SwapIcon } from "@/components/Icons";
 
 export default async function TransfersPage() {
   const user = await requirePagePermission("view");
@@ -31,7 +31,7 @@ export default async function TransfersPage() {
       <div className="card">
         {rows.length === 0 ? (
           <div className="empty" style={{ padding: "8px 0" }}>
-            <EmptyState title="No transfers yet" line="Record when you move money from one account to another." />
+            <EmptyState icon={<SwapIcon size={20} />} title="No transfers yet" line="Record when you move money from one account to another." />
             {canManage && (
               <p style={{ marginTop: 12 }}>
                 <Link className="btn" href="/cash/transfers/new">

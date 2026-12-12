@@ -9,7 +9,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { DataTable } from "@/components/DataTable";
 import { PillTabs } from "@/components/PillTabs";
-import { SearchIcon } from "@/components/Icons";
+import { SearchIcon, BoxIcon } from "@/components/Icons";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 import { db } from "@/lib/db";
 import type { StoreCatalogueItem } from "@prisma/client";
@@ -115,7 +115,7 @@ export default async function ItemsPage({
             </div>
           </div>
           {items.length === 0 ? (
-            <EmptyState line={`No items in the catalog${cq ? ` for “${cq}”.` : " yet — add the first one with + New item."}`} />
+            <EmptyState icon={<BoxIcon size={20} />} line={`No items in the catalog${cq ? ` for “${cq}”.` : " yet — add the first one with + New item."}`} />
           ) : (
             <DataTable
               label="Item catalog"
@@ -210,7 +210,7 @@ export default async function ItemsPage({
             ) : null}
           </div>
           {rows.length === 0 ? (
-            <EmptyState line={`No items found${q ? ` for “${q}”.` : " yet — items appear here once a quote, sales order or PO has a line."}`} />
+            <EmptyState icon={<BoxIcon size={20} />} line={`No items found${q ? ` for “${q}”.` : " yet — items appear here once a quote, sales order or PO has a line."}`} />
           ) : (
             <div className="table-wrap">
               <table className="list" aria-label="Items with last price and cost">

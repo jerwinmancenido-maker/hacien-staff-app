@@ -37,6 +37,7 @@ export type RecordListProps = {
   emptyTitle?: string;
   emptyLine?: string;
   emptyAction?: ReactNode;
+  emptyIcon?: ReactNode;
   sortColumns?: SortColumn[];
   defaultSortKey?: string;
   defaultSortDir?: 1 | -1;
@@ -92,6 +93,7 @@ export function RecordList({
   emptyTitle = "All clear here",
   emptyLine = "Nothing here yet.",
   emptyAction,
+  emptyIcon,
   sortColumns,
   defaultSortKey,
   defaultSortDir = 1,
@@ -226,7 +228,7 @@ export function RecordList({
 
       {sortedItems.length === 0 ? (
         <div className="card">
-          <EmptyState title={emptyTitle} line={emptyLine} action={emptyAction} />
+          <EmptyState title={emptyTitle} line={emptyLine} action={emptyAction} icon={emptyIcon} />
         </div>
       ) : (
         <>

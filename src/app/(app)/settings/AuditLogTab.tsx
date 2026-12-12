@@ -18,6 +18,7 @@ import {
 import { DataTable } from "@/components/DataTable";
 import { ListPager } from "@/components/ListPager";
 import { EmptyState } from "@/components/ui";
+import { ListIcon } from "@/components/Icons";
 
 const ACTIONS: AuditAction[] = ["create", "update", "archive", "restore", "void", "login", "login_failed", "settings_change", "email_draft", "download", "delete", "reveal"];
 const PAGE_SIZE = 50;
@@ -112,7 +113,7 @@ export async function AuditLogTab({ search }: { search: Search }) {
       </div>
       {rows.length === 0 ? (
         <div className="card">
-          <EmptyState line="No activity matches these filters." />
+          <EmptyState icon={<ListIcon size={20} />} line="No activity matches these filters." />
         </div>
       ) : (
         <>

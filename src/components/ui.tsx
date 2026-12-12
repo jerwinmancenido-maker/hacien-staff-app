@@ -23,16 +23,17 @@ export function EmptyState({
   title = "All clear here",
   line,
   action,
+  icon,
 }: {
   title?: string;
   line: ReactNode;
   action?: ReactNode;
+  /** Per-surface glyph (PR-E census); defaults to the inbox tray. */
+  icon?: ReactNode;
 }) {
   return (
     <div className="empty">
-      <div className="icon">
-        <InboxIcon size={20} />
-      </div>
+      <div className="icon">{icon ?? <InboxIcon size={20} />}</div>
       <div className="title">{title}</div>
       <div className="line">{line}</div>
       {action && <div className="empty-action">{action}</div>}

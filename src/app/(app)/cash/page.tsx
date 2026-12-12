@@ -8,7 +8,7 @@ import { CASH_ACCOUNT_TYPE_LABELS } from "@/lib/cash/labels";
 import { CashNav } from "@/components/cash/CashNav";
 import { CASH_DISCLAIMER } from "@/components/cash/CashParts";
 import { EmptyState, PageHeader } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 
 export default async function CashHomePage() {
   const user = await requirePagePermission("view");
@@ -69,7 +69,7 @@ export default async function CashHomePage() {
         </div>
         {summary.accounts.length === 0 ? (
           <div className="empty" style={{ padding: "16px 0" }}>
-            <EmptyState
+            <EmptyState icon={<CoinIcon size={20} />}
               title="No cash accounts yet"
               line="Add the bank accounts and wallets you track by hand. Opening balances start the running total."
             />

@@ -14,7 +14,7 @@ import { supplierPayableBalance } from "@/lib/payables/views";
 import { RecordList, type RecordItem } from "@/components/RecordList";
 import { PillTabs } from "@/components/PillTabs";
 import { PageHeader, type ChipTone } from "@/components/ui";
-import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { PlusIcon, SearchIcon, TruckIcon } from "@/components/Icons";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const TONE: Record<SupplierTaxType, ChipTone> = {
@@ -180,6 +180,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
         listKey="suppliers"
         label="Suppliers"
         items={items}
+        emptyIcon={<TruckIcon size={20} />}
         emptyTitle={filtered ? "No matches" : "All clear here"}
         emptyLine={
           filtered

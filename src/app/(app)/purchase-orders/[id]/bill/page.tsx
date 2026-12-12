@@ -5,6 +5,7 @@ import { canPo } from "@/lib/purchasing/status";
 import { uploadMaxMb } from "@/lib/business-docs/sniff";
 import { formatPeso, isoDate, manilaToday } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { CoinIcon } from "@/components/Icons";
 import { BillForm } from "@/components/purchasing/BillForm";
 import { recordBillAction } from "../../actions";
 
@@ -26,7 +27,7 @@ export default async function RecordBillPage({ params }: { params: Promise<{ id:
         />
       ) : (
         <div className="card">
-          <EmptyState title="Not yet" line="Bills can be recorded once the PO is sent." />
+          <EmptyState icon={<CoinIcon size={20} />} title="Not yet" line="Bills can be recorded once the PO is sent." />
         </div>
       )}
     </>

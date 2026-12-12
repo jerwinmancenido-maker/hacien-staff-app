@@ -5,6 +5,7 @@ import { formatDate, formatDateTime, formatPeso } from "@/lib/format";
 import { storeCatalogueService as svc } from "@/lib/store-catalogue";
 import { listCatalogueRows, listingState, listNotYetCatalogued, PRICE_REVALIDATION_DAYS } from "@/lib/store-catalogue/views";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { ListIcon } from "@/components/Icons";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 import { BulkDismissForm, DispositionButton } from "@/components/store-catalogue/WorklistControls";
 import { createCataloguePlanFormAction, startCatalogueEntryFormAction } from "./actions";
@@ -138,7 +139,7 @@ export default async function StoreCataloguePage({
       )}
 
       {rows.length === 0 ? (
-        <EmptyState
+        <EmptyState icon={<ListIcon size={20} />}
           title="No catalogue records"
           line={
             worklist

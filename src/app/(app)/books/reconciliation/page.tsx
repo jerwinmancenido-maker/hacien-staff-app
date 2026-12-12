@@ -6,6 +6,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { BooksBanner } from "@/components/books/BooksBanner";
 import { BooksNav } from "@/components/books/BooksNav";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { BookIcon } from "@/components/Icons";
 import { listBusinesses } from "@/lib/services/businesses";
 import { getReconciliation, type ReconList } from "@/lib/services/reconciliation";
 
@@ -95,7 +96,7 @@ export default async function ReconciliationPage({
           </h2>
           <p className="faint small">{s.explain}</p>
           {s.list.rows.length === 0 ? (
-            <EmptyState line="Nothing open here." />
+            <EmptyState icon={<BookIcon size={20} />} line="Nothing open here." />
           ) : (
             <>
               <div className="table-wrap">

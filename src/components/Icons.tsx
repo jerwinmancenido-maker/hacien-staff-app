@@ -113,3 +113,6 @@ export const SoundOnIcon = ({ size }: P) => (
 export const SoundOffIcon = ({ size }: P) => (
   <svg {...base(size)}><path d="M11 5 6 9H3v6h3l5 4z" /><path d="m16 9.5 5 5M21 9.5l-5 5" /></svg>
 );
+export const SwapIcon = ({ size }: P) => (
+  <svg {...base(size)}><path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" /></svg>
+);

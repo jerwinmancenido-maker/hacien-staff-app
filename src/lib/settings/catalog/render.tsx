@@ -52,6 +52,7 @@ import { FileInput } from "@/components/FileInput";
 import { ListPager } from "@/components/ListPager";
 import { DataTable, type BlankKind, type Column as DataColumn, type Row as DataRow } from "@/components/DataTable";
 import { PageHeader, type ChipTone } from "@/components/ui";
+import { GearIcon } from "@/components/Icons";
 import {
   SETTINGS_CATALOG,
   type Binding,
@@ -682,6 +683,7 @@ function RecordListView({ node, ctx }: ViewProps) {
 
   return (
     <RecordList
+      emptyIcon={<GearIcon size={20} />}
       listKey={listKey}
       label={listKey === "users" ? "Users" : listKey}
       items={items}

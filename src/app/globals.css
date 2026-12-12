@@ -1041,6 +1041,11 @@ a.tracker-card:hover {
   font-size: calc(12px * var(--ui-text-scale, 1));
   margin-top: calc(6px * var(--ui-scale, 1));
 }
+.books-tile-label {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--ui-scale, 1));
+}
 
 /* ---------- Chips ---------- */
 

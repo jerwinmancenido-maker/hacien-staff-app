@@ -5,6 +5,7 @@ import { can, canSeeCosts, canVoid } from "@/lib/permissions";
 import { getReceivingView } from "@/lib/purchasing/views";
 import { RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { TruckIcon, AlertTriangleIcon } from "@/components/Icons";
 import { day, PoStatusChip, QtyBar, qtyText } from "@/components/purchasing/PoParts";
 import { RrTable } from "@/components/purchasing/RrTable";
 import { WarrantyClaimCreateForm, WarrantyClaimStatusForm } from "@/components/purchasing/WarrantyClaims";
@@ -96,7 +97,7 @@ export default async function ReceivingPoPage({ params, searchParams }: { params
       <div className="card">
         <h2>Receiving reports</h2>
         {po.receivingReports.length === 0 ? (
-          <EmptyState line="Nothing received yet." />
+          <EmptyState icon={<TruckIcon size={20} />} line="Nothing received yet." />
         ) : (
           <RrTable reports={po.receivingReports} poId={po.id} canVoid={canVoid(user) && po.status !== "CLOSED"} voidAction={voidReceivingReportAction} />
         )}
@@ -106,7 +107,7 @@ export default async function ReceivingPoPage({ params, searchParams }: { params
           <h2>Warranty claims</h2>
           <p className="small muted">Supplier warranty claims for goods received on this PO. Claims are supplier-side only.</p>
           {po.warrantyClaims.length === 0 ? (
-            <EmptyState line="No warranty claims filed for this PO yet." />
+            <EmptyState icon={<AlertTriangleIcon size={20} />} line="No warranty claims filed for this PO yet." />
           ) : (
             <div className="table-wrap">
               <table className="list" aria-label="Warranty claims">

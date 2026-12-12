@@ -9,7 +9,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { DataTable } from "@/components/DataTable";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
 import { listBusinesses } from "@/lib/services/businesses";
-import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { PlusIcon, SearchIcon, FileIcon } from "@/components/Icons";
 import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { QUOTE_STATUS_LABELS, QuoteStatusChip, QuoteWorkflowApprovalChip } from "@/components/docs/DocParts";
 import { QUOTE_APPROVAL_LABELS, quoteHeaderShowsStatusChip } from "@/lib/quotes/approval";
@@ -135,9 +135,9 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
       {quotes.length === 0 ? (
         <div className="card">
           {filtered ? (
-            <EmptyState title="No matches" line="Try another number or customer, or clear the filter." />
+            <EmptyState icon={<FileIcon size={20} />} title="No matches" line="Try another number or customer, or clear the filter." />
           ) : (
-            <EmptyState
+            <EmptyState icon={<FileIcon size={20} />}
               title="All clear here"
               line="No quotes yet. Price a job for a customer to start."
               action={

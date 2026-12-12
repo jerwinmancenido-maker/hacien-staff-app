@@ -8,7 +8,7 @@ import { CASH_ACCOUNT_TYPE_LABELS } from "@/lib/cash/labels";
 import { AccountActiveChip, CASH_DISCLAIMER } from "@/components/cash/CashParts";
 import { CashNav } from "@/components/cash/CashNav";
 import { EmptyState, PageHeader } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 
 /** YMD string -> settled date style, via the shared formatDate() (the local day() wrapper pattern). */
 const day = (ymdStr: string) => formatDate(new Date(`${ymdStr}T00:00:00.000Z`));
@@ -43,7 +43,7 @@ export default async function CashAccountsPage() {
       <div className="card">
         {withBal.length === 0 ? (
           <div className="empty" style={{ padding: "8px 0" }}>
-            <EmptyState title="No accounts yet" line="Add cash on hand, a bank account, or an e-wallet to start the ledger." />
+            <EmptyState icon={<CoinIcon size={20} />} title="No accounts yet" line="Add cash on hand, a bank account, or an e-wallet to start the ledger." />
             {canManage ? (
               <p style={{ marginTop: 12 }}>
                 <Link className="btn" href="/cash/accounts/new">

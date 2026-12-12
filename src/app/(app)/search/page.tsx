@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { SearchIcon } from "@/components/Icons";
 import { normalizeTopSearchQuery, topSearchHitLine, type TopSearchHit } from "@/lib/search/top-search";
 import { getTopSearchResults } from "./groups";
 
@@ -20,7 +21,7 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
       <>
         <PageHeader title="Search" subtitle="Type at least 2 characters in the header search box." />
         <div className="card">
-          <EmptyState title="Nothing to search" line="Try a number, a name, or a serial." />
+          <EmptyState icon={<SearchIcon size={20} />} title="Nothing to search" line="Try a number, a name, or a serial." />
         </div>
       </>
     );
@@ -36,7 +37,7 @@ export default async function TopSearchPage({ searchParams }: { searchParams: Pr
       <PageHeader title={`Results for “${q}”`} subtitle="Matches from lists you can already open." />
       {groups.length === 0 ? (
         <div className="card">
-          <EmptyState
+          <EmptyState icon={<SearchIcon size={20} />}
             title="No matches"
             line="Try a number, a name, or a serial."
             action={
