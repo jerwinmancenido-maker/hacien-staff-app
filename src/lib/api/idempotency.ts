@@ -63,7 +63,9 @@ function cloneJson(value: unknown): unknown {
  * paths named are removed — the same key nested anywhere else still
  * counts — a path that does not resolve (missing key, or a non-object in
  * the way) removes nothing, and a non-object body is returned unchanged
- * so the comparison falls back to the whole body.
+ * so the comparison falls back to the whole body. Resolution follows own
+ * properties only: a segment naming an inherited property (above all
+ * "__proto__") does not resolve.
  */
 function projectExcluding(body: unknown, excludePaths: readonly string[]): unknown {
   if (!isPlainRecord(body)) return body;
@@ -75,6 +77,14 @@ function projectExcluding(body: unknown, excludePaths: readonly string[]): unkno
     let node = root;
     let resolved = true;
     for (const part of parts.slice(0, -1)) {
+      // Own keys only. A segment that names an inherited property must not
+      // resolve: "__proto__" reads through to Object.prototype, which is a
+      // plain record by shape, so an unguarded walk would descend into it
+      // and the delete below would land on the prototype, process-wide.
+      if (!Object.hasOwn(node, part)) {
+        resolved = false;
+        break;
+      }
       const next = node[part];
       if (!isPlainRecord(next)) {
         resolved = false;
@@ -82,7 +92,7 @@ function projectExcluding(body: unknown, excludePaths: readonly string[]): unkno
       }
       node = next;
     }
-    if (resolved) delete node[last];
+    if (resolved && Object.hasOwn(node, last)) delete node[last];
   }
   return root;
 }
