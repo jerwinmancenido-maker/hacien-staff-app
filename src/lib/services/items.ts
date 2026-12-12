@@ -76,7 +76,7 @@ export function getItem(id: string) {
 
 export async function saveItem(id: string | null, input: ItemInput, actorId: string, opts?: { duplicateNameWarningConfirmed?: readonly NameMatch[] | null }) {
   // ReadCommitted, like setItemActiveWithReport below and every
-  // catalogue-service transaction: the kind-edit rule decides on a
+  // catalogue-service transaction: the kind-edit and SKU rules decide on a
   // re-read taken under the catalogue entry lock, and only a
   // per-statement snapshot lets that re-read see a publish that
   // committed while this save waited on its locks - a REPEATABLE
@@ -107,15 +107,6 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
     // F21: stale-edit guard — only when the editor sent its loaded token.
     if (expectedUpdatedAt) requireMatchingUpdatedAt(before.updatedAt, expectedUpdatedAt, STALE_EDIT_MESSAGE_ITEM);
     const catalogue = await tx.storeCatalogueItem.findUnique({ where: { itemId: id } });
-    // SKU immutability while published (catalogue plan §3.4, C-M1): the
-    // website keys its cache on the SKU, so a change or clear is refused
-    // while the record is published. The correction path is named.
-    if (catalogue?.publishedAt && (data.sku ?? null) !== (before.sku ?? null)) {
-      throw new ItemRuleError(
-        "This product's SKU is locked while its store listing is published. Unpublish the listing first, then change the SKU, then publish again.",
-        "sku",
-      );
-    }
     // Kind-edit rule (detail plan §4): GOODS -> SERVICES while the record
     // is published refuses the WHOLE save; with an unpublished record the
     // same audited action retires the draft (below). SERVICES -> GOODS
@@ -136,7 +127,7 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
       // was taken before the lock, so it can miss a publish that landed
       // while this save was in flight - and the transaction's
       // ReadCommitted level is what makes this re-read see it. The
-      // kind refusal runs on this locked row (a throw here still
+      // kind and SKU refusals run on this locked row (a throw here still
       // refuses the WHOLE save - this transaction rolls back), and
       // the retire's audit `before` is
       // this row: diffing the retire against the stale snapshot
@@ -145,6 +136,21 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
       // reached the audit trail the publish witness reads - and the
       // flip landed under a by-then-published record.
       const lockedCatalogue = await tx.storeCatalogueItem.findUniqueOrThrow({ where: { id: catalogue.id } });
+      // SKU immutability while published (catalogue plan §3.4, C-M1):
+      // the website keys its cache on the SKU, so a change or clear is
+      // refused while the record is published; the correction path is
+      // named in the error. The check runs on this locked row, not on
+      // the pre-lock snapshot above: the snapshot can miss a publish
+      // that landed while this save was in flight, and a SKU change
+      // decided on it would slip past the lock (same staleness class
+      // as M1). A throw here refuses the WHOLE save, like the kind
+      // refusal below - this transaction rolls back.
+      if (lockedCatalogue.publishedAt && (data.sku ?? null) !== (before.sku ?? null)) {
+        throw new ItemRuleError(
+          "This product's SKU is locked while its store listing is published. Unpublish the listing first, then change the SKU, then publish again.",
+          "sku",
+        );
+      }
       if (kindChangeToServices && lockedCatalogue.publishedAt) {
         throw new ItemRuleError(
           "This product's store listing is published, so its kind can't change to Services yet. Unpublish the listing first, then change the kind.",

@@ -46,6 +46,12 @@
 // retire now re-reads the record under the entry lock and decides
 // and diffs from the locked row (test 8).
 
+// Follow-up (same delta round): the SKU-immutability check in
+// saveItem read the same pre-lock snapshot's publishedAt, so a
+// publish landing while a SKU edit waited at its Item update
+// slipped the change past the lock. The check now runs on the
+// locked re-read too (test 9).
+
 import { describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => {
@@ -422,6 +428,46 @@ run("explicit-Publish OFF-landing witness (PR-C)", () => {
     const freshItem = await db.item.findUnique({ where: { id: item.id } });
     expect(freshItem!.kind).toBe("GOODS");
     expect(freshItem!.name).toBe(item.name);
+    const freshRecord = await svc.getRecord(auto!.id);
+    expect(freshRecord!.publishedAt).not.toBeNull();
+    expect(freshRecord!.showOnWebsite).toBe(true);
+  });
+
+  it("M1 follow-up: a SKU edit whose catalogue snapshot predates a landed publish refuses on the locked re-read - the SKU of a published record does not change", async () => {
+    const admin = (await makeUser("costs")) as Actor;
+    const item = await saveItem(null, itemInput({ sku: `SKU-LOCK-A-${tag()}` }), admin.id);
+    const auto = await db.storeCatalogueItem.findUnique({ where: { itemId: item.id } });
+    await svc.updateRecord(auto!.id, { ...FULL } as never, admin as never);
+    await svc.upsertPhoto(auto!.id, { storageKey: `c${tag()}${tag()}${tag()}${tag()}`, altText: "Front view" }, admin as never);
+
+    // The same staging as test 8: the SKU edit opens while the
+    // record is unpublished and reads its catalogue snapshot
+    // (publishedAt null), then waits at its Item update - the Item
+    // row lock is held here. A deliberate publish lands in between.
+    // On the pre-fix code the SKU-immutability check had already
+    // run on that stale snapshot, before the Item update, so the
+    // save went on to change the SKU of a by-then-published record.
+    // The check now runs on the locked re-read inside the catalogue
+    // block, so the save refuses whole and the SKU is unchanged.
+    const hold = await holdItemRow(item.id);
+    const saveOutcome = saveItem(
+      item.id,
+      itemInput({ name: item.name, brand: item.brand, model: item.model, category: item.category, unit: item.unit, sku: `SKU-LOCK-B-${tag()}`, kind: "GOODS" }),
+      admin.id,
+    ).then(
+      () => ({ ok: true as const }),
+      (err: unknown) => ({ ok: false as const, err }),
+    );
+    await sleep(500); // the save has read its snapshot and waits at the Item update
+    const pub = await svc.explicitPublish(auto!.id, admin as never);
+    expect(pub.published).toBe(true);
+    hold.release();
+    await hold.done;
+    const outcome = await saveOutcome;
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect((outcome.err as Error).message).toMatch(/SKU is locked while its store listing is published/);
+    const freshItem = await db.item.findUnique({ where: { id: item.id } });
+    expect(freshItem!.sku).toBe(item.sku);
     const freshRecord = await svc.getRecord(auto!.id);
     expect(freshRecord!.publishedAt).not.toBeNull();
     expect(freshRecord!.showOnWebsite).toBe(true);
