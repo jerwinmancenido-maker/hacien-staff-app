@@ -146,6 +146,59 @@ describe("Idempotency-Key", () => {
     expect(({} as Record<string, unknown>).x).toBeUndefined();
   });
 
+  it("does not let an exclude path climb the prototype chain", () => {
+    // A path segment that names an inherited property must not resolve:
+    // "__proto__" reads through to Object.prototype, which is itself a
+    // plain record by shape — an unguarded walk descends into it and the
+    // delete lands on the prototype, process-wide.
+    const proto = Object.prototype as Record<string, unknown>;
+    proto.__idemProbe = { deep: 1 };
+    try {
+      expect(hashRequestBody({ keep: 1 }, ["__proto__.__idemProbe"])).toBe(hashRequestBody({ keep: 1 }));
+      expect(hashRequestBody({ a: { keep: 1 } }, ["a.__proto__.__idemProbe"])).toBe(hashRequestBody({ a: { keep: 1 } }));
+      // Both deletes were aimed at Object.prototype; the probe survives.
+      expect(proto.__idemProbe).toEqual({ deep: 1 });
+      // Inherited function members are not plain records and never resolve.
+      expect(hashRequestBody({ a: 1 }, ["toString.x"])).toBe(hashRequestBody({ a: 1 }));
+      expect(typeof ({} as Record<string, unknown>).toString).toBe("function");
+    } finally {
+      delete proto.__idemProbe;
+    }
+  });
+
+  it("still resolves an own __proto__ key named by an exclude path", () => {
+    // The guard is own-key based, not a name ban: a body that carries
+    // "__proto__" as data (the JSON.parse shape) keeps it addressable.
+    const body = JSON.parse('{"payload":{"__proto__":{"x":1},"email":"a@example.com"}}') as unknown;
+    const stripped = JSON.parse('{"payload":{"__proto__":{},"email":"a@example.com"}}') as unknown;
+    expect(hashRequestBody(body, ["payload.__proto__.x"])).toBe(hashRequestBody(stripped));
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+  });
+
+  it("projects only own keys when the body carries inherited properties", () => {
+    const body = Object.create({ ghost: { token: "inherited" } }) as Record<string, unknown>;
+    body.payload = { submittedAt: "2026-12-07T01:00:00.000Z", email: "a@example.com" };
+    // The inherited "ghost" never enters the projection, and a path that
+    // names it removes nothing.
+    expect(hashRequestBody(body, ["ghost.token", "payload.submittedAt"])).toBe(
+      hashRequestBody({ payload: { email: "a@example.com" } }),
+    );
+  });
+
+  it("keeps the projection output identical for an ordinary nested body (golden hash)", () => {
+    const paths = ["turnstileToken", "antiSpamVerification.verifiedAt", "submitterContext.ip", "payload.submittedAt"];
+    const body = {
+      turnstileToken: "tok-abc",
+      antiSpamVerification: { passed: true, source: "website-server-action", verifiedAt: "2026-12-07T01:00:00.000Z" },
+      submitterContext: { ip: "203.0.113.9", formType: "Quick RFQ" },
+      payload: { submittedAt: "2026-12-07T01:00:00.000Z", email: "a@example.com", message: "hello" },
+    };
+    // Golden values captured at the pre-guard head: the own-key guard must
+    // not move the projection for any ordinary body.
+    expect(hashRequestBody(body, paths)).toBe("43da46b1a7b4f5521e3c907b480ba0a59fe85ded05f0a5b5439f7d8ada18a04b");
+    expect(hashRequestBody(body)).toBe("c46107632f85d738aa5de189e563c4facd230d3bf0c8277b053457c3c666764b");
+  });
+
   it("replays the same request and conflicts when the body differs", () => {
     const now = Date.now();
     const stored = {
