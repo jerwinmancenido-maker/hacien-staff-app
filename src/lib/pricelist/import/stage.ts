@@ -1,0 +1,375 @@
+/**
+ * Pricelist import staging — plan §3.1 (upload → sandboxed parse →
+ * staging → diff report), §3.1.1(c) (same-hash guard), build item B2.
+ *
+ * Staging is the WHOLE of B2. It writes exactly two private things: the
+ * import batch (status STAGED, with §3.1's six counts) and its staged
+ * rows. It NEVER applies: no Item is created, no cost record is
+ * written, no catalogue field moves — apply/rollback/guards are B3,
+ * and the G-2 catalogue attach fences bind there. A dry run computes
+ * the identical report and writes nothing (the seed command's house
+ * discipline, §11 item 3's pattern ruling).
+ *
+ * Batch count semantics (the plan names six counters; the report's
+ * class table carries the rest): new = CANDIDATE + NEAR_MATCH rows
+ * (products with no confirmed Item); changed = MATCHED_CHANGED;
+ * dates-only = DATES_ONLY; removed = REMOVED; conflict = CONFLICT;
+ * near-match = every row carrying at least one near-match entry.
+ *
+ * Admin-only (`manage_settings`), like every pricelist write (B1).
+ * NEVER writes CommittedSourceDesignation — designations live only in
+ * ../designations (the S1 funnel discipline).
+ */
+import { createHash } from "node:crypto";
+import { Prisma, type PricelistImportBatch } from "@prisma/client";
+import { writeAudit } from "../../audit";
+import { db } from "../../db";
+import { can, type PermissionUser } from "../../permissions";
+import { PricelistRuleError } from "../errors";
+import { resolveImportLimits, type PricelistImportLimits } from "../import-limits";
+import { parsePricelistFile, type ColumnMapping } from "./parse";
+import { classifyRows, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
+
+export type PricelistActor = PermissionUser & { id: string };
+
+export interface StageImportInput {
+  supplierCode: string;
+  vendorBrand: string;
+  listDate: Date;
+  validUntil?: Date | null;
+  sourceFileName: string;
+  bytes: Uint8Array;
+  mapping?: ColumnMapping;
+  /** §3.1.1(a)(6): section text → governed category slug suggestions. */
+  categoryBySection?: Record<string, string>;
+  limits?: Partial<PricelistImportLimits>;
+  dryRun?: boolean;
+  /** Injectable clock for the §3.1.1(d) future-date rule (tests). */
+  today?: Date;
+}
+
+export interface ImportReportEntry {
+  rowNumber: number | null;
+  classification: RowClassification;
+  name: string | null;
+  partCode: string | null;
+  detail: string;
+}
+
+export interface ImportReport {
+  batchId: string | null;
+  dryRun: boolean;
+  supplierCode: string;
+  vendorBrand: string;
+  sourceFileName: string;
+  sourceFileHash: string;
+  /** Batch counters (§3.1's six), as stored on the batch record. */
+  batchCounts: {
+    newCount: number;
+    changedCount: number;
+    datesOnlyCount: number;
+    removedCount: number;
+    conflictCount: number;
+    nearMatchCount: number;
+  };
+  counts: Record<RowClassification, number>;
+  entries: ImportReportEntry[];
+}
+
+const ALL_CLASSES: readonly RowClassification[] = [
+  "MATCHED_UNCHANGED",
+  "MATCHED_CHANGED",
+  "DATES_ONLY",
+  "SUGGESTED_MATCH",
+  "NEAR_MATCH",
+  "CANDIDATE",
+  "CONFLICT",
+  "REJECTED",
+  "REMOVED",
+];
+
+function requireAdmin(actor: PricelistActor): void {
+  if (!can(actor, "manage_settings")) {
+    throw new PricelistRuleError("Only an admin can stage a pricelist import.");
+  }
+}
+
+function toExisting(rec: {
+  id: string;
+  itemId: string;
+  supplierCode: string;
+  batchId: string;
+  normalizedMpn: string;
+  dp: Prisma.Decimal;
+  vatIncluded: boolean;
+  vatUnsure: boolean;
+  stockRemark: string | null;
+  orderBasis: boolean;
+  leadTimeDays: number | null;
+  quoteDate: Date | null;
+  validUntil: Date | null;
+  item: { name: string; brand: string | null };
+}): ExistingRecord {
+  return {
+    id: rec.id,
+    itemId: rec.itemId,
+    itemName: rec.item.name,
+    itemBrand: rec.item.brand,
+    batchId: rec.batchId,
+    supplierCode: rec.supplierCode,
+    normalizedMpn: rec.normalizedMpn,
+    dp: rec.dp.toFixed(2),
+    vatIncluded: rec.vatIncluded,
+    vatUnsure: rec.vatUnsure,
+    stockRemark: rec.stockRemark,
+    orderBasis: rec.orderBasis,
+    leadTimeDays: rec.leadTimeDays,
+    quoteDate: rec.quoteDate,
+    validUntil: rec.validUntil,
+  };
+}
+
+function entryDetail(row: ClassifiedRow, itemNames: Map<string, string>): string {
+  const matchedName = row.matchedItemId ? (itemNames.get(row.matchedItemId) ?? row.matchedItemId) : null;
+  switch (row.classification) {
+    case "MATCHED_UNCHANGED":
+      return `matches ${matchedName} — nothing changed`;
+    case "MATCHED_CHANGED":
+      return `matches ${matchedName} — changed: ${row.changeKinds.join(", ")}`;
+    case "DATES_ONLY":
+      return `matches ${matchedName} — dates only, nothing else moved`;
+    case "SUGGESTED_MATCH":
+      return `possible match — suggestion: ${row.suggestions.map((s) => s.name).join("; ")} (a person confirms; nothing is attached automatically)`;
+    case "NEAR_MATCH":
+      return `near-match: ${row.nearMatches.map((n) => n.name).join("; ")} — listed only, nothing attached`;
+    case "CANDIDATE":
+      return "new product candidate — no Item matches";
+    case "CONFLICT":
+      return row.conflict?.kind === "in-batch"
+        ? `conflict: this part number already appears at row ${row.conflict.firstRowNumber} of this file`
+        : `conflict: the same part number is on ${row.conflict?.supplierCode}'s active list at DP ${row.conflict?.dp} — a person picks, never the lower cost silently`;
+    case "REJECTED":
+      return `rejected: ${row.rejected}`;
+    case "REMOVED":
+      return `removed from the list — was on ${matchedName}`;
+    default:
+      return row.classification;
+  }
+}
+
+export class PricelistImportStagingService {
+  async stage(input: StageImportInput, actor: PricelistActor): Promise<ImportReport> {
+    requireAdmin(actor);
+    const supplierCode = input.supplierCode.trim();
+    const vendorBrand = input.vendorBrand.trim();
+    if (!supplierCode) throw new PricelistRuleError("Name the supplier (internal code) this list came from.", "supplierCode");
+    if (!vendorBrand) throw new PricelistRuleError("Name the vendor/brand this list covers.", "vendorBrand");
+    if (!input.sourceFileName.trim()) throw new PricelistRuleError("Name the source file.", "sourceFileName");
+
+    const limits = resolveImportLimits(input.limits);
+    const sourceFileHash = createHash("sha256").update(input.bytes).digest("hex");
+
+    // §3.1.1(c): a same-hash re-import is refused, naming the first batch.
+    const dupe = await db.pricelistImportBatch.findFirst({
+      where: { sourceFileHash },
+      select: { id: true, sourceFileName: true },
+    });
+    if (dupe) {
+      throw new PricelistRuleError(
+        `That file is a duplicate of batch ${dupe.id} (${dupe.sourceFileName}) — the same file was already imported.`,
+      );
+    }
+
+    const parsed = parsePricelistFile({
+      fileName: input.sourceFileName,
+      bytes: input.bytes,
+      limits,
+      mapping: input.mapping,
+      fallbackQuoteDate: input.listDate,
+      fallbackValidUntil: input.validUntil ?? null,
+      today: input.today ?? new Date(),
+    });
+
+    const items = await db.item.findMany({
+      select: { id: true, name: true, brand: true, sku: true, kind: true, unit: true, active: true, createdAt: true },
+    });
+    const itemNames = new Map(items.map((i) => [i.id, i.name]));
+
+    const prevBatch = await db.pricelistImportBatch.findFirst({
+      where: { supplierCode, vendorBrand, status: "APPLIED" },
+      orderBy: [{ listDate: "desc" }, { createdAt: "desc" }],
+      select: { id: true },
+    });
+    const recordInclude = {
+      item: { select: { name: true, brand: true } },
+    } as const;
+    const previousRecords: ExistingRecord[] = prevBatch
+      ? (
+          await db.itemCostRecord.findMany({
+            where: { batchId: prevBatch.id, status: "ACTIVE" },
+            include: recordInclude,
+          })
+        ).map(toExisting)
+      : [];
+    const otherRecords: ExistingRecord[] = (
+      await db.itemCostRecord.findMany({
+        where: { status: "ACTIVE", supplierCode: { not: supplierCode } },
+        include: recordInclude,
+      })
+    ).map(toExisting);
+
+    const classified = classifyRows({
+      rows: parsed.rows,
+      items,
+      brand: vendorBrand,
+      supplierCode,
+      previousRecords,
+      otherRecords,
+    });
+
+    const counts = Object.fromEntries(ALL_CLASSES.map((c) => [c, 0])) as Record<RowClassification, number>;
+    for (const row of classified) counts[row.classification] += 1;
+    const batchCounts = {
+      newCount: counts.CANDIDATE + counts.NEAR_MATCH,
+      changedCount: counts.MATCHED_CHANGED,
+      datesOnlyCount: counts.DATES_ONLY,
+      removedCount: counts.REMOVED,
+      conflictCount: counts.CONFLICT,
+      nearMatchCount: classified.filter((r) => r.nearMatches.length > 0).length,
+    };
+    const entries: ImportReportEntry[] = classified.map((row) => ({
+      rowNumber: row.rowNumber,
+      classification: row.classification,
+      name: row.name,
+      partCode: row.distributorPartCode,
+      detail: entryDetail(row, itemNames),
+    }));
+    const report: ImportReport = {
+      batchId: null,
+      dryRun: input.dryRun ?? false,
+      supplierCode,
+      vendorBrand,
+      sourceFileName: input.sourceFileName,
+      sourceFileHash,
+      batchCounts,
+      counts,
+      entries,
+    };
+    if (input.dryRun) return report;
+
+    const categoryBySection = new Map(
+      Object.entries(input.categoryBySection ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]),
+    );
+    const batch = await db.$transaction(async (tx) => {
+      const created = await tx.pricelistImportBatch.create({
+        data: {
+          supplierCode,
+          vendorBrand,
+          sourceFileName: input.sourceFileName,
+          sourceFileHash,
+          listDate: input.listDate,
+          validUntil: input.validUntil ?? null,
+          ...batchCounts,
+          status: "STAGED",
+          createdById: actor.id,
+        },
+      });
+      await tx.pricelistImportRow.createMany({
+        data: classified.map((row) => ({
+          batchId: created.id,
+          rowNumber: row.rowNumber,
+          section: row.section,
+          name: row.name,
+          distributorPartCode: row.distributorPartCode,
+          normalizedMpn: row.normalizedMpn,
+          dp: row.dp,
+          dpRaw: row.dpRaw,
+          checkPrice: row.checkPrice,
+          vatIncluded: row.vatIncluded,
+          vatUnsure: row.vatUnsure,
+          stockRemark: row.stockRemark,
+          orderBasis: row.orderBasis,
+          leadTimeDays: row.leadTimeDays,
+          quoteDate: row.quoteDate,
+          validUntil: row.validUntil,
+          unpriced: row.unpriced,
+          classification: row.classification,
+          changeKinds: row.changeKinds.length ? row.changeKinds : undefined,
+          flags: row.flags.length ? row.flags : undefined,
+          matchedItemId: row.matchedItemId,
+          matchedCostRecordId: row.matchedCostRecordId,
+          suggestions: row.suggestions.length ? row.suggestions : undefined,
+          nearMatches: row.nearMatches.length ? row.nearMatches : undefined,
+          conflict: row.conflict ?? undefined,
+          rejectReason: row.rejected,
+          suggestedCategory: row.section ? (categoryBySection.get(row.section.trim().toLowerCase()) ?? null) : null,
+        })),
+      });
+      await writeAudit(tx, {
+        userId: actor.id,
+        entityType: "PricelistImportBatch",
+        entityId: created.id,
+        action: "create",
+        before: null,
+        after: {
+          supplierCode,
+          vendorBrand,
+          sourceFileName: input.sourceFileName,
+          sourceFileHash,
+          listDate: input.listDate,
+          ...batchCounts,
+          status: "STAGED",
+        },
+      });
+      return created;
+    });
+    return { ...report, batchId: batch.id };
+  }
+}
+
+export const pricelistImportStaging = new PricelistImportStagingService();
+
+/**
+ * Neutralise file-derived text for the report surface (AT-I2): HTML
+ * metacharacters are entity-escaped, and a leading spreadsheet-formula
+ * character (= + - @ | %) is quote-prefixed so a report pasted into a
+ * spreadsheet can never execute as a formula. Storage stays verbatim.
+ */
+export function escapeReportText(text: string): string {
+  const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return /^[=+\-@|%]/.test(escaped) ? `'${escaped}` : escaped;
+}
+
+const CLASS_LABEL: Record<RowClassification, string> = {
+  MATCHED_UNCHANGED: "matched (unchanged)",
+  MATCHED_CHANGED: "matched (changed)",
+  DATES_ONLY: "dates-only change",
+  SUGGESTED_MATCH: "suggested match",
+  NEAR_MATCH: "near-match",
+  CANDIDATE: "new candidate",
+  CONFLICT: "conflict",
+  REJECTED: "rejected",
+  REMOVED: "removed",
+};
+
+export function formatImportReport(report: ImportReport): string {
+  const lines: string[] = [];
+  lines.push(
+    `Pricelist import — ${escapeReportText(report.vendorBrand)} (${escapeReportText(report.supplierCode)}) from ${escapeReportText(report.sourceFileName)}`,
+  );
+  if (report.dryRun) lines.push("DRY RUN — nothing was written.");
+  else lines.push(`Batch: ${report.batchId} (STAGED — nothing is applied by staging)`);
+  lines.push(`File SHA-256: ${report.sourceFileHash}`);
+  lines.push("Counts by class:");
+  for (const cls of ALL_CLASSES) {
+    lines.push(`  ${CLASS_LABEL[cls]}: ${report.counts[cls]}`);
+  }
+  lines.push("Entries:");
+  for (const e of report.entries) {
+    const where = e.rowNumber === null ? "—" : `row ${e.rowNumber}`;
+    const name = e.name ? escapeReportText(e.name) : "(no name)";
+    const part = e.partCode ? ` (part ${escapeReportText(e.partCode)})` : "";
+    lines.push(`  [${CLASS_LABEL[e.classification]}] ${where} ${name}${part} — ${escapeReportText(e.detail)}`);
+  }
+  return lines.join("\n");
+}

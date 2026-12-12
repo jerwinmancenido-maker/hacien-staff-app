@@ -1,0 +1,357 @@
+/**
+ * Pricelist file parsing — plan §3.1 + §3.1.1(d), build item B2.
+ *
+ * Turns an uploaded CSV or XLSX pricelist into validated rows. This is
+ * the sandbox boundary: file-level violations (wrong type, over the
+ * byte/row/column/cell limits, an unmappable header, a hostile zip)
+ * REFUSE the whole import with a plain-words error and write nothing;
+ * row-level violations (§3.1.1(d) date and DP rules) mark the row
+ * rejected with its reason, so the staging report shows the full
+ * picture instead of silently dropping rows.
+ *
+ * Imported text is untrusted data. It is stored verbatim at staging;
+ * neutralisation (formula-leading characters, HTML) happens in the
+ * report formatter, the one output surface B2 owns (AT-I2).
+ */
+import Papa from "papaparse";
+import { Prisma } from "@prisma/client";
+import { resolveImportLimits, type PricelistImportLimits } from "../import-limits";
+import { PricelistRuleError } from "../errors";
+import { readFirstSheet } from "./xlsx";
+
+export type PricelistField =
+  | "partCode"
+  | "name"
+  | "dp"
+  | "quoteDate"
+  | "validUntil"
+  | "stockRemark"
+  | "vat"
+  | "leadTime";
+
+/** Caller-supplied header mapping: field → the header text in the file. */
+export type ColumnMapping = Partial<Record<PricelistField, string>>;
+
+export interface ParsedRow {
+  /** Sheet row number (the header is row 1, so data starts at 2). */
+  rowNumber: number;
+  section: string | null;
+  name: string | null;
+  distributorPartCode: string | null;
+  dp: Prisma.Decimal | null;
+  dpRaw: string | null;
+  checkPrice: boolean;
+  vatIncluded: boolean;
+  vatUnsure: boolean;
+  stockRemark: string | null;
+  orderBasis: boolean;
+  leadTimeDays: number | null;
+  /** Effective dates: the row's own, else the batch fallbacks. */
+  quoteDate: Date | null;
+  validUntil: Date | null;
+  /** §3.1.1(d) rejection reason, or null when the row is usable. */
+  rejected: string | null;
+  flags: string[];
+  /** §5.1 rule 1: rejected, check_price, VAT-unsure, or missing a date. */
+  unpriced: boolean;
+}
+
+export interface ParsedPricelist {
+  rows: ParsedRow[];
+}
+
+const HEADER_ALIASES: Record<PricelistField, readonly string[]> = {
+  partCode: [
+    "mpn",
+    "partnumber",
+    "partno",
+    "manufacturerpartnumber",
+    "partcode",
+    "itemcode",
+    "productcode",
+    "code",
+    "sku",
+    "part",
+  ],
+  name: ["description", "productname", "itemdescription", "name", "itemname", "product", "particulars"],
+  dp: ["dp", "dealerprice", "dealerunitprice", "unitprice", "netprice", "price", "unitcost", "cost"],
+  quoteDate: ["quotedate", "listdate", "pricedate", "effectivedate", "date"],
+  validUntil: ["validuntil", "validity", "expirydate", "expirationdate", "validto"],
+  stockRemark: ["stock", "stockremark", "stockstatus", "availability", "remarks", "remark", "status"],
+  vat: ["vat", "vatstatus", "vattreatment"],
+  leadTime: ["leadtime", "lead", "deliveryleadtime"],
+};
+
+const REQUIRED_FIELDS: readonly PricelistField[] = ["partCode", "name", "dp"];
+
+function normalizeHeader(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function resolveColumns(headers: string[], mapping?: ColumnMapping): Map<PricelistField, number> {
+  const normalized = headers.map(normalizeHeader);
+  const out = new Map<PricelistField, number>();
+  (Object.keys(HEADER_ALIASES) as PricelistField[]).forEach((field) => {
+    const wanted = mapping?.[field] ? normalizeHeader(mapping[field]!) : null;
+    if (wanted) {
+      const at = normalized.indexOf(wanted);
+      if (at >= 0) out.set(field, at);
+      return;
+    }
+    for (const alias of HEADER_ALIASES[field]) {
+      const at = normalized.indexOf(alias);
+      if (at >= 0) {
+        out.set(field, at);
+        return;
+      }
+    }
+  });
+  const missing = REQUIRED_FIELDS.filter((f) => !out.has(f));
+  if (missing.length) {
+    throw new PricelistRuleError(
+      `That file's columns cannot be read as a pricelist — no column found for: ${missing.join(", ")}. ` +
+        `Name the columns for part number, description and DP (or pass a column mapping).`,
+    );
+  }
+  return out;
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+};
+
+function utcDate(year: number, month: number, day: number): Date | null {
+  if (month < 0 || month > 11 || day < 1 || day > 31) return null;
+  const d = new Date(Date.UTC(year, month, day));
+  return d.getUTCDate() === day && d.getUTCMonth() === month ? d : null;
+}
+
+/** Parse a date cell: ISO, M/D/YYYY, "5 Jan 2027", "Jan 5, 2027". Null = unreadable. */
+export function parseDateCell(text: string): Date | null {
+  const t = text.trim();
+  let m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(t);
+  if (m) return utcDate(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = /^(\d{1,2})[/](\d{1,2})[/](\d{4})$/.exec(t);
+  if (m) return utcDate(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+  m = /^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})$/.exec(t);
+  if (m) {
+    const month = MONTHS[m[2]!.slice(0, 3).toLowerCase()];
+    return month === undefined ? null : utcDate(Number(m[3]), month, Number(m[1]));
+  }
+  m = /^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})$/.exec(t);
+  if (m) {
+    const month = MONTHS[m[1]!.slice(0, 3).toLowerCase()];
+    return month === undefined ? null : utcDate(Number(m[3]), month, Number(m[2]));
+  }
+  return null;
+}
+
+const CHECK_PRICE = /^(check[\s_-]*price|tba|upon request|price on request|por)$/i;
+
+interface DpOutcome {
+  dp: Prisma.Decimal | null;
+  checkPrice: boolean;
+  problem: string | null;
+}
+
+function parseDp(text: string | null): DpOutcome {
+  if (text === null || text.trim() === "") {
+    return { dp: null, checkPrice: false, problem: "the row has no DP" };
+  }
+  const trimmed = text.trim();
+  if (CHECK_PRICE.test(trimmed)) return { dp: null, checkPrice: true, problem: null };
+  const cleaned = trimmed.replace(/^(php|₱)\s*/i, "").replace(/[₱,\s]/g, "");
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) {
+    return { dp: null, checkPrice: false, problem: "the DP is not a number" };
+  }
+  const value = new Prisma.Decimal(cleaned);
+  if (value.lessThanOrEqualTo(0)) {
+    return { dp: null, checkPrice: false, problem: "the DP must be more than zero" };
+  }
+  return { dp: value.toDecimalPlaces(2), checkPrice: false, problem: null };
+}
+
+function parseLeadTimeDays(text: string | null): number | null {
+  if (!text) return null;
+  const range = /(\d+)\s*(?:-|–|to)\s*(\d+)\s*(days?|weeks?)/i.exec(text);
+  if (range) {
+    const hi = Math.max(Number(range[1]), Number(range[2]));
+    return /week/i.test(range[3]!) ? hi * 7 : hi;
+  }
+  const single = /(\d+)\s*(days?|weeks?)/i.exec(text);
+  if (single) {
+    const n = Number(single[1]);
+    return /week/i.test(single[2]!) ? n * 7 : n;
+  }
+  return null;
+}
+
+function dayMs(d: Date): number {
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+export interface ParseInput {
+  fileName: string;
+  bytes: Uint8Array;
+  limits?: Partial<PricelistImportLimits>;
+  mapping?: ColumnMapping;
+  /** The batch's list date — the row quote_date fallback (§3.1 batch record). */
+  fallbackQuoteDate: Date;
+  /** The batch's valid_until — the row fallback. */
+  fallbackValidUntil: Date | null;
+  today: Date;
+}
+
+export function parsePricelistFile(input: ParseInput): ParsedPricelist {
+  const limits = resolveImportLimits(input.limits);
+  if (input.bytes.length > limits.maxFileBytes) {
+    throw new PricelistRuleError(
+      `That file is ${input.bytes.length} bytes — over the import limit of ${limits.maxFileBytes} bytes.`,
+    );
+  }
+  const lower = input.fileName.toLowerCase();
+  let grid: string[][];
+  if (lower.endsWith(".csv")) {
+    const text = new TextDecoder("utf-8").decode(input.bytes);
+    const parsed = Papa.parse<string[]>(text, { header: false, skipEmptyLines: "greedy" });
+    grid = parsed.data.map((r) => r.map((c) => (c ?? "").toString()));
+  } else if (lower.endsWith(".xlsx")) {
+    grid = readFirstSheet(Buffer.from(input.bytes), limits);
+  } else {
+    throw new PricelistRuleError("Only CSV or XLSX pricelist files can be imported.");
+  }
+  if (!grid.length) throw new PricelistRuleError("That file is empty.");
+
+  const headers = grid[0]!;
+  if (headers.length > limits.maxColumns) {
+    throw new PricelistRuleError(`That file has ${headers.length} columns — over the import limit of ${limits.maxColumns}.`);
+  }
+  // Structural limits first (columns, rows), then cell sizes — a file
+  // that breaks several limits is refused for its shape before content.
+  for (const row of grid) {
+    if (row.length > limits.maxColumns) {
+      throw new PricelistRuleError(`That file has a row with ${row.length} columns — over the import limit of ${limits.maxColumns}.`);
+    }
+  }
+  const dataGrid = grid.slice(1).filter((r) => r.some((c) => c.trim() !== ""));
+  if (dataGrid.length > limits.maxRows) {
+    throw new PricelistRuleError(`That file has ${dataGrid.length} rows — over the import limit of ${limits.maxRows} rows.`);
+  }
+  for (const row of grid) {
+    for (const cell of row) {
+      if (cell.length > limits.maxCellChars) {
+        throw new PricelistRuleError(
+          `That file has a cell of ${cell.length} characters — over the import limit of ${limits.maxCellChars} per cell.`,
+        );
+      }
+    }
+  }
+  if (!dataGrid.length) throw new PricelistRuleError("That file has no data rows under its header.");
+
+  const columns = resolveColumns(headers, input.mapping);
+  const cell = (row: string[], field: PricelistField): string | null => {
+    const at = columns.get(field);
+    if (at === undefined) return null;
+    const value = (row[at] ?? "").trim();
+    return value === "" ? null : value;
+  };
+
+  const rows: ParsedRow[] = [];
+  let section: string | null = null;
+  dataGrid.forEach((raw, i) => {
+    const rowNumber = i + 2;
+    // A row carrying exactly one text cell is a section header
+    // (Canon-style section splits inside one sheet), not a product row.
+    const filled = raw.filter((c) => c.trim() !== "");
+    if (filled.length === 1) {
+      section = filled[0]!.trim();
+      return;
+    }
+    const name = cell(raw, "name");
+    const partCode = cell(raw, "partCode");
+    const dpText = cell(raw, "dp");
+
+    const flags: string[] = [];
+    let rejected: string | null = null;
+
+    // A row with more values than the header (an unquoted comma inside
+    // a value, classically a thousands-separated price) would shift
+    // every later column — refuse the row loudly instead of misreading
+    // it. Trailing empty cells from a trailing comma do not count.
+    let effective = raw.length;
+    while (effective > 0 && (raw[effective - 1] ?? "").trim() === "") effective -= 1;
+    if (effective > headers.length) {
+      rejected = "the row has more values than the file's columns (a value with a comma in it must be quoted)";
+    }
+
+    const quoteText = cell(raw, "quoteDate");
+    const validText = cell(raw, "validUntil");
+    let quoteDate: Date | null = input.fallbackQuoteDate;
+    let validUntil: Date | null = input.fallbackValidUntil;
+    if (quoteText !== null) {
+      quoteDate = parseDateCell(quoteText);
+      if (quoteDate === null && rejected === null) rejected = "the quote date cannot be read";
+    }
+    if (validText !== null) {
+      validUntil = parseDateCell(validText);
+      if (validUntil === null && rejected === null) rejected = "the valid until date cannot be read";
+    }
+
+    const dpOutcome = parseDp(dpText);
+    if (rejected === null && !dpOutcome.checkPrice && dpOutcome.problem) rejected = dpOutcome.problem;
+    if (rejected === null && name === null) rejected = "the row has no product name";
+    if (rejected === null && partCode !== null && partCode.length > 120) {
+      rejected = "the part number is too long to store (over 120 characters)";
+    }
+
+    if (rejected === null && quoteDate !== null && dayMs(quoteDate) > dayMs(input.today)) {
+      rejected = "the quote date is in the future";
+    }
+    if (rejected === null && quoteDate !== null && validUntil !== null && dayMs(validUntil) < dayMs(quoteDate)) {
+      rejected = "the valid until date is earlier than the quote date";
+    }
+    if (
+      quoteDate !== null &&
+      validUntil !== null &&
+      dayMs(validUntil) - dayMs(quoteDate) > limits.farFutureValidDays * 86_400_000
+    ) {
+      flags.push("valid-until-far-future");
+    }
+    const missingDates = quoteDate === null || validUntil === null;
+    if (missingDates) flags.push("missing-dates");
+
+    const stockRemark = cell(raw, "stockRemark");
+    const vatText = cell(raw, "vat");
+    let vatIncluded = true;
+    let vatUnsure = false;
+    if (vatText !== null) {
+      if (/unsure|unknown|tbc/i.test(vatText)) vatUnsure = true;
+      else if (/excl/i.test(vatText)) vatIncluded = false;
+    }
+    if (stockRemark !== null && /vat[\s-]*unsure/i.test(stockRemark)) vatUnsure = true;
+
+    const leadText = cell(raw, "leadTime") ?? stockRemark;
+    const orderBasis = /order[\s-]*basis/i.test(stockRemark ?? "") || /order[\s-]*basis/i.test(leadText ?? "");
+
+    rows.push({
+      rowNumber,
+      section,
+      name,
+      distributorPartCode: partCode,
+      dp: dpOutcome.checkPrice ? null : dpOutcome.dp,
+      dpRaw: dpText !== null && dpText.length <= 100 ? dpText : null,
+      checkPrice: dpOutcome.checkPrice,
+      vatIncluded,
+      vatUnsure,
+      stockRemark: stockRemark !== null ? stockRemark.slice(0, 300) : null,
+      orderBasis,
+      leadTimeDays: parseLeadTimeDays(leadText),
+      quoteDate,
+      validUntil,
+      rejected,
+      flags,
+      unpriced: rejected !== null || dpOutcome.checkPrice || vatUnsure || missingDates,
+    });
+  });
+  return { rows };
+}
