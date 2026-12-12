@@ -50,6 +50,20 @@ export default async function SupplierEwtWorksheetPage({
           <Link className="link" href="/payables/payments">{formatPeso(sheet.totalTax)}</Link> · base{" "}
           {formatPeso(sheet.totalBase)}.
         </p>
+        {sheet.missingTinRecords.length > 0 && (
+          <div className="alert warn" role="note" style={{ marginBottom: 12 }}>
+            No TIN on file for{" "}
+            {sheet.missingTinRecords.map((r, i) => (
+              <span key={r.id}>
+                {i > 0 ? ", " : ""}
+                <Link className="link" href={r.href}>
+                  {r.name}
+                </Link>
+              </span>
+            ))}{" "}
+            — these suppliers have EWT rows in this period, and the filed data stays incomplete until a TIN is added to the record.
+          </div>
+        )}
 
         <h3 style={{ marginTop: 8 }}>Monthly totals</h3>
         <table className="data-table">

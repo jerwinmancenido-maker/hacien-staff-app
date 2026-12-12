@@ -13,7 +13,7 @@
 // that helper so list surfaces read clearly and the shape can never drift
 // from the bank treatment.
 
-import { maskBankAccountNumber } from "./bank-mask";
+import { BANK_MASK_PREFIX, maskBankAccountNumber } from "./bank-mask";
 
 /**
  * Mask a customer TIN for a list/index surface, showing only the last 4
@@ -24,4 +24,50 @@ import { maskBankAccountNumber } from "./bank-mask";
  */
 export function maskTin(value?: string | null): string {
   return maskBankAccountNumber(value);
+}
+
+/**
+ * The digits a TIN value carries, stripped of every non-digit character.
+ * The single digit extraction both TIN guards in this area share, so the
+ * definition of "a TIN" can never drift between them.
+ */
+export function tinDigits(value?: string | null): string {
+  if (!value) return "";
+  return value.replace(/\D/g, "");
+}
+
+/**
+ * Whether a TIN value counts as a TIN on file: it carries at least one
+ * digit. This is THE shared definition of "blank TIN" — maskTinDigits
+ * below renders nothing for exactly the values this returns false for,
+ * and the 119 missing-TIN worksheet warning (missingTinFromRows in
+ * services/tax-worksheets) lists exactly the records this returns false
+ * for. The shared test matters because TIN saves take the raw form
+ * string unnormalized: a stored "---", "N/A" or "none" is storable today
+ * and is no TIN, however non-empty it looks to a trim test.
+ */
+export function tinHasDigits(value?: string | null): boolean {
+  return tinDigits(value).length > 0;
+}
+
+/**
+ * Mask a TIN on its DIGITS for the PO detail page (finding 1703).
+ *
+ * Stricter than maskTin above, on purpose: the bank helper takes the last
+ * four CHARACTERS, so a dashed TIN can leak a dash-framed fragment and a
+ * short TIN renders partly in clear ("•••• 42"). Here the value is stripped
+ * to digits first and the last four DIGITS are shown ("•••• 0001"); a TIN
+ * with fewer than five digits renders fully masked ("••••"), never partly
+ * in clear; a value with no digits at all (or no TIN) returns "" so the
+ * caller renders nothing. Already-masked values pass through unchanged,
+ * matching the bank convention.
+ */
+export function maskTinDigits(value?: string | null): string {
+  if (!value || !value.trim()) return "";
+  const trimmed = value.trim();
+  if (trimmed.startsWith(BANK_MASK_PREFIX)) return trimmed;
+  const digits = tinDigits(trimmed);
+  if (!digits) return "";
+  if (digits.length < 5) return BANK_MASK_PREFIX;
+  return `${BANK_MASK_PREFIX} ${digits.slice(-4)}`;
 }
