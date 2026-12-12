@@ -6,6 +6,43 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 28 — Next fix batch: print brand block, Settings sibling-save class fix, privacy guards, booklet + caret Minors (2026-12-12)
+
+Status: LIVE — deployed 2026-12-12.
+Deployed head: main 7c5c28fef6b3f59b389bdece40a9c60e273360f2 (staging → main via PR #562; PR head 455149f16d5b6b26444cc499ef51e1df2d4e5ee3).
+Deploy completed: 2026-12-12 23:12 PHT.
+Hostinger build: 01a26ace-1fde-7f2f-9a83-b5f20a2d2326 (state completed). The first build attempt (01a26acc-b46c-772b-8f66-ab0187c3e47c) failed in 3 seconds — "package.json file not found": the first archive had been built without the top-level folder prefix, so the builder found no package.json under the root directory. Nothing went live from it (the previous build kept serving). The archive was rebuilt with the standard prefix and the second build completed.
+Archive: hsa-7c5c28f-20261212.zip (45,732,731 bytes, sha256 b033e55c879dba6646bdd87776d662c52021e2267c5241023108704118d69537).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed. Keyless checks answered the guard's 401: GET /api/v1/store-catalog and POST /api/v1/gateway/submissions — the routes are live and refusing without a key, unchanged.
+Backup: 60d1a4bf63dd35bb41f52df2a3cf224714a35c379ffa486255080f06e47be37a — u981195404_7Yzwf-pre-r28-2026-12-12.sql.gz (99,194 bytes), the same-day pre-Release-28 export of the live database, proven before use (gzip integrity, 80 CREATE TABLEs).
+Rollback: redeploy archive hsa-9243432-20261211.zip (Release 27). No schema migration in this release, so rollback is a straight archive redeploy.
+PRs: #553 (PR-A print brand block), #554 (PR-B Settings census + WithholdingForm fix), #555 (PR-C runPublish run-136 Minors), #556 (PR-D TIN masking, missing-TIN warnings, address-completeness rule), #557 (PR-E visual grouping), #558 (PR-F Store Orders empty-state status line), #559 (PR-G idempotency Minors), #560 (PR-H booklet wording, delete-allowance comment, money-field caret) — all to staging — and #562 (release to main, carrying the APP_RELEASE 27 → 28 bump with its companion test pins). NOT included: #561 (typed-product auto-Item) — still in review at deploy time; it merges to staging only after this release ships, and its live ride is a later release decision.
+Migration: NO — the release diff touches no prisma/ files; nothing to apply.
+Review: gate of record at the release PR head 455149f16d5b6b26444cc499ef51e1df2d4e5ee3 — lint 0, typecheck 0, build 0, 473/474 test files and 4,433/4,434 tests passed (1 skipped, as before); Actions verify SUCCESS at that head (run 48983549817). Before the release PR, the combined verification at staging head 6b5c6ee7 ran the full gate green, the store-catalogue off-approve suite 13/13 on a fresh database, a browser smoke of the Store Orders empty state and the Settings page, and a PR-A print-emulation capture — all PASS. Every batch PR passed its own full gate plus a separate cold review and scenario hunt before merging. DOC-1 (the leads contract-sample comparison, 41 request fields + 3 response blocks) closed with 0 divergences — no document change. One noted tail, dispositioned not fixed: the withholding save's in-transaction guards return instead of throwing, so a hand-crafted admin payload could partially persist rate rows while the admin is told to fix them — not reachable through the form (the shared schema blocks duplicate codes before any write in normal use); recorded for the next fix batch in pr-b-withholding-tail-disposition-2026-12-12.md (goal files). PENDING FOLLOW-UP carried over: the armed quote-terms data migration has still NOT run on live — it is parked by Jerwin's 2026-12-12 decision (the live database password is not to be changed); quote terms keep working from their current home, and its completion will be recorded in a later release note.
+
+### Added
+- The Store Orders empty state now shows a connection status line — "Listening for website orders. No website order has arrived yet.", or the last website order arrival time when orders exist (#558).
+- Missing-TIN warnings on the two withholding worksheets (customer Form 2307 worksheet and supplier EWT worksheet): one warning line when records in the result have no TIN; the totals are computed exactly as before (#556).
+- An address-completeness flag from one shared rule (street, city/municipality, province and ZIP present; barangay optional), shown on the customer Addresses section, the quote detail and the quote editor (#556).
+
+### Changed
+- The sidebar release line now reads "Release 28" (APP_RELEASE 27 → 28 in `src/lib/release.ts`, with its companion test pins) (#562).
+- Print brand block: documents settle on the brand-kit letterhead artwork as the fallback logo, and the dark preview places a white plate behind the letterhead so it stays legible (#553).
+- Books home tiles are now tappable stat tiles in the same order; every empty state in the app carries an explicit icon; the Messages page is regrouped — summary first, controls under it, the long UniSMS explanation below the controls (#557).
+- The booklet claim-release success message is now case-aware: it says whether the released number is free to be claimed again, or stays marked voided/spoiled and cannot be claimed again. The release rules themselves are unchanged (#560).
+- The Settings money-field caret on forward-delete across a comma now follows the significant digits instead of the text index (the two pinned cases move from caret 3 → 4 and 7 → 8); value formatting is unchanged (#560).
+
+### Fixed
+- The print cascade defect the PR-A analysed proof caught before merge: the document title and number printed navy-on-dark at about 1.2:1 contrast. The lift block was relocated and a cascade-order guard test pins the fix — the re-capture measured 15.42:1 (#553).
+- The Settings sibling-save class (the same class as the Release 27 print-form fix): a census of all 16 stateful Settings cards found one still affected — WithholdingForm could remount from stale seed data and discard unsaved edits when a sibling card saved. Its seed comparison now covers all 8 rate-row fields (#554).
+- runPublish's remaining run-136 Minors: the OFF-landing witness is now a full-set comparison of audit-row ids (no wall clock in the decision), and the kind-change retire re-reads the row under the entry lock, with saveItem pinned to ReadCommitted (#555).
+- TIN privacy on the purchase-order detail page: it now renders only the masked TIN (bullets + last four digits). The stored TIN, the PO print (full TIN kept) and the supplier editor are unchanged (#556).
+- Idempotency projection hardening: path segments such as `__proto__` can no longer delete keys from the stored comparison body (proven live at the old head with a sacrificial probe key); the leads idempotency exclude-path list is pinned by a unit test wired to the one route that uses it (#559).
+- A stale code comment: the delete-allowance key's header now lists all five importing files, including `src/lib/store-catalogue/sync-retention.ts` (#560).
+
+### Removed
+- Nothing removed.
+
 ## Release 27 — Settings rebuilt on the spec renderer + the explicit-Publish race fix (2026-12-11)
 
 Status: LIVE — deployed 2026-12-11.
