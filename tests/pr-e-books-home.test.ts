@@ -8,7 +8,11 @@
  * (name, href) sequence of the seven tiles to the pre-change list —
  * the four registers in REGISTER_KEYS order with the current period
  * query, then Monthly profit, Tax worksheets, Tax calendar — plus
- * each tile's one-line description.
+ * each tile's one-line description. The (name, href) expectations are
+ * LITERALS, deliberately not derived from REGISTER_CONFIGS /
+ * REGISTER_KEYS or the tax constants the page renders from, so a
+ * config rename, re-path or reorder cannot move the page and this
+ * expectation together.
  */
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -48,27 +52,19 @@ describe("PR-E Books home tiles", () => {
 
     const period = parseBooksPeriod(undefined, undefined);
     const q = `?from=${period.fromYmd}&to=${period.toYmd}`;
+    // The literal pre-change list, so a config rename/reorder/re-path
+    // fails loudly instead of moving the expectation with the page.
     const expected: Array<[string, string]> = [
-      ...REGISTER_KEYS.map((key): [string, string] => {
-        const c = REGISTER_CONFIGS[key];
-        if (!c) throw new Error(`missing register config for ${key}`);
-        return [c.title, `/books/${c.path}${q}`];
-      }),
+      ["Sales register", `/books/sales${q}`],
+      ["Cash disbursements register", `/books/disbursements${q}`],
+      ["Purchases register", `/books/purchases${q}`],
+      ["General journal", `/books/journal${q}`],
       ["Monthly profit", "/books/profit"],
-      ["Tax worksheets", TAX_WORKSHEET_PAGES.home.href],
-      ["Tax calendar", TAX_CALENDAR_PAGE.href],
+      ["Tax worksheets", "/books/tax"],
+      ["Tax calendar", "/books/tax/calendar"],
     ];
 
-    // The literal pre-change list, so a config rename/reorder fails loudly.
-    expect(expected.map(([name]) => name)).toEqual([
-      "Sales register",
-      "Cash disbursements register",
-      "Purchases register",
-      "General journal",
-      "Monthly profit",
-      "Tax worksheets",
-      "Tax calendar",
-    ]);
+    // The shared tax constants still resolve to the pinned hrefs.
     expect(TAX_WORKSHEET_PAGES.home.href).toBe("/books/tax");
     expect(TAX_CALENDAR_PAGE.href).toBe("/books/tax/calendar");
 
