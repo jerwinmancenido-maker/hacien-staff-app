@@ -344,6 +344,10 @@ model Supplier {
   expenses           Expense[]
 
   @@index([name])
+  // Pricelist plan §3.1 / K9: this distributor holds stock without
+  // payment, for this many days (settable at supplier level).
+  holdsStockWithoutPayment Boolean @default(false)
+  stockHoldDays            Int?
 }
 
 // A contact belongs to exactly one customer OR one supplier.
@@ -988,6 +992,7 @@ model Item {
   @@index([name])
   @@index([importBatchId])
   @@index([sku])
+  costRecords      ItemCostRecord[]
 }
 
 // Items are never deleted: a line removed in the editor gets `removedAt`.
@@ -2699,6 +2704,19 @@ model StoreCatalogueItem {
 
   @@index([shelf])
   @@index([publishedAt])
+  // Pricelist plan §5.1: the HACIEN price-validity horizon for this
+  // record's public price (private; never served).
+  priceValidUntil DateTime?
+  // Pricelist plan §3.1.2 + §11 item 4: the private review flag — a
+  // separate flag, never a priceState. Set by apply/rollback (B3) on
+  // affected Items; cleared only by a person's review.
+  reviewFlag        Boolean               @default(false)
+  reviewFlaggedAt   DateTime?
+  reviewFlagBatchId String?
+  reviewFlagBatch   PricelistImportBatch? @relation("ReviewFlagBatch", fields: [reviewFlagBatchId], references: [id], onDelete: SetNull)
+  // Pricelist plan K8: staff-set maximum order quantity (private;
+  // a line above it is Mode A ineligible and goes to a quote).
+  maxOrderQuantity Int?
 }
 
 model StoreCatalogueSpec {
@@ -2787,4 +2805,113 @@ model StoreCatalogueChange {
   @@unique([catalogueItemId, syncSeq])
   @@index([catalogueItemId])
   @@index([syncSeq])
+}
+
+// ---------------------------------------------------------------------------
+// Pricelist plan S1 (B1) — the private pricelist data model (§3.1, §3.3).
+// Everything in this section is ERP-private: no public DTO, feed or print
+// reads these tables, and the sync feed's allowlist never touches them.
+// ---------------------------------------------------------------------------
+
+enum PricelistBatchStatus {
+  STAGED
+  REVIEWED
+  APPLIED
+  REJECTED
+  ROLLED_BACK
+}
+
+enum CostRecordStatus {
+  ACTIVE
+  RETIRED
+  SUPERSEDED
+}
+
+/// One imported distributor pricelist (plan §3.1, import batch record).
+model PricelistImportBatch {
+  id             String               @id @default(cuid())
+  // The internal supplier code as recorded at import. A plain string, no
+  // FK: several distributors are not ERP Supplier rows.
+  supplierCode   String               @db.VarChar(60)
+  vendorBrand    String               @db.VarChar(120)
+  sourceFileName String               @db.VarChar(191)
+  // SHA-256 of the source file (§11 item 8: batch records carry the hash).
+  sourceFileHash String               @db.VarChar(64)
+  listDate       DateTime             @db.Date
+  validUntil     DateTime?            @db.Date
+  newCount       Int                  @default(0)
+  changedCount   Int                  @default(0)
+  datesOnlyCount Int                  @default(0)
+  removedCount   Int                  @default(0)
+  conflictCount  Int                  @default(0)
+  nearMatchCount Int                  @default(0)
+  status         PricelistBatchStatus @default(STAGED)
+  createdById    String               @db.VarChar(64)
+  appliedById    String?              @db.VarChar(64)
+  appliedAt      DateTime?
+  rolledBackById String?              @db.VarChar(64)
+  rolledBackAt   DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  costRecords   ItemCostRecord[]
+  designations  CommittedSourceDesignation[]
+  reviewFlagged StoreCatalogueItem[]       @relation("ReviewFlagBatch")
+
+  @@index([supplierCode, listDate])
+  @@index([status])
+  @@index([sourceFileHash])
+}
+
+/// One Item x one list: the private cost/source record (plan §3.1).
+/// DP is the dealer price, VAT-inclusive unless vatUnsure says the row's
+/// VAT treatment is unconfirmed — such a row can never price firmly.
+model ItemCostRecord {
+  id                  String           @id @default(cuid())
+  itemId              String
+  item                Item             @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  batchId             String
+  batch               PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  supplierCode        String           @db.VarChar(60)
+  distributorPartCode String?          @db.VarChar(120)
+  normalizedMpn       String           @db.VarChar(120)
+  dp                  Decimal          @db.Decimal(15, 2)
+  vatIncluded         Boolean          @default(true)
+  vatUnsure           Boolean          @default(false)
+  stockRemark         String?          @db.VarChar(300)
+  orderBasis          Boolean          @default(false)
+  leadTimeDays        Int?
+  quoteDate           DateTime?        @db.Date
+  validUntil          DateTime?        @db.Date
+  status              CostRecordStatus @default(ACTIVE)
+  createdById         String           @db.VarChar(64)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  @@index([itemId, status])
+  @@index([batchId])
+  @@index([normalizedMpn])
+}
+
+/// Jerwin's committed-source designation of one import batch (plan §3.3).
+/// A batch carries at most one ACTIVE designation at a time (revokedAt
+/// null), enforced by the designation service; revoked rows stay as the
+/// record of the act.
+model CommittedSourceDesignation {
+  id             String               @id @default(cuid())
+  batchId        String
+  batch          PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  designatedById String               @db.VarChar(64)
+  designatedAt   DateTime             @default(now())
+  // Where Jerwin's word is on record (chat + date/time).
+  evidenceRef    String               @db.VarChar(300)
+  // "all rows", or the named sections covered.
+  scope          String               @db.VarChar(300)
+  revokedById    String?              @db.VarChar(64)
+  revokedAt      DateTime?
+  revokeReason   String?              @db.VarChar(300)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@index([batchId, revokedAt])
 }
