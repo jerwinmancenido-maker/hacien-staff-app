@@ -75,6 +75,13 @@ export function getItem(id: string) {
 }
 
 export async function saveItem(id: string | null, input: ItemInput, actorId: string, opts?: { duplicateNameWarningConfirmed?: readonly NameMatch[] | null }) {
+  // ReadCommitted, like setItemActiveWithReport below and every
+  // catalogue-service transaction: the kind-edit rule decides on a
+  // re-read taken under the catalogue entry lock, and only a
+  // per-statement snapshot lets that re-read see a publish that
+  // committed while this save waited on its locks - a REPEATABLE
+  // READ snapshot is fixed at this transaction's first read, which
+  // predates the lock, and would hide the publish (PR-C M1).
   return db.$transaction(async (tx) => {
     await assertSkuFree(tx, input.sku, id);
     const { updatedAt: expectedUpdatedAt, ...data } = input;
@@ -112,14 +119,11 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
     // Kind-edit rule (detail plan §4): GOODS -> SERVICES while the record
     // is published refuses the WHOLE save; with an unpublished record the
     // same audited action retires the draft (below). SERVICES -> GOODS
-    // mints nothing.
+    // mints nothing. The refusal is decided on the LOCKED re-read inside
+    // the catalogue block below, not on the `catalogue` snapshot above:
+    // that snapshot predates the entry lock, so a publish landing in
+    // between would be invisible to a refusal run on it (PR-C M1).
     const kindChangeToServices = before.kind === "GOODS" && data.kind === "SERVICES";
-    if (kindChangeToServices && catalogue?.publishedAt) {
-      throw new ItemRuleError(
-        "This product's store listing is published, so its kind can't change to Services yet. Unpublish the listing first, then change the kind.",
-        "kind",
-      );
-    }
     const after = await tx.item.update({ where: { id }, data });
     await writeAudit(tx, { userId: actorId, entityType: "Item", entityId: id, action: "update", before, after });
     if (catalogue) {
@@ -128,6 +132,25 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
       // the end of this transaction from ever waiting on an entry row
       // while holding the counter.
       await lockCatalogueEntry(tx, catalogue.id);
+      // Re-read the entry UNDER its lock (PR-C M1): the snapshot above
+      // was taken before the lock, so it can miss a publish that landed
+      // while this save was in flight - and the transaction's
+      // ReadCommitted level is what makes this re-read see it. The
+      // kind refusal runs on this locked row (a throw here still
+      // refuses the WHOLE save - this transaction rolls back), and
+      // the retire's audit `before` is
+      // this row: diffing the retire against the stale snapshot
+      // recorded a true->false flip of showOnWebsite as NO change
+      // (stale before=false, after=false), so the OFF landing never
+      // reached the audit trail the publish witness reads - and the
+      // flip landed under a by-then-published record.
+      const lockedCatalogue = await tx.storeCatalogueItem.findUniqueOrThrow({ where: { id: catalogue.id } });
+      if (kindChangeToServices && lockedCatalogue.publishedAt) {
+        throw new ItemRuleError(
+          "This product's store listing is published, so its kind can't change to Services yet. Unpublish the listing first, then change the kind.",
+          "kind",
+        );
+      }
       if (kindChangeToServices) {
         const retired = await tx.storeCatalogueItem.update({
           where: { id: catalogue.id },
@@ -138,7 +161,7 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
           entityType: "StoreCatalogueItem",
           entityId: catalogue.id,
           action: "update",
-          before: toAuditPlain({ ...catalogue }),
+          before: toAuditPlain({ ...lockedCatalogue }),
           after: toAuditPlain({ ...retired }),
         });
       }
@@ -151,7 +174,7 @@ export async function saveItem(id: string | null, input: ItemInput, actorId: str
       if (servedChanged) await stampCatalogueChange(tx, catalogue.id);
     }
     return after;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
 
 export type SetItemActiveResult = {

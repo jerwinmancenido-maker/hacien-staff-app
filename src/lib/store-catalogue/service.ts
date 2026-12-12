@@ -130,38 +130,43 @@ function validateLengths(input: CatalogueRecordInput): void {
   }
 }
 
-/** The newest OFF landing in a set of audit rows, as a comparable
- * mark: the landing's timestamp plus the ids of EVERY OFF-landing
- * row at that timestamp (the boundary set - two landings can share
- * a millisecond, so the timestamp alone does not identify the
- * newest landing). An OFF landing is an audit row whose changed
- * fields carry showOnWebsite to false; every OFF writer (the
- * switch, unpublish, the kind-change retire) writes that row
- * inside the same entry-locked transaction as the intent write
- * itself, so a landing becomes visible to a committed read exactly
- * when it has committed. */
-type OffLandingMark = { atMs: number; rowIds: string[] };
+/** The OFF landings in a set of audit rows, as a comparable mark:
+ * the ids of EVERY OFF-landing row - the full landing set. An OFF
+ * landing is an audit row whose changed fields carry showOnWebsite
+ * to false; every OFF writer (the switch, unpublish, the
+ * kind-change retire) writes that row inside the same entry-locked
+ * transaction as the intent write itself, so a landing becomes
+ * visible to a committed read exactly when it has committed.
+ * Timestamps play no part in the mark: a landing's `at` is whatever
+ * the writing host's clock said, and a clock that steps backward
+ * stamps a genuinely new landing OLDER than the landing before it -
+ * its row id is still new to the set, and the set comparison below
+ * catches it. */
+type OffLandingMark = { rowIds: string[] };
 
-function offLandingMark(rows: readonly { id: string; at: Date; after: unknown }[]): OffLandingMark | null {
-  let mark: OffLandingMark | null = null;
+function offLandingMark(rows: readonly { id: string; after: unknown }[]): OffLandingMark | null {
+  const rowIds: string[] = [];
   for (const row of rows) {
     const after = (row.after ?? null) as Record<string, unknown> | null;
     if (after === null || after.showOnWebsite !== false) continue;
-    const atMs = row.at.getTime();
-    if (mark === null || atMs > mark.atMs) mark = { atMs, rowIds: [row.id] };
-    else if (atMs === mark.atMs) mark.rowIds.push(row.id);
+    rowIds.push(row.id);
   }
-  return mark;
+  return rowIds.length > 0 ? { rowIds } : null;
 }
 
-/** True when `current` shows an OFF landing that `start` did not:
- * a landing strictly newer than the start mark, or one sharing the
- * start mark's timestamp whose row the start mark does not carry. */
+/** True when the locked re-read's landing set is anything other
+ * than EXACTLY the start set. A strict superset means an OFF
+ * landed during the call (first-lander-wins - refuse). Anything
+ * else - a set that shrank, lost a row, or diverged at the same
+ * size - cannot be explained by any writer, because audit rows
+ * are never deleted or rewritten; it is doubt, and doubt resolves
+ * toward refusal, never toward publish. */
 function offLandedSince(current: OffLandingMark | null, start: OffLandingMark | null): boolean {
-  if (current === null) return false;
-  if (start === null) return true;
-  if (current.atMs !== start.atMs) return current.atMs > start.atMs;
-  return current.rowIds.some((rowId) => !start.rowIds.includes(rowId));
+  const currentIds = new Set(current?.rowIds ?? []);
+  const startIds = new Set(start?.rowIds ?? []);
+  if (currentIds.size !== startIds.size) return true;
+  for (const rowId of currentIds) if (!startIds.has(rowId)) return true;
+  return false;
 }
 
 /** A record's current OFF-landing mark, from committed state. The
@@ -170,8 +175,7 @@ function offLandedSince(current: OffLandingMark | null, start: OffLandingMark | 
 async function readOffLandingMark(client: Db | Tx, id: string): Promise<OffLandingMark | null> {
   const rows = await client.auditLog.findMany({
     where: { entityType: "StoreCatalogueItem", entityId: id },
-    orderBy: { at: "desc" },
-    select: { id: true, at: true, after: true },
+    select: { id: true, after: true },
   });
   return offLandingMark(rows);
 }
@@ -745,34 +749,46 @@ export class StoreCatalogueService {
     let intentCommitted = false;
     const publishProgress = { entryWriteLanded: false };
     // The OFF-landing witness, read as this call's first database
-    // act: the newest OFF landing committed at that instant, as a
-    // mark (see offLandingMark). LINEARIZATION POINT: "landed
-    // first" (S5.5) is defined at that read - the only instant this
-    // call can observe the world before its transaction takes the
-    // entry lock:
+    // act: every OFF landing committed at that instant, as a set
+    // of audit-row ids (see offLandingMark). LINEARIZATION POINT:
+    // "landed first" (S5.5) is defined at that read - the only
+    // instant this call can observe the world before its
+    // transaction takes the entry lock:
     // - an OFF committed before that instant stands complete in
-    //   the start mark, and the locked re-read inside the
-    //   transaction finds the same mark - so this call never
+    //   the start set, and the locked re-read inside the
+    //   transaction finds the same set - so this call never
     //   refuses over it: a settled OFF is the deliberate T11 case
     //   and publishes (its intent-ON write below is the deliberate
     //   act that supersedes the settled OFF);
-    // - an OFF in flight at that instant is invisible to the start
-    //   mark (its audit row commits with its transaction), and it
-    //   holds the entry lock, so this call's transaction waits for
-    //   it and then decides on the locked re-read, where its
-    //   landing stands as a NEWER mark: the OFF wins
-    //   (first-lander-wins) and the publish refuses and writes
-    //   nothing;
-    // - an OFF landing after that instant likewise shows as a
-    //   newer mark in the locked re-read, or it serializes on this
-    //   publish's entry lock and lands after the publish instead.
-    // The comparison is by row identity at the newest timestamp,
-    // never by this call's wall clock: a writer holding the entry
-    // lock at the start for an unrelated edit writes no OFF row,
-    // so it cannot refuse this publish; and an OFF committed in
-    // the same millisecond as this call is still classified
-    // exactly - the start mark either carries its row (it settled
-    // before the call) or it does not (it landed during the call).
+    // - an OFF landing in flight at that instant is invisible to
+    //   the start set (its audit row commits with its transaction),
+    //   and its writer holds the entry lock, so this call's
+    //   transaction waits for it and then decides on the locked
+    //   re-read, where the landing's row has joined the set: the
+    //   OFF wins (first-lander-wins) and the publish refuses and
+    //   writes nothing. A concurrent write that lands no OFF does
+    //   not move the set and cannot refuse this publish: an
+    //   unrelated edit writes no OFF row at all, and an unpublish
+    //   of a record whose intent is ALREADY off writes an audit
+    //   row whose diff carries no showOnWebsite change - there is
+    //   no landing to record, because the intent was off before
+    //   this call. That is correct, not a gap: the publish then
+    //   decides on the record as re-read under the lock, after
+    //   that write has serialized;
+    // - an OFF landing after that instant likewise joins the set
+    //   in the locked re-read - whatever timestamp it carries,
+    //   even one stamped older than the settled landing before it
+    //   (a host clock stepping backward) - or it serializes on
+    //   this publish's entry lock and lands after the publish
+    //   instead.
+    // The comparison is by row identity over the FULL landing
+    // set, never by timestamps and never by this call's wall
+    // clock: an OFF committed in the same millisecond as a settled
+    // one is still classified exactly - its row is either in the
+    // start set (it settled before the call) or it is not (it
+    // landed during the call). And any divergence between the two
+    // sets that is not a pure addition - a row missing, a set
+    // shrunk - is doubt, and doubt refuses (see offLandedSince).
     const offMarkAtStart = opts.intentOnFirst ? await readOffLandingMark(db, id) : null;
     try {
       const outcome = await db.$transaction(
@@ -790,8 +806,10 @@ export class StoreCatalogueService {
             if (fresh.itemId && !fresh.showOnWebsite) {
               const offMarkNow = await readOffLandingMark(tx, id);
               if (offLandedSince(offMarkNow, offMarkAtStart)) {
-                // An OFF landed first while this publish was in flight:
-                // it wins, and the publish writes nothing at all.
+                // An OFF landed first while this publish was in flight
+                // (or the two witness sets diverged, which no writer
+                // can explain - doubt refuses the same way): the OFF
+                // wins, and the publish writes nothing at all.
                 return { refused: "The listing was switched off — nothing published. Switch it on to publish.", record: null };
               }
             }
