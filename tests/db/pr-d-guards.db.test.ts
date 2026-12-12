@@ -241,6 +241,27 @@ describe.skipIf(!env.hasDb)("PR-D guards (MySQL)", () => {
       expect(missing[0]!.href).toBe("/customers/" + noTin.id);
       expect(withTin.id).not.toBe(noTin.id);
     });
+
+    it("junk TINs with no digits (---, N/A) are listed as missing; a digit-bearing TIN is not", async () => {
+      // PR-D fix round: TIN saves store the raw form string, so punctuation
+      // and placeholder values are storable. Blank means NO DIGITS (the
+      // shared tinHasDigits test) — the same definition the digit mask
+      // uses — so both junk shapes surface in the warning.
+      const year = await freshYear();
+      const dashes = await collectWithWithholding(year, { tin: "---", name: "Dash Tin Customer " + tag() });
+      const na = await collectWithWithholding(year, { tin: "N/A", name: "NA Tin Customer " + tag() });
+      const real = await collectWithWithholding(year, { tin: "010-123-456-00009", name: "Real Tin Customer " + tag() });
+
+      const sheet = await getCustomer2307Worksheet(admin, year, 1);
+      const missing = sheet.missingTinRecords.filter((r) => r.id === dashes.id || r.id === na.id || r.id === real.id);
+      expect(missing).toEqual([
+        { id: dashes.id, name: dashes.name, href: "/customers/" + dashes.id },
+        { id: na.id, name: na.name, href: "/customers/" + na.id },
+      ]);
+      // All three collections still count in full.
+      expect(sheet.totalTax).toBe("300.00");
+      expect(sheet.totalIncome).toBe("30000.00");
+    });
   });
 
   describe("119 guard — supplier EWT worksheet", () => {
@@ -257,6 +278,18 @@ describe.skipIf(!env.hasDb)("PR-D guards (MySQL)", () => {
       const csv = supplierEwtToQapCsv(sheet.rows, { year, quarter: 1 });
       expect(csv).not.toContain("No TIN on file");
       expect(csv).not.toContain("missingTin");
+    });
+
+    it("a junk TIN with no digits (none) is listed as missing; a digit-bearing TIN is not", async () => {
+      const year = await freshYear();
+      const junk = await payWithEwt(year, { tin: "none", name: "Junk Tin Supplier " + tag() });
+      const real = await payWithEwt(year, { tin: "010-123-456-00010", name: "Real Tin Supplier " + tag() });
+
+      const sheet = await getSupplierEwtWorksheet(admin, year, 1);
+      const missing = sheet.missingTinRecords.filter((r) => r.id === junk.id || r.id === real.id);
+      expect(missing).toEqual([{ id: junk.id, name: junk.name, href: "/suppliers/" + junk.id }]);
+      expect(sheet.totalTax).toBe("200.00");
+      expect(sheet.totalBase).toBe("20000.00");
     });
   });
 

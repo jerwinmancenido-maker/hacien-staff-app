@@ -27,6 +27,30 @@ export function maskTin(value?: string | null): string {
 }
 
 /**
+ * The digits a TIN value carries, stripped of every non-digit character.
+ * The single digit extraction both TIN guards in this area share, so the
+ * definition of "a TIN" can never drift between them.
+ */
+export function tinDigits(value?: string | null): string {
+  if (!value) return "";
+  return value.replace(/\D/g, "");
+}
+
+/**
+ * Whether a TIN value counts as a TIN on file: it carries at least one
+ * digit. This is THE shared definition of "blank TIN" — maskTinDigits
+ * below renders nothing for exactly the values this returns false for,
+ * and the 119 missing-TIN worksheet warning (missingTinFromRows in
+ * services/tax-worksheets) lists exactly the records this returns false
+ * for. The shared test matters because TIN saves take the raw form
+ * string unnormalized: a stored "---", "N/A" or "none" is storable today
+ * and is no TIN, however non-empty it looks to a trim test.
+ */
+export function tinHasDigits(value?: string | null): boolean {
+  return tinDigits(value).length > 0;
+}
+
+/**
  * Mask a TIN on its DIGITS for the PO detail page (finding 1703).
  *
  * Stricter than maskTin above, on purpose: the bank helper takes the last
@@ -42,7 +66,7 @@ export function maskTinDigits(value?: string | null): string {
   if (!value || !value.trim()) return "";
   const trimmed = value.trim();
   if (trimmed.startsWith(BANK_MASK_PREFIX)) return trimmed;
-  const digits = trimmed.replace(/\D/g, "");
+  const digits = tinDigits(trimmed);
   if (!digits) return "";
   if (digits.length < 5) return BANK_MASK_PREFIX;
   return `${BANK_MASK_PREFIX} ${digits.slice(-4)}`;

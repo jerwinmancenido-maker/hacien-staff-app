@@ -23,6 +23,15 @@ describe("missing-TIN warning wiring (119 guard)", () => {
     expect(service).toContain("missingTinRecords: missingTinFromRows(rows");
   });
 
+  it("the service judges blank TIN by the shared digit test, not a trim test", () => {
+    // PR-D fix round: "blank" means no digits (tinHasDigits in tin-mask.ts),
+    // the same definition the digit mask uses — a stored "---" or "N/A" is
+    // no TIN and must surface in the warning.
+    const service = read("src/lib/services/tax-worksheets.ts");
+    expect(service).toContain("tinHasDigits(r.tin)");
+    expect(service).not.toContain("r.tin.trim()");
+  });
+
   it("both on-screen worksheet pages render the warning with record links", () => {
     for (const rel of [PAGE_2307, PAGE_EWT]) {
       const page = read(rel);

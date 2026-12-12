@@ -27,6 +27,7 @@ import {
   type QuarterBounds,
 } from "../tax/quarters";
 import type { SawtRow, QapRow, SalesMonthRow } from "../tax/csv";
+import { tinHasDigits } from "../tin-mask";
 
 function dateYmd(d: Date): string {
   return manilaYmdFromInstant(d);
@@ -267,6 +268,12 @@ export type MissingTinRecord = { id: string; name: string; href: string };
  * records stay distinguishable. Display-only: totals and filed figures
  * are computed from the rows exactly as before, and print/export never
  * read this list.
+ *
+ * "Blank" is the shared digit test (tinHasDigits in lib/tin-mask): a
+ * stored value with no digits — punctuation or a typed placeholder such
+ * as "---" or "N/A", both storable because TIN saves keep the raw form
+ * string — is no TIN and surfaces here, exactly as the digit mask treats
+ * it as no TIN on the PO detail page.
  */
 function missingTinFromRows<T extends { tin: string; name: string }>(
   rows: readonly T[],
@@ -275,7 +282,7 @@ function missingTinFromRows<T extends { tin: string; name: string }>(
   const seen = new Set<string>();
   const out: MissingTinRecord[] = [];
   for (const r of rows) {
-    if (r.tin.trim()) continue;
+    if (tinHasDigits(r.tin)) continue;
     const { id, href } = pick(r);
     if (seen.has(id)) continue;
     seen.add(id);

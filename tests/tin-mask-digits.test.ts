@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { maskTinDigits } from "../src/lib/tin-mask";
+import { maskTinDigits, tinHasDigits } from "../src/lib/tin-mask";
 
 const read = (rel: string) => readFileSync(path.join(process.cwd(), rel), "utf8");
 
@@ -43,6 +43,47 @@ describe("maskTinDigits (finding 1703)", () => {
 
   it("passes an already-masked value through unchanged", () => {
     expect(maskTinDigits("•••• 0001")).toBe("•••• 0001");
+  });
+});
+
+describe("tinHasDigits (the shared blank-TIN test, PR-D fix round)", () => {
+  // One definition of "no TIN on file", shared by the digit mask above and
+  // the 119 missing-TIN worksheet warning: a value with no digits at all —
+  // blank, punctuation-only, or a typed placeholder — is no TIN, however it
+  // is stored. TIN saves take the raw form string unnormalized, so junk
+  // values like "---" and "N/A" are storable today and must count as blank.
+  it("counts any digit-bearing value as a TIN on file", () => {
+    expect(tinHasDigits("010-123-456-00001")).toBe(true);
+    expect(tinHasDigits("01012345600001")).toBe(true);
+    expect(tinHasDigits("0")).toBe(true);
+    expect(tinHasDigits("42")).toBe(true);
+  });
+
+  it("counts digit-free junk as blank", () => {
+    expect(tinHasDigits("---")).toBe(false);
+    expect(tinHasDigits("N/A")).toBe(false);
+    expect(tinHasDigits("none")).toBe(false);
+    expect(tinHasDigits(" - – — ")).toBe(false);
+  });
+
+  it("counts empty and missing values as blank", () => {
+    expect(tinHasDigits(null)).toBe(false);
+    expect(tinHasDigits(undefined)).toBe(false);
+    expect(tinHasDigits("")).toBe(false);
+    expect(tinHasDigits("   ")).toBe(false);
+  });
+
+  it("agrees with the mask on the junk shapes", () => {
+    // Where the mask renders nothing, the value is blank; where the mask
+    // renders a mask, digits are on file.
+    for (const v of ["---", "N/A", "none", "", "   "]) {
+      expect(maskTinDigits(v)).toBe("");
+      expect(tinHasDigits(v)).toBe(false);
+    }
+    for (const v of ["010-123-456-00001", "42", "7"]) {
+      expect(maskTinDigits(v)).not.toBe("");
+      expect(tinHasDigits(v)).toBe(true);
+    }
   });
 });
 
