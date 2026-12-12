@@ -351,3 +351,94 @@ describe.skipIf(!hasDb)("pricelist B1 — AT-D1 private data never reaches the s
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// §3.3 one-active invariant under concurrency (fix round on PR #566).
+// designate() serialises on the batch row (FOR UPDATE) before its
+// active-designation check, and revoke() takes the same lock and re-reads
+// under it — these pins hold the invariant against racing calls, the way
+// the scenario hunt probed it (5/5 rounds double-designated pre-fix).
+// ---------------------------------------------------------------------------
+
+describe.skipIf(!hasDb)("pricelist B1 — designation concurrency (§3.3 one-active invariant)", () => {
+  it("two concurrent designate() calls on one batch: exactly one succeeds, exactly one active designation remains", async () => {
+    const admin = await makeUser("costs");
+    // Three rounds on fresh batches: the race is timing-shaped, so one
+    // lucky round must not be able to carry this pin on broken code.
+    for (let round = 0; round < 3; round++) {
+      const batch = await makeBatch();
+      const attempt = () =>
+        committedSourceDesignations.designate(
+          { batchId: batch.id, evidenceRef: "main chat 2026-12-13 00:16 PHT", scope: "all rows" },
+          admin,
+        );
+      const results = await Promise.allSettled([attempt(), attempt()]);
+      const fulfilled = results.filter((r) => r.status === "fulfilled");
+      const rejected = results.filter((r) => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(PricelistRuleError);
+      const activeRows = await db.committedSourceDesignation.count({
+        where: { batchId: batch.id, revokedAt: null },
+      });
+      expect(activeRows).toBe(1);
+      const active = await committedSourceDesignations.activeForBatch(batch.id);
+      expect(active?.id).toBe((fulfilled[0] as PromiseFulfilledResult<{ id: string }>).value.id);
+    }
+  });
+
+  it("designate racing revoke on one batch serialises: never two active, never a designation over a live one", async () => {
+    const admin = await makeUser("costs");
+    const batch = await makeBatch();
+    const original = await committedSourceDesignations.designate(
+      { batchId: batch.id, evidenceRef: "main chat 2026-12-13 00:16 PHT", scope: "all rows" },
+      admin,
+    );
+    const [designateResult, revokeResult] = await Promise.allSettled([
+      committedSourceDesignations.designate(
+        { batchId: batch.id, evidenceRef: "main chat 2026-12-13 01:00 PHT", scope: "all rows" },
+        admin,
+      ),
+      committedSourceDesignations.revoke(original.id, admin, "List superseded."),
+    ]);
+    // The revoke always lands; the designate lands only if it serialised
+    // after the revoke — either serial order is legal, a double-active
+    // state is not.
+    expect(revokeResult.status).toBe("fulfilled");
+    const activeRows = await db.committedSourceDesignation.count({
+      where: { batchId: batch.id, revokedAt: null },
+    });
+    if (designateResult.status === "fulfilled") {
+      expect(activeRows).toBe(1);
+      const active = await committedSourceDesignations.activeForBatch(batch.id);
+      expect(active?.id).toBe(designateResult.value.id);
+    } else {
+      expect(designateResult.reason).toBeInstanceOf(PricelistRuleError);
+      expect(activeRows).toBe(0);
+    }
+    const originalNow = await db.committedSourceDesignation.findUnique({ where: { id: original.id } });
+    expect(originalNow?.revokedAt).not.toBeNull();
+  });
+
+  it("two concurrent revoke() calls on one designation: one succeeds, the loser is refused as already revoked", async () => {
+    const admin = await makeUser("costs");
+    const batch = await makeBatch();
+    const created = await committedSourceDesignations.designate(
+      { batchId: batch.id, evidenceRef: "main chat 2026-12-13 00:16 PHT", scope: "all rows" },
+      admin,
+    );
+    const results = await Promise.allSettled([
+      committedSourceDesignations.revoke(created.id, admin, "First revocation."),
+      committedSourceDesignations.revoke(created.id, admin, "Second revocation."),
+    ]);
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(PricelistRuleError);
+    const audits = await db.auditLog.findMany({
+      where: { entityType: "CommittedSourceDesignation", entityId: created.id, action: "update" },
+    });
+    expect(audits).toHaveLength(1);
+  });
+});

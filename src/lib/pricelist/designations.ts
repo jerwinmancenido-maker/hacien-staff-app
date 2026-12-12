@@ -15,10 +15,18 @@
 // Every write is audited (acceptance AT-D2) and gated on
 // `manage_settings`: recording a designation is an admin act, never a
 // general staff one.
+//
+// Concurrency (§3.3's one-active invariant): designate() and revoke()
+// both take the batch row lock (FOR UPDATE) as the FIRST step inside
+// the transaction — the lockCatalogueEntry discipline from the store
+// catalogue — and decide on reads taken under that lock, at
+// ReadCommitted. Concurrent designate/revoke calls on one batch
+// therefore serialise on the batch row; check-then-create can no
+// longer interleave into two active designations.
 
-import type { CommittedSourceDesignation } from "@prisma/client";
+import { Prisma, type CommittedSourceDesignation } from "@prisma/client";
 import { writeAudit } from "../audit";
-import { db } from "../db";
+import { db, type Tx } from "../db";
 import { can, type PermissionUser } from "../permissions";
 import { PricelistRuleError } from "./errors";
 
@@ -51,6 +59,15 @@ function requireAdmin(actor: PricelistActor): void {
   }
 }
 
+/** Lock the batch row itself (FOR UPDATE) — the serialisation point for
+ * every designation write on that batch. Returns false when the batch
+ * does not exist. Mirrors lockCatalogueEntry in the store catalogue. */
+async function lockBatchRow(tx: Tx, batchId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT \`id\` FROM \`PricelistImportBatch\` WHERE \`id\` = ${batchId} FOR UPDATE`;
+  return rows.length > 0;
+}
+
 export class CommittedSourceDesignationService {
   /** Record Jerwin's designation of one import batch as a committed source. */
   async designate(input: DesignationInput, actor: PricelistActor): Promise<CommittedSourceDesignation> {
@@ -59,31 +76,39 @@ export class CommittedSourceDesignationService {
     const scope = input.scope.trim();
     if (!evidenceRef) throw new PricelistRuleError("Name where Jerwin's designation is on record.", "evidenceRef");
     if (!scope) throw new PricelistRuleError("Say what the designation covers (all rows, or the named sections).", "scope");
-    return db.$transaction(async (tx) => {
-      const batch = await tx.pricelistImportBatch.findUnique({ where: { id: input.batchId } });
-      if (!batch) throw new PricelistRuleError("That import batch does not exist.", "batchId");
-      const active = await tx.committedSourceDesignation.findFirst({
-        where: { batchId: batch.id, revokedAt: null },
-      });
-      if (active) {
-        throw new PricelistRuleError(
-          "This list already has a committed-source designation. Revoke it before recording a new one.",
-          "batchId",
-        );
-      }
-      const created = await tx.committedSourceDesignation.create({
-        data: { batchId: batch.id, designatedById: actor.id, evidenceRef, scope },
-      });
-      await writeAudit(tx, {
-        userId: actor.id,
-        entityType: "CommittedSourceDesignation",
-        entityId: created.id,
-        action: "create",
-        before: null,
-        after: toPlain(created),
-      });
-      return created;
-    });
+    return db.$transaction(
+      async (tx) => {
+        // The batch lock comes FIRST and the active-designation check
+        // happens under it: a concurrent designate or revoke on this
+        // batch queues on the row lock, and the loser re-checks against
+        // the state the winner committed.
+        const batchExists = await lockBatchRow(tx, input.batchId);
+        if (!batchExists) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+        const active = await tx.committedSourceDesignation.findFirst({
+          where: { batchId: input.batchId, revokedAt: null },
+        });
+        if (active) {
+          throw new PricelistRuleError(
+            "This list already has a committed-source designation. Revoke it before recording a new one.",
+            "batchId",
+          );
+        }
+        const created = await tx.committedSourceDesignation.create({
+          // designatedById names the recording admin, not Jerwin — the designation is Jerwin's act, on the word carried by evidenceRef.
+          data: { batchId: input.batchId, designatedById: actor.id, evidenceRef, scope },
+        });
+        await writeAudit(tx, {
+          userId: actor.id,
+          entityType: "CommittedSourceDesignation",
+          entityId: created.id,
+          action: "create",
+          before: null,
+          after: toPlain(created),
+        });
+        return created;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   /** Revoke a designation. The record stays; the revocation is stamped on it. */
@@ -91,24 +116,38 @@ export class CommittedSourceDesignationService {
     requireAdmin(actor);
     const trimmed = reason.trim();
     if (!trimmed) throw new PricelistRuleError("Say why the designation is being revoked.", "reason");
-    return db.$transaction(async (tx) => {
-      const existing = await tx.committedSourceDesignation.findUnique({ where: { id: designationId } });
-      if (!existing) throw new PricelistRuleError("That designation does not exist.", "designationId");
-      if (existing.revokedAt) throw new PricelistRuleError("That designation is already revoked.", "designationId");
-      const updated = await tx.committedSourceDesignation.update({
-        where: { id: designationId },
-        data: { revokedById: actor.id, revokedAt: new Date(), revokeReason: trimmed },
-      });
-      await writeAudit(tx, {
-        userId: actor.id,
-        entityType: "CommittedSourceDesignation",
-        entityId: updated.id,
-        action: "update",
-        before: toPlain(existing),
-        after: toPlain(updated),
-      });
-      return updated;
-    });
+    return db.$transaction(
+      async (tx) => {
+        const located = await tx.committedSourceDesignation.findUnique({
+          where: { id: designationId },
+          select: { batchId: true },
+        });
+        if (!located) throw new PricelistRuleError("That designation does not exist.", "designationId");
+        // The same batch-row serialisation as designate(): queue behind
+        // any in-flight designate/revoke on this batch, then re-read the
+        // designation under the lock — a concurrent revoke that committed
+        // while this call waited is seen and refused as already revoked,
+        // instead of stamping a second revocation over the first.
+        await lockBatchRow(tx, located.batchId);
+        const existing = await tx.committedSourceDesignation.findUnique({ where: { id: designationId } });
+        if (!existing) throw new PricelistRuleError("That designation does not exist.", "designationId");
+        if (existing.revokedAt) throw new PricelistRuleError("That designation is already revoked.", "designationId");
+        const updated = await tx.committedSourceDesignation.update({
+          where: { id: designationId },
+          data: { revokedById: actor.id, revokedAt: new Date(), revokeReason: trimmed },
+        });
+        await writeAudit(tx, {
+          userId: actor.id,
+          entityType: "CommittedSourceDesignation",
+          entityId: updated.id,
+          action: "update",
+          before: toPlain(existing),
+          after: toPlain(updated),
+        });
+        return updated;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
   /** The batch's live designation, or null when none is in force. */
