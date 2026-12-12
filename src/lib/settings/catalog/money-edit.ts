@@ -41,9 +41,10 @@
  * instead removes the digit BEFORE the comma (backspace) or AFTER it
  * (forward delete), which is what money inputs do and what a person
  * means by the gesture. The caret follows the gesture: backspace
- * pulls it back over the spent digit; forward delete leaves it at
- * its text index, in front of the digit that slides into the spent
- * digit's place.
+ * pulls it back over the spent digit; forward delete keeps it after
+ * the same number of significant digits it was after before the
+ * gesture (PR-H: significant-digit preservation, replacing the
+ * earlier text-index rule for this branch).
  */
 
 export type MoneyEditPlan = { text: string; caret: number };
@@ -164,7 +165,6 @@ export function planMoneyEdit(
   const sigBefore = significantCount(next.slice(0, Math.max(0, caret)));
   let stream = nextStream;
   let sig = sigBefore;
-  let caretIndex: number | null = null;
 
   // A one-character deletion that removed ONLY a comma (the digit
   // stream is unchanged) is a separator deletion: spend the keystroke
@@ -192,19 +192,17 @@ export function planMoneyEdit(
       } else if (inputType === "deleteContentForward" && intDigitsBeforeCaret < nextStream.int.length) {
         const at = intDigitsBeforeCaret;
         stream = { ...nextStream, int: nextStream.int.slice(0, at) + nextStream.int.slice(at + 1) };
-        // Forward delete removes only at/after the caret (the comma
-        // by the browser, the spent digit here), so the caret keeps
-        // its text index — it stays in front of the digit that slides
-        // into the spent digit's place instead of being pushed past
-        // it by the significant-count rule.
-        caretIndex = caret;
+        // PR-H rule reversal: the caret follows significant-digit
+        // preservation. The spent digit sat at/after the caret, so
+        // sig stays sigBefore, and caretAfter below places the caret
+        // after that many significant digits in the regrouped text.
+        // (This branch previously pinned the caret to its text
+        // index, in front of the digit sliding into the spent
+        // digit's place.)
       }
     }
   }
 
   const text = formatStream(stream);
-  return {
-    text,
-    caret: caretIndex !== null ? Math.min(caretIndex, text.length) : caretAfter(text, sig),
-  };
+  return { text, caret: caretAfter(text, sig) };
 }

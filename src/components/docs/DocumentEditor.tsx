@@ -81,6 +81,9 @@ export type EditorCustomer = {
   addresses?: EditorAddressOption[];
   defaultDeliveryId?: string | null;
   billingText?: string | null;
+  /** 134 guard: the default BILLING record itself is incomplete (the
+   * OFFICE fallback behind billingText is never judged). */
+  billingAddressIncomplete?: boolean;
 };
 
 export type EditorNewCatalog = {

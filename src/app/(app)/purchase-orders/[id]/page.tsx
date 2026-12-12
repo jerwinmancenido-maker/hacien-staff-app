@@ -8,9 +8,11 @@ import { listSupplierReturns } from "@/lib/services/returns";
 import { LINE_FLAG_LABELS, priceDifferenceText } from "@/lib/purchasing/match";
 import { formatDateTime, formatPeso } from "@/lib/format";
 import { COST_NOT_SET_LABEL, supplierCostMissing } from "@/lib/quotes/calc";
+import { maskTinDigits } from "@/lib/tin-mask";
 import { Activity } from "@/components/Activity";
 import { PillTabs } from "@/components/PillTabs";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { TruckIcon, BoxIcon, CoinIcon } from "@/components/Icons";
 import { PoActions } from "@/components/purchasing/PoActions";
 import { VoidButton } from "@/components/purchasing/DocButtons";
 import { AttachmentLinks, BillStatusChip, day, MatchChip, PoStatusChip, QtyBar, qtyText } from "@/components/purchasing/PoParts";
@@ -58,6 +60,9 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
   const base = `/purchase-orders/${id}`;
   const liveBills = po.bills.filter((b) => b.status !== "VOID");
   const m = po.match;
+  // Finding 1703: the supplier TIN is masked on its digits here; the full
+  // TIN never renders on this page (print keeps the full value).
+  const supplierTinMasked = maskTinDigits(po.supplier.tin);
 
   return (
     <>
@@ -152,7 +157,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
               <dt>Supplier</dt>
               <dd>
                 <Link href={`/suppliers/${po.supplier.id}`}>{po.supplier.name}</Link>
-                {po.supplier.tin && <span className="muted small"> · TIN {po.supplier.tin}</span>}
+                {supplierTinMasked && <span className="muted small"> · TIN {supplierTinMasked}</span>}
               </dd>
               <dt>Contact</dt>
               <dd>{po.supplierContact ? `${po.supplierContact.name}${po.supplierContact.email ? ` · ${po.supplierContact.email}` : ""}` : "—"}</dd>
@@ -305,7 +310,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
             )}
           </div>
           {po.receivingReports.length === 0 ? (
-            <EmptyState line={po.status === "DRAFT" || po.status === "APPROVED" ? "Items can be received once the PO is sent." : "Nothing received yet."} />
+            <EmptyState icon={<TruckIcon size={20} />} line={po.status === "DRAFT" || po.status === "APPROVED" ? "Items can be received once the PO is sent." : "Nothing received yet."} />
           ) : (
             <RrTable reports={po.receivingReports} poId={id} canVoid={canVoid(user) && po.status !== "CLOSED"} voidAction={voidReceivingReportAction} />
           )}
@@ -318,7 +323,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
             <h2>Returns to supplier</h2>
           </div>
           {returns.length === 0 ? (
-            <EmptyState line="Nothing returned yet." />
+            <EmptyState icon={<BoxIcon size={20} />} line="Nothing returned yet." />
           ) : (
             <div className="table-wrap">
               <table className="list" aria-label="Supplier returns">
@@ -382,7 +387,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
             <h2>Supplier bills</h2>
           </div>
           {po.bills.length === 0 ? (
-            <EmptyState line="No bills recorded yet." />
+            <EmptyState icon={<CoinIcon size={20} />} line="No bills recorded yet." />
           ) : (
             <div className="table-wrap">
               <table className="list" aria-label="Supplier bills">

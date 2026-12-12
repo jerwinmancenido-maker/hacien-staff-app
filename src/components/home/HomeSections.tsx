@@ -22,6 +22,7 @@ import {
   InboxIcon,
   TruckIcon,
   UsersIcon,
+  HomeIcon,
 } from "@/components/Icons";
 
 export function HomeGettingStarted({
@@ -33,7 +34,7 @@ export function HomeGettingStarted({
 }) {
   return (
     <div className="card home-getting-started">
-      <EmptyState title="Welcome — let's get started" line="Add a customer, then make a quote." />
+      <EmptyState icon={<HomeIcon size={20} />} title="Welcome — let's get started" line="Add a customer, then make a quote." />
       <div className="home-getting-started-actions">
         <Link className="btn" href={addCustomerHref}>
           Add a customer

@@ -3,12 +3,15 @@ import type { StoreOrderStatus } from "@prisma/client";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { formatDate, formatDateTime, formatPeso } from "@/lib/format";
 import {
+  getLastStoreOrderArrivalAt,
   listStoreOrders,
   STORE_ORDER_RENEWAL_WINDOW_DAYS,
   STORE_ORDER_STATUS_LABELS,
   storeOrderDisplayLabel,
+  storeOrderEmptyStatusLine,
 } from "@/lib/store-orders/views";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { CartIcon } from "@/components/Icons";
 import { ListPager } from "@/components/ListPager";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
@@ -35,6 +38,16 @@ export default async function StoreOrdersPage({
   const renewalsOnly = sp.renewals === "1";
   const page = Math.max(1, Number(sp.page ?? "1") || 1);
   const { rows, total, totalPages } = await listStoreOrders({ status, page, renewalsOnly });
+  // PR-F: the empty state carries a truthful connection status line,
+  // sourced only from the store-order record itself (global newest
+  // createdAt). The renewals worklist never carries it.
+  const statusLine =
+    rows.length === 0
+      ? storeOrderEmptyStatusLine({
+          renewalsOnly,
+          lastArrivalAt: renewalsOnly ? null : await getLastStoreOrderArrivalAt(),
+        })
+      : null;
 
   const hrefFor = (p: number) => {
     const q = new URLSearchParams();
@@ -77,14 +90,19 @@ export default async function StoreOrdersPage({
         </Link>
       </div>
       {rows.length === 0 ? (
-        <EmptyState
+        <EmptyState icon={<CartIcon size={20} />}
           title="No store orders"
           line={
-            renewalsOnly
-              ? "No subscription terms end in the next 45 days."
-              : status
-                ? "No orders with this status yet."
-                : "Paid web orders will appear here as the website sends them."
+            <>
+              <div>
+                {renewalsOnly
+                  ? "No subscription terms end in the next 45 days."
+                  : status
+                    ? "No orders with this status yet."
+                    : "Paid web orders will appear here as the website sends them."}
+              </div>
+              {statusLine ? <div className="small faint">{statusLine}</div> : null}
+            </>
           }
         />
       ) : (

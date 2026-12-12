@@ -12,7 +12,7 @@ import { maskTin } from "@/lib/tin-mask";
 import { RecordList, type RecordItem } from "@/components/RecordList";
 import { PillTabs } from "@/components/PillTabs";
 import { PageHeader, type ChipTone } from "@/components/ui";
-import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { PlusIcon, SearchIcon, UsersIcon } from "@/components/Icons";
 import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
@@ -179,6 +179,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
         listKey="customers"
         label="Customers"
         items={items}
+        emptyIcon={<UsersIcon size={20} />}
         emptyTitle={filtered ? "No matches" : "All clear here"}
         emptyLine={
           filtered

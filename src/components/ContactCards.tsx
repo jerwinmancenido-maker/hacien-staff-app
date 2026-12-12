@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Contact } from "@prisma/client";
 import { Avatar, Chip, EmptyState } from "./ui";
-import { CheckIcon, CopyIcon, MailIcon, PhoneIcon, PlusIcon } from "./Icons";
+import { CheckIcon, CopyIcon, MailIcon, PhoneIcon, PlusIcon, UsersIcon } from "./Icons";
 import { RowMenu, type RowMenuItem } from "./RowMenu";
 import { makeMainAction, setContactActiveAction } from "@/app/(app)/contacts/actions";
 import { signalSessionExpired } from "@/components/useFormAction";
@@ -63,7 +63,7 @@ export function ContactCards({
     <div className="contact-cards-wrap">
       {contacts.length === 0 ? (
         <div className="card">
-          <EmptyState title="No contacts yet" line={emptyLine} />
+          <EmptyState icon={<UsersIcon size={20} />} title="No contacts yet" line={emptyLine} />
           {canEdit && newContactHref && (
             <div style={{ textAlign: "center", marginTop: 14 }}>
               <Link className="btn btn-secondary btn-sm" href={newContactHref}>

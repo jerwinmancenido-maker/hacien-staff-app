@@ -26,6 +26,7 @@ import {
 import type { ContactOwner } from "@/lib/services/contacts";
 import { RecordList, type RecordItem } from "./RecordList";
 import { EmptyState, type ChipTone } from "./ui";
+import { FileIcon, AlertTriangleIcon } from "./Icons";
 
 const STATUS_TONE: Record<string, ChipTone> = {
   DRAFT: "grey",
@@ -135,7 +136,7 @@ export async function TransactionsTab({
   if (list.restricted) {
     return (
       <div className="card">
-        <EmptyState
+        <EmptyState icon={<AlertTriangleIcon size={20} />}
           title="Cost access needed"
           line="Purchase orders, receiving reports and bills are cost information. Ask an admin to turn on “Can see costs” for you. Received quantities are on the Receiving page."
         />
@@ -287,6 +288,7 @@ export async function TransactionsTab({
         listKey="transactions"
         label="Transactions"
         items={items}
+        emptyIcon={<FileIcon size={20} />}
         emptyTitle="No transactions"
         emptyLine={
           filters.contactId || filters.type || filters.status

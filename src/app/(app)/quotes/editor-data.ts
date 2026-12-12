@@ -8,6 +8,7 @@ import { listWithholdingRates, toSnapshot } from "@/lib/services/withholding";
 import type { WithholdingSnapshot } from "@/lib/quotes/calc";
 import { allowGovVatOption, parseWithholdingPick, WITHHOLDING_DEFAULT_CODES } from "@/lib/quotes/withholding-defaults";
 import { formatAddress } from "@/lib/addresses/format";
+import { addressIsComplete } from "@/lib/addresses/rules";
 import { ADDRESS_KIND_LABELS, type AddressKindValue } from "@/lib/validation/addresses";
 import type { EditorAddressOption, EditorCustomer } from "@/components/docs/DocumentEditor";
 
@@ -46,6 +47,10 @@ export async function editorCustomers(where: { id?: string } = {}): Promise<Edit
     // Same rule as customerBlockAddress: default BILLING, else default
     // OFFICE, else the legacy free-text address.
     const billing = c.addresses.find((a) => a.kind === "BILLING" && a.isDefault) ?? c.addresses.find((a) => a.kind === "OFFICE" && a.isDefault);
+    // 134 guard: judge the default BILLING record itself, never the OFFICE
+    // fallback above. No default BILLING record -> nothing to judge.
+    const defaultBilling = c.addresses.find((a) => a.kind === "BILLING" && a.isDefault);
+    const billingAddressIncomplete = defaultBilling ? !addressIsComplete(defaultBilling) : false;
     return {
       id: c.id,
       name: c.name,
@@ -58,6 +63,7 @@ export async function editorCustomers(where: { id?: string } = {}): Promise<Edit
       addresses,
       defaultDeliveryId: defaultDelivery?.id ?? null,
       billingText: billing ? formatAddress(billing, { multiline: true }) : (c.address?.trim() || null),
+      billingAddressIncomplete,
     };
   });
 }

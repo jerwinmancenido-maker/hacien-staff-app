@@ -5,7 +5,7 @@ import { isWarrantyClaimsEnabled } from "@/lib/purchasing/warranty-claims";
 import { WARRANTY_CLAIM_STATUS_LABELS, type WarrantyClaimStatus } from "@/lib/purchasing/warranty-claims-shared";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
-import { SearchIcon } from "@/components/Icons";
+import { SearchIcon, TruckIcon, ClockIcon, AlertTriangleIcon } from "@/components/Icons";
 import { day, PoStatusChip, QtyBar, qtyText } from "@/components/purchasing/PoParts";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
@@ -52,7 +52,7 @@ export default async function ReceivingPage({
         </div>
         {rows.length === 0 ? (
           <div className="card">
-            <EmptyState line={s.q?.trim() ? `No warranty claims match "${s.q.trim()}".` : "No warranty claims filed yet. Open a received PO to file one."} />
+            <EmptyState icon={<AlertTriangleIcon size={20} />} line={s.q?.trim() ? `No warranty claims match "${s.q.trim()}".` : "No warranty claims filed yet. Open a received PO to file one."} />
           </div>
         ) : (
           <DataTable
@@ -128,7 +128,7 @@ export default async function ReceivingPage({
         </div>
         {rows.length === 0 ? (
           <div className="card">
-            <EmptyState
+            <EmptyState icon={<ClockIcon size={20} />}
               line={
                 s.q?.trim()
                   ? `No warranties ending in the next 30 days match "${s.q.trim()}".`
@@ -205,7 +205,7 @@ export default async function ReceivingPage({
       </div>
       {rows.length === 0 ? (
         <div className="card">
-          <EmptyState line={history ? "No received POs yet." : "Nothing is waiting to be received."} />
+          <EmptyState icon={<TruckIcon size={20} />} line={history ? "No received POs yet." : "Nothing is waiting to be received."} />
         </div>
       ) : (
         <DataTable

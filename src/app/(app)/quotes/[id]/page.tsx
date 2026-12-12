@@ -220,6 +220,12 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
               <dt>Customer</dt>
               <dd>
                 <Link href={`/customers/${q.customer.id}`}>{q.customer.name}</Link>
+                {q.customer.billingAddressIncomplete && (
+                  <div className="alert warn" role="note" style={{ marginTop: 6 }}>
+                    The default billing address for this customer is incomplete — street, city/municipality, province and ZIP are all needed. It prints on quotes and
+                    invoices as-is; complete it on the customer record.
+                  </div>
+                )}
               </dd>
               <dt>Contact</dt>
               <dd>{q.contact ? `${q.contact.name}${q.contact.email ? ` · ${q.contact.email}` : ""}` : "—"}</dd>

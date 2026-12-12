@@ -6,6 +6,7 @@ import { gracePeriodLabel, pastDueGraceLabel } from "@/lib/billing/dates";
 import { AGING_BUCKET_LABELS, AGING_BUCKETS } from "@/lib/billing/aging";
 import { BillingNav } from "@/components/billing/BillingNav";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { CoinIcon } from "@/components/Icons";
 
 export default async function AgingPage() {
   await requirePagePermission("view");
@@ -34,7 +35,7 @@ export default async function AgingPage() {
       </div>
       <div className="card">
         {summary.byCustomer.length === 0 ? (
-          <EmptyState line="Nothing outstanding." />
+          <EmptyState icon={<CoinIcon size={20} />} line="Nothing outstanding." />
         ) : (
           <div className="table-wrap">
           <table className="list" aria-label="Aging by customer">

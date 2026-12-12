@@ -26,7 +26,7 @@ import { customerExposure } from "@/lib/billing/customer-exposure";
 import { listItemHistory } from "@/lib/items/history";
 import { ApplyCreditForm } from "@/components/billing/ApplyCreditForm";
 import { OverdueBadge } from "@/components/billing/BillingParts";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 import { resolveCompanyTab } from "@/lib/company-tabs";
 import { listWithholdingRates, toSnapshot } from "@/lib/services/withholding";
 import {
@@ -392,7 +392,7 @@ async function CustomerBalances({ customerId, canManage }: { customerId: string;
       <div className="card">
         <h2>Open billings</h2>
         {billings.filter((b) => b.status !== "VOID" && Number(b.balance) > 0).length === 0 ? (
-          <EmptyState line="No open billing balances." />
+          <EmptyState icon={<CoinIcon size={20} />} line="No open billing balances." />
         ) : (
           <ul className="plain-list">
             {billings
@@ -409,7 +409,7 @@ async function CustomerBalances({ customerId, canManage }: { customerId: string;
       <div className="card">
         <h2>Recent collections</h2>
         {collections.length === 0 ? (
-          <EmptyState line="No collections yet." />
+          <EmptyState icon={<CoinIcon size={20} />} line="No collections yet." />
         ) : (
           <ul className="plain-list">
             {collections.slice(0, 10).map((c) => (

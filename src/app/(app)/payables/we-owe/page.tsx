@@ -5,7 +5,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { listWeOweBills } from "@/lib/payables/we-owe";
 import { PayablesNav } from "@/components/payables/PayablesNav";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 
 const day = (d: Date) => formatDate(d);
 
@@ -42,7 +42,7 @@ export default async function WeOwePage() {
       {summary.rows.length === 0 ? (
         <div className="card">
           <div className="empty" style={{ padding: "24px 8px" }}>
-            <EmptyState
+            <EmptyState icon={<CoinIcon size={20} />}
               title="Nothing owed"
               line="No unpaid supplier bills. All bills are fully paid."
             />

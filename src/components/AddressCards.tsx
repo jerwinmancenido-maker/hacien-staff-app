@@ -8,6 +8,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Address } from "@prisma/client";
 import { formatAddress } from "@/lib/addresses/format";
+import { addressMissingFields } from "@/lib/addresses/rules";
 import { PH_CITIES, PH_PROVINCES } from "@/lib/addresses/ph-places";
 import { ADDRESS_KIND_LABELS, ADDRESS_KINDS } from "@/lib/validation/addresses";
 import { makeDefaultAddressAction, saveAddressAction, setAddressArchivedAction } from "@/app/(app)/addresses/actions";
@@ -36,6 +37,11 @@ export function AddressCards({ addresses, ownerKind, ownerId, canEdit }: Address
   const active = addresses.filter((a) => !a.archivedAt);
   const archived = addresses.filter((a) => a.archivedAt);
   const missingMain = ownerKind === "supplier" && !active.some((a) => a.kind === "OFFICE" || a.kind === "BILLING");
+  // 134 guard: on a customer page, judge the default BILLING record itself
+  // with the field-based completeness rule. No default billing record means
+  // nothing to judge, so no nudge; the OFFICE fallback is never judged.
+  const defaultBilling = ownerKind === "customer" ? active.find((a) => a.kind === "BILLING" && a.isDefault) : undefined;
+  const billingMissing = defaultBilling ? addressMissingFields(defaultBilling) : [];
 
   const run = (fn: () => Promise<FormState>) =>
     startTransition(async () => {
@@ -86,6 +92,11 @@ export function AddressCards({ addresses, ownerKind, ownerId, canEdit }: Address
       {missingMain && (
         <div className="alert warn" role="status">
           Add an office or billing address for this supplier.
+        </div>
+      )}
+      {defaultBilling && billingMissing.length > 0 && (
+        <div className="alert warn" role="status">
+          The default billing address is incomplete — missing {billingMissing.join(", ")}. Quotes and invoices use this address; edit it to fill in the missing fields.
         </div>
       )}
       <div className="contact-grid">

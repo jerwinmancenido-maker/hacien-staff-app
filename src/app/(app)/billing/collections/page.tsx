@@ -9,7 +9,7 @@ import { BillingListFilters } from "@/components/billing/BillingListFilters";
 import { billingListHref, billingListIsFiltered, billingNoMatchesLine, type BillingListSearch } from "@/lib/billing/list-href";
 import { CollectionStatusChip, MethodLabel } from "@/components/billing/BillingParts";
 import { EmptyState, Chip, PageHeader } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 import type { CollectionStatus } from "@prisma/client";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
@@ -82,9 +82,9 @@ export default async function CollectionsListPage({
       {rows.length === 0 ? (
         <div className="card">
           {filtered ? (
-            <EmptyState title="No matches" line={billingNoMatchesLine(sp.q)} />
+            <EmptyState icon={<CoinIcon size={20} />} title="No matches" line={billingNoMatchesLine(sp.q)} />
           ) : (
-            <EmptyState
+            <EmptyState icon={<CoinIcon size={20} />}
               title="All clear here"
               line="No collections yet. Record a collection when a customer pays."
               action={

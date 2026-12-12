@@ -7,7 +7,7 @@ import { formatPeso } from "@/lib/format";
 import { DataTable } from "@/components/DataTable";
 import { ProgressBars } from "@/components/ProgressBars";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
-import { PlusIcon, SearchIcon } from "@/components/Icons";
+import { PlusIcon, SearchIcon, BoxIcon } from "@/components/Icons";
 import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { day, PoStatusChip } from "@/components/purchasing/PoParts";
 import { listBusinesses } from "@/lib/services/businesses";
@@ -102,9 +102,9 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
       {pos.length === 0 ? (
         <div className="card">
           {filtered ? (
-            <EmptyState title="No matches" line="Try another number or supplier, or clear the filter." />
+            <EmptyState icon={<BoxIcon size={20} />} title="No matches" line="Try another number or supplier, or clear the filter." />
           ) : (
-            <EmptyState
+            <EmptyState icon={<BoxIcon size={20} />}
               title="All clear here"
               line="No purchase orders yet. Open a sales order and choose Create POs."
               action={

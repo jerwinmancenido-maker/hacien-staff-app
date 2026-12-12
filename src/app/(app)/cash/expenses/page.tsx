@@ -7,7 +7,7 @@ import { listExpenses } from "@/lib/services/expenses";
 import { CashNav } from "@/components/cash/CashNav";
 import { CASH_DISCLAIMER, ExpenseStatusChip } from "@/components/cash/CashParts";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 
 const day = (d: Date) => formatDate(d);
 
@@ -46,7 +46,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         </form>
         {rows.length === 0 ? (
           <div className="empty" style={{ padding: "8px 0" }}>
-            <EmptyState title="No expenses yet" line="Record rent, utilities, internet and other costs paid from your accounts." />
+            <EmptyState icon={<CoinIcon size={20} />} title="No expenses yet" line="Record rent, utilities, internet and other costs paid from your accounts." />
             {canManage && (
               <p style={{ marginTop: 12 }}>
                 <Link className="btn" href="/cash/expenses/new">

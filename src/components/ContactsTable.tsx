@@ -1,6 +1,7 @@
 import type { Contact } from "@prisma/client";
 import { DataTable } from "./DataTable";
 import { Chip, EmptyState, PrimaryCell } from "./ui";
+import { UsersIcon } from "./Icons";
 import { formatPhMobileDisplay } from "@/lib/messaging/phone";
 
 export function ContactsTable({
@@ -12,7 +13,7 @@ export function ContactsTable({
   emptyLine: string;
   showOwner?: boolean;
 }) {
-  if (contacts.length === 0) return <div className="card"><EmptyState title="No contacts yet" line={emptyLine} /></div>;
+  if (contacts.length === 0) return <div className="card"><EmptyState icon={<UsersIcon size={20} />} title="No contacts yet" line={emptyLine} /></div>;
   return (
     <DataTable
       label="Contacts"

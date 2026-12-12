@@ -10,6 +10,7 @@ import { TaxNav } from "@/components/books/TaxNav";
 import { TaxQuarterFilters } from "@/components/books/TaxQuarterFilters";
 import { TaxWorksheetBanner } from "@/components/books/TaxWorksheetBanner";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { BookIcon } from "@/components/Icons";
 
 export default async function SalesSummaryWorksheetPage({
   searchParams,
@@ -47,7 +48,7 @@ export default async function SalesSummaryWorksheetPage({
         </p>
 
         {sheet.billingCount === 0 ? (
-          <EmptyState title="No sales this year" line={TAX_WORKSHEET_PAGES.salesSummary.empty} />
+          <EmptyState icon={<BookIcon size={20} />} title="No sales this year" line={TAX_WORKSHEET_PAGES.salesSummary.empty} />
         ) : (
           <table className="data-table">
             <thead>

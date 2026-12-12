@@ -9,7 +9,7 @@ import { formatNonVatPctLabel } from "@/lib/services/non-vat";
 import { BillingNav } from "@/components/billing/BillingNav";
 import { BillingListFilters } from "@/components/billing/BillingListFilters";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 
 export default async function BillingHomePage() {
   const user = await requirePagePermission("view");
@@ -125,7 +125,7 @@ export default async function BillingHomePage() {
           </div>
         </div>
         {summary.byCustomer.length === 0 ? (
-          <EmptyState line="No open receivables yet." />
+          <EmptyState icon={<CoinIcon size={20} />} line="No open receivables yet." />
         ) : (
           <div className="table-wrap">
             <table className="list" aria-label="Accounts receivable by customer">

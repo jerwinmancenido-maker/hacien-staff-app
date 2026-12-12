@@ -6,6 +6,7 @@ import { parseBooksPeriod } from "@/lib/books/period";
 import { TAX_WORKSHEET_PAGES } from "@/lib/tax/constants";
 import { TAX_CALENDAR_PAGE } from "@/lib/tax/calendar-constants";
 import { formatDate } from "@/lib/format";
+import { BookIcon, ClockIcon, CoinIcon, FileIcon } from "@/components/Icons";
 import { BooksBanner } from "@/components/books/BooksBanner";
 import { BooksNav } from "@/components/books/BooksNav";
 import { PeriodCloseCard } from "@/components/books/PeriodCloseCard";
@@ -89,42 +90,46 @@ export default async function BooksHomePage({
           Build book-style registers from records you already entered. Pick a register, check the dates
           (defaults to this month in Manila time), then Print/PDF or Export CSV.
         </p>
-        <p className="faint small">
+        <p className="faint small" style={{ marginBottom: 0 }}>
           Period shown: <b>{day(period.fromYmd)}</b> – <b>{day(period.toYmd)}</b>
           {period.isDefaultMonth ? " (current month)" : ""}.
         </p>
-        <ul className="plain-list" style={{ paddingLeft: 18, marginBottom: 0 }}>
-          {REGISTER_KEYS.map((key) => {
-            const c = REGISTER_CONFIGS[key];
-            const q = `?from=${period.fromYmd}&to=${period.toYmd}`;
-            return (
-              <li key={key} style={{ marginBottom: 12 }}>
-                <Link className="link" href={`/books/${c.path}${q}`}>
-                  <b>{c.title}</b>
-                </Link>
-                <div className="faint small">{c.subtitle}</div>
-              </li>
-            );
-          })}
-          <li style={{ marginBottom: 12 }}>
-            <Link className="link" href="/books/profit">
-              <b>Monthly profit</b>
+      </div>
+      <div className="stat-grid">
+        {REGISTER_KEYS.map((key) => {
+          const c = REGISTER_CONFIGS[key];
+          const q = `?from=${period.fromYmd}&to=${period.toYmd}`;
+          return (
+            <Link key={key} className="card stat stat-link" href={`/books/${c.path}${q}`}>
+              <div className="label books-tile-label">
+                <BookIcon size={14} /> Register
+              </div>
+              <div className="value">{c.title}</div>
+              <div className="foot">{c.subtitle}</div>
             </Link>
-            <div className="faint small">Net profit for the month and margin by deal, with CSV export.</div>
-          </li>
-          <li style={{ marginBottom: 12 }}>
-            <Link className="link" href={TAX_WORKSHEET_PAGES.home.href}>
-              <b>{TAX_WORKSHEET_PAGES.home.title}</b>
-            </Link>
-            <div className="faint small">{TAX_WORKSHEET_PAGES.home.subtitle}</div>
-          </li>
-          <li style={{ marginBottom: 0 }}>
-            <Link className="link" href={TAX_CALENDAR_PAGE.href}>
-              <b>{TAX_CALENDAR_PAGE.title}</b>
-            </Link>
-            <div className="faint small">{TAX_CALENDAR_PAGE.subtitle}</div>
-          </li>
-        </ul>
+          );
+        })}
+        <Link className="card stat stat-link" href="/books/profit">
+          <div className="label books-tile-label">
+            <CoinIcon size={14} /> Report
+          </div>
+          <div className="value">Monthly profit</div>
+          <div className="foot">Net profit for the month and margin by deal, with CSV export.</div>
+        </Link>
+        <Link className="card stat stat-link" href={TAX_WORKSHEET_PAGES.home.href}>
+          <div className="label books-tile-label">
+            <FileIcon size={14} /> Tax
+          </div>
+          <div className="value">{TAX_WORKSHEET_PAGES.home.title}</div>
+          <div className="foot">{TAX_WORKSHEET_PAGES.home.subtitle}</div>
+        </Link>
+        <Link className="card stat stat-link" href={TAX_CALENDAR_PAGE.href}>
+          <div className="label books-tile-label">
+            <ClockIcon size={14} /> Tax
+          </div>
+          <div className="value">{TAX_CALENDAR_PAGE.title}</div>
+          <div className="foot">{TAX_CALENDAR_PAGE.subtitle}</div>
+        </Link>
       </div>
     </>
   );

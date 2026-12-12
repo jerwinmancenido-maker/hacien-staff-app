@@ -2,10 +2,11 @@
 // store scopes, coarse grants behave the same way, and the audit log knows
 // the Lead entity (writeAudit's entityType is typed from AUDIT_ENTITIES).
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { AUDIT_ENTITIES, AUDIT_ENTITY_LABELS } from "@/lib/audit-log";
 import { API_SCOPE_VALUES, hasScope, sanitizeScopes } from "@/lib/api/scopes";
+import { LEAD_IDEMPOTENCY_EXCLUDE_PATHS } from "@/lib/leads/intake";
 
 describe("leads scopes", () => {
   it("registers leads:write and leads:read", () => {
@@ -81,5 +82,37 @@ describe("lead pages — round-1 review follow-up pins", () => {
       "utf8",
     );
     expect(statusSrc).toContain("LEAD_BULK_MAX_IDS = 100");
+  });
+});
+
+describe("lead idempotency exclude paths — unit pin (PR-G)", () => {
+  it("pins exactly the four volatile paths, in order", () => {
+    // The DB suite exercises this constant end-to-end, but those tests are
+    // skipped without a test database; this pin makes a future edit to the
+    // list fail loudly in the fast unit suite instead.
+    expect([...LEAD_IDEMPOTENCY_EXCLUDE_PATHS]).toEqual([
+      "turnstileToken",
+      "antiSpamVerification.verifiedAt",
+      "submitterContext.ip",
+      "payload.submittedAt",
+    ]);
+  });
+
+  it("is wired into exactly one route: the gateway submissions route", () => {
+    const root = join(process.cwd(), "src/app");
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (name.endsWith(".ts") && readFileSync(p, "utf8").includes("LEAD_IDEMPOTENCY_EXCLUDE_PATHS")) {
+          hits.push(p.slice(root.length + 1));
+        }
+      }
+    };
+    walk(root);
+    expect(hits).toEqual(["api/v1/gateway/submissions/route.ts"]);
+    const routeSrc = readFileSync(join(root, "api/v1/gateway/submissions/route.ts"), "utf8");
+    expect(routeSrc).toContain("idempotencyExcludePaths: LEAD_IDEMPOTENCY_EXCLUDE_PATHS");
   });
 });

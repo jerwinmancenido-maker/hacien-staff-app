@@ -141,6 +141,22 @@ export function bookletLowStockWarning(typeName: string, freeCount: number): str
 export const BOOKLET_PAGE_SIZE = 500;
 
 /** Build one page of the grid for Settings /billing/booklet. Numbers outside the range are omitted. */
+/**
+ * PR-H: the two truths the booklet claim-release success message can
+ * tell about a released number. "claimable" means the number is free
+ * to be claimed again (the booklet grid shows it `free`); any other
+ * grid status — and an out-of-range number still carrying a spoiled
+ * row — maps to "voided-spoiled".
+ */
+export type ReleasedNumberStatus = "claimable" | "voided-spoiled";
+
+/** The exact success-note sentence for a released number's status. */
+export function releasedNumberStatusText(status: ReleasedNumberStatus): string {
+  return status === "claimable"
+    ? "Released. The number is free to be claimed again."
+    : "Released. The number stays marked voided/spoiled and cannot be claimed again.";
+}
+
 export function bookletGrid(
   range: BookletRange,
   used: readonly UsedDocSlot[],

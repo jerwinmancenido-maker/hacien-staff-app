@@ -8,7 +8,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { DataTable } from "@/components/DataTable";
 import { ProgressBars } from "@/components/ProgressBars";
 import { Chip, EmptyState, PageHeader, PrimaryCell } from "@/components/ui";
-import { SearchIcon } from "@/components/Icons";
+import { SearchIcon, CartIcon } from "@/components/Icons";
 import { SearchSubmitHint } from "@/components/SearchSubmitHint";
 import { SO_STATUS_LABELS, SoStageLabel, SoStatusChip } from "@/components/docs/DocParts";
 import { listBusinesses } from "@/lib/services/businesses";
@@ -126,9 +126,9 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
       {orders.length === 0 ? (
         <div className="card">
           {filtered ? (
-            <EmptyState title="No matches" line="Try another number or customer, or clear the filter." />
+            <EmptyState icon={<CartIcon size={20} />} title="No matches" line="Try another number or customer, or clear the filter." />
           ) : (
-            <EmptyState
+            <EmptyState icon={<CartIcon size={20} />}
               title="All clear here"
               line="No sales orders yet. Convert a won quote to make one."
               action={

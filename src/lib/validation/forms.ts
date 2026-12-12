@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { ReleasedNumberStatus } from "../billing/booklet";
 
 export type FieldErrors = Record<string, string>;
 
@@ -15,6 +16,12 @@ export type FormState = {
   confirmKind?: string;
   /** Session-expired refusal (finding 1355): nothing was saved; the app shows the session banner. */
   sessionExpired?: boolean;
+  /**
+   * Booklet claim release (PR-H): the classification of the released
+   * number, computed inside the release transaction. The form renders
+   * the matching success sentence; absent on every other action.
+   */
+  releasedNumberStatus?: ReleasedNumberStatus;
   fieldErrors?: FieldErrors;
   /** Echo of what the user typed, so the form keeps it after an error. */
   values?: Record<string, string>;
