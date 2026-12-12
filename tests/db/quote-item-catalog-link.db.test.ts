@@ -89,11 +89,15 @@ describe.skipIf(!hasDb)("quote item catalog link (MySQL)", () => {
     expect(created?.defaultUnitPrice?.toFixed(2)).toBe("777.25");
   });
 
-  it("leaves a plain free-text line unlinked when no catalog fields are typed", async () => {
+  it("a plain typed line (no pick, no drawer) now creates its Item and links — the auto-Item reversal (2026-12-12)", async () => {
     const input = quoteInput(customerId, year);
     const q = await createQuote(input, costUser);
     const line = await db.quoteItem.findFirst({ where: { quoteId: q.id, removedAt: null }, orderBy: { sortOrder: "asc" } });
-    expect(line?.itemId).toBeNull();
+    // The 2026-11-09 free-text default is reversed: the typed product
+    // became a catalog Item on save and the line links to it.
+    expect(line?.itemId).not.toBeNull();
+    const created = await db.item.findUnique({ where: { id: line!.itemId! } });
+    expect(created?.name).toBe(line!.description);
   });
 
   it("rejects a link to an item that does not exist", async () => {
@@ -102,31 +106,32 @@ describe.skipIf(!hasDb)("quote item catalog link (MySQL)", () => {
     await expect(createQuote(input, costUser)).rejects.toBeInstanceOf(DocRuleError);
   });
 
-  it("links on update, clears on unlink, and copyQuote carries the link", async () => {
+  it("links on update; an unlinked line re-resolves by name on save; copyQuote carries the link (auto-Item plan §§1/7)", async () => {
     const item = await catalogItem(`Update Link Item ${tag()}`);
     const input = quoteInput(customerId, year);
     const q = await createQuote(input, costUser);
     const lineId = (await db.quoteItem.findFirst({ where: { quoteId: q.id, removedAt: null }, orderBy: { sortOrder: "asc" } }))!.id;
 
-    // Link on update.
+    // Link on update — a pick sets the description to the Item's name
+    // (what applyCatalogPick does), so the §1 re-check holds the link.
     const updateInput = quoteInput(customerId, year);
     updateInput.items[0]!.id = lineId;
+    updateInput.items[0]!.description = item.name;
     updateInput.items[0]!.itemId = item.id;
     const updated = await updateQuote(q.id, updateInput, costUser);
     expect(updated.items[0]!.itemId).toBe(item.id);
 
-    // Unlink on update.
+    // Unlink on update no longer keeps the line unlinked: with no link
+    // arriving, the line resolves fresh by its text — and its text is
+    // exactly this Item's key, so it links straight back (§1/§7).
     const unlinkInput = quoteInput(customerId, year);
     unlinkInput.items[0]!.id = lineId;
+    unlinkInput.items[0]!.description = item.name;
     unlinkInput.items[0]!.itemId = null;
     const unlinked = await updateQuote(q.id, unlinkInput, costUser);
-    expect(unlinked.items[0]!.itemId).toBeNull();
+    expect(unlinked.items[0]!.itemId).toBe(item.id);
 
-    // Copy carries the link.
-    const relinkInput = quoteInput(customerId, year);
-    relinkInput.items[0]!.id = lineId;
-    relinkInput.items[0]!.itemId = item.id;
-    await updateQuote(q.id, relinkInput, costUser);
+    // Copy carries the link (the copy re-checks it at copy time, §7).
     const copy = await copyQuote(q.id, costUser, 1);
     expect(copy.items[0]!.itemId).toBe(item.id);
   });

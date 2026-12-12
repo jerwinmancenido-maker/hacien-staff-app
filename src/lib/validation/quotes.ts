@@ -95,16 +95,17 @@ export const itemSchema = z.object({
   qty: amount("Qty", { positive: true }),
   unit: z.string().trim().min(1, "Unit is required.").max(30),
   supplierId: optionalId,
-  /** Catalog Step 3: the picked catalog item, or null for a free-text line.
+  /** The picked / linked catalog item, or null for an unlinked line.
    * No transform here (unlike optionalId): the key must stay optional in the
    * inferred output type, or every ItemInput literal in the suite needs it. */
   itemId: z.string().trim().max(64).nullable().optional(),
   /**
-   * Catalog Step 3 + the 2026-11-09 rule (Jerwin): this object is the
-   * "Add to Items" intent marker — the editor sends it when staff used
-   * the drawer for the line. Its PRESENCE creates a catalog item on save
-   * (name = the line description) and links the line to it, even when every
-   * field is blank; ABSENT = a free-text line, no item is created.
+   * The drawer enrichment (auto-Item plan §3): the editor sends this when
+   * staff used the per-line drawer. The fields land on the Item the line
+   * CREATES on save — every unlinked line creates or links automatically
+   * since the plan reversed the 2026-11-09 free-text default; the drawer
+   * is no longer the creation trigger, and its fields never overwrite an
+   * Item the line links to.
    */
   newCatalog: z
     .object({
@@ -142,15 +143,10 @@ export const itemSchema = z.object({
   /** Explicit staff override vs the customer's usual default for this kind. */
   withholdingOverride: z.boolean().optional(),
 }).refine(
-  (v) => {
-    // An item is created exactly when the marker is present and the line is
-    // not already linked; the created item's name is the description, so it
-    // must fit the catalog name column whenever creation can happen.
-    const creates = v.newCatalog != null && !v.itemId;
-    return !creates || v.description.trim().length <= 191;
-  },
-  { message: "To save this as a catalog item, keep the description under 191 characters.", path: ["description"] },
-).refine(
+  // Auto-Item plan §1: there is deliberately no 191 refine here any more.
+  // A line whose trimmed description exceeds the Item.name column simply
+  // does not resolve (the resolver keeps it as text and names it in a
+  // notice); it never rejects the save.
   (v) => v.isLot !== true || (v.components != null && v.components.length >= 1),
   { message: "A lot line needs at least one component.", path: ["components"] },
 ).refine(

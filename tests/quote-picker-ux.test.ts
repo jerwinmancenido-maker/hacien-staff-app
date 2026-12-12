@@ -46,10 +46,11 @@ describe("picker has an inline add-new-item row", () => {
     expect(pickerBox).toContain("pickerQuery.trim()");
   });
 
-  it("still offers the matches list and the free-text empty state", () => {
+  it("still offers the matches list and the auto-add empty state", () => {
     expect(pickerBox).toContain("applyCatalogPick(line, r)");
     expect(pickerBox).toContain("No item found for");
-    expect(pickerBox).toContain("this saves as a free-text line.");
+    expect(pickerBox).toContain("Not in the catalog yet — it will be added to Items when the quote saves.");
+    expect(pickerBox).not.toContain("this saves as a free-text line.");
   });
 });
 

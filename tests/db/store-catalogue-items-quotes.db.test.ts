@@ -246,44 +246,47 @@ describe.skipIf(!hasDb)("Store catalogue PR 1 — quotes create path", () => {
     expect(items).toHaveLength(1);
   });
 
-  it("diverging lines: unconfirmed saves nothing; confirmed saves whole with the audit marker on the created Item", async () => {
+  it("diverging lines save whole with NO confirmation (auto-Item plan §3): the first line's fields win, later lines link and their differing fields are discarded", async () => {
     const admin = await makeUser("costs");
     const customer = await makeCustomer();
     const year = await freshYear();
     const sku = `DIVERGE-${tag()}`;
     const first = newCatalogLine(sku);
     const second = newCatalogLine(sku, { description: first.description, newCatalog: { brand: "OtherBrand", model: "Q1", category: "Tools", sku, details: "" } });
-    await expect(
-      createQuote(quoteInput(customer.id, year, { items: [first, second] as never }), admin),
-    ).rejects.toThrow(new RegExp(`${sku}.*brand`));
-    expect(await db.item.findMany({ where: { sku } })).toHaveLength(0);
-    const quote = await createQuote(quoteInput(customer.id, year, { items: [first, second] as never }), admin, {
-      confirmedSkuDivergences: new Map([[sku.toLowerCase(), ["brand"]]]),
-    });
+    // No confirmation exists any more: the save just succeeds.
+    const quote = await createQuote(quoteInput(customer.id, year, { items: [first, second] as never }), admin);
     const lines = await db.quoteItem.findMany({ where: { quoteId: quote.id }, orderBy: { sortOrder: "asc" } });
     expect(lines[1]!.itemId).toBe(lines[0]!.itemId);
     const item = await db.item.findUnique({ where: { id: lines[0]!.itemId! } });
+    // The first line's fields win; the second line's differing brand was discarded.
     expect(item!.brand).toBe("Acme");
+    expect(await db.item.findMany({ where: { sku } })).toHaveLength(1);
+    // The old divergence marker is gone with the gate.
     const audit = await db.auditLog.findMany({ where: { entityType: "Item", entityId: item!.id, action: "create" } });
     const marker = audit.find((a) => (a.after as { skuDivergenceWarningConfirmed?: unknown } | null)?.skuDivergenceWarningConfirmed);
-    expect(marker).toBeDefined();
-    const note = (marker!.after as { skuDivergenceWarningConfirmed: { sku: string; fields: string[] } }).skuDivergenceWarningConfirmed;
-    expect(note.sku).toBe(sku);
-    expect(note.fields).toContain("brand");
+    expect(marker).toBeUndefined();
   });
 
-  it("divergence on category alone, and on kind alone, is also caught (the field list is a rule)", async () => {
+  it("divergence on category alone, and on kind alone, also saves whole (auto-Item plan §3 grouping)", async () => {
     const admin = await makeUser("costs");
     const customer = await makeCustomer();
     const year = await freshYear();
     const skuA = `DIVCAT-${tag()}`;
     const a1 = newCatalogLine(skuA);
     const a2 = newCatalogLine(skuA, { description: a1.description, newCatalog: { brand: "Acme", model: "Q1", category: "Garden", sku: skuA, details: "" } });
-    await expect(createQuote(quoteInput(customer.id, year, { items: [a1, a2] as never }), admin)).rejects.toThrow(/category/);
+    const quoteA = await createQuote(quoteInput(customer.id, year, { items: [a1, a2] as never }), admin);
+    const linesA = await db.quoteItem.findMany({ where: { quoteId: quoteA.id }, orderBy: { sortOrder: "asc" } });
+    expect(linesA[1]!.itemId).toBe(linesA[0]!.itemId);
+    const itemA = await db.item.findUnique({ where: { id: linesA[0]!.itemId! } });
+    expect(itemA!.category).toBe("Tools");
     const skuB = `DIVKIND-${tag()}`;
     const b1 = newCatalogLine(skuB);
     const b2 = newCatalogLine(skuB, { description: b1.description, kind: "SERVICES" });
-    await expect(createQuote(quoteInput(customer.id, year, { items: [b1, b2] as never }), admin)).rejects.toThrow(/kind/);
+    const quoteB = await createQuote(quoteInput(customer.id, year, { items: [b1, b2] as never }), admin);
+    const linesB = await db.quoteItem.findMany({ where: { quoteId: quoteB.id }, orderBy: { sortOrder: "asc" } });
+    expect(linesB[1]!.itemId).toBe(linesB[0]!.itemId);
+    const itemB = await db.item.findUnique({ where: { id: linesB[0]!.itemId! } });
+    expect(itemB!.kind).toBe("GOODS");
   });
 
   it("two SKU-less new-product lines each create their own Item, ungrouped", async () => {

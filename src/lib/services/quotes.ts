@@ -5,10 +5,7 @@
 import { Prisma, type Quote, type QuoteItem, type QuoteItemComponent } from "@prisma/client";
 import { db, type Tx } from "../db";
 import { writeAudit } from "../audit";
-import { duplicateConfirmNote, type NameMatch } from "../duplicates";
 import { resolveBusinessForWrite } from "./businesses";
-import { ensureAutoDraft } from "../store-catalogue/auto-draft";
-import { computeSkuDivergences, sameFieldSet, skuLineFields } from "../store-catalogue/divergence";
 import { addDays, manilaToday } from "../format";
 import { assertCan, assertCanApprove, assertCanVoid, can, canSeeCosts, type PermissionUser } from "../permissions";
 import { getSettingsSnapshot, getSettingsVersion } from "../settings";
@@ -45,6 +42,8 @@ import {
   type QuoteInput,
 } from "../validation/quotes";
 import { buildWithholdingSnapshot, listWithholdingRates, snapshotList } from "./withholding";
+import type { ResolutionNotice } from "../quotes/catalog-resolution";
+import { resolveQuoteCatalog, type ResolvedLine } from "./quote-catalog";
 import { notifyOrderConfirmed } from "../messaging/order-text-triggers";
 import { notifyQuoteApproved, notifySalesOrderConfirmed } from "./alerts";
 import { notifyPushForSection } from "./push";
@@ -54,6 +53,36 @@ import { autoCloseReminders } from "./reminders";
 export type DocActor = PermissionUser & { id: string };
 
 type QuoteWithItems = Quote & { items: (QuoteItem & { components?: QuoteItemComponent[] })[] };
+
+export type { ResolutionNotice } from "../quotes/catalog-resolution";
+
+/**
+ * The save result of create/update/copy (auto-Item plan §2): the quote
+ * plus the non-blocking resolution notices the save produced (created
+ * products, possible duplicates, multi-matches, over-191 lines, dropped
+ * links). The notices are shown with the saved quote; they are not
+ * persisted on it.
+ */
+export type QuoteSaveResult = QuoteWithItems & { resolutionNotices: ResolutionNotice[] };
+
+/**
+ * Fold the resolver's outcome back onto the input lines (§1/§7): each
+ * line's itemId is REPLACED by the resolved id (a resolved link, a fresh
+ * link, a creation, or null for a lot / over-191 line), and each lot
+ * component's itemId likewise. The planner then stores exactly what it
+ * is given — its contract is unchanged (§6).
+ */
+function applyResolution(inputs: readonly ItemInput[], resolved: readonly ResolvedLine[]): ItemInput[] {
+  return inputs.map((inp, idx) => {
+    const r = resolved[idx];
+    if (!r) return inp;
+    return {
+      ...inp,
+      itemId: r.itemId,
+      components: inp.components?.map((c, ci) => ({ ...c, itemId: r.components[ci] ?? null })),
+    };
+  });
+}
 
 export const EDITABLE_QUOTE_STATUSES = ["DRAFT", "SENT"] as const;
 
@@ -221,143 +250,6 @@ export async function checkItems(items: readonly Pick<ItemInput, "itemId">[]) {
   if (found !== ids.length) throw new DocRuleError("One of the linked products no longer exists. Pick again.", "items");
 }
 
-/**
- * Catalog Step 3 + the 2026-11-09 rule (Jerwin): a line carrying the
- * "Add to Items" marker (newCatalog present, no link yet) gets a catalog
- * item created in the same transaction, and the line links to it — even
- * when every drawer field is blank, because using the drawer IS the intent.
- * Lines without the marker stay free-text. Returns the item id per input
- * index (null = no link). Runs inside the quote transaction so a failed
- * save never leaves an orphan catalog row.
- */
-async function resolveNewCatalogItems(
-  tx: Tx,
-  inputs: readonly ItemInput[],
-  opts?: {
-    actorId?: string;
-    confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]>;
-    /** SKU-keyed (lowercase) confirmed divergences from the action layer's
-     * gate: skuKey -> the differing Item-defining fields that were shown. */
-    confirmedSkuDivergences?: ReadonlyMap<string, readonly string[]>;
-  },
-): Promise<(string | null)[]> {
-  const blankToNull = (v: string | null | undefined) => (v == null || v === "" ? null : v);
-  // Catalogue plan §3.4 (G1 + the intra-save and divergence rules): the
-  // service re-verifies divergence inside the transaction — an unconfirmed
-  // divergence that reaches here is refused, never minted.
-  const divergenceLines = inputs
-    .filter((i) => !i.itemId && i.newCatalog)
-    .map((i) => ({
-      sku: blankToNull(i.newCatalog!.sku),
-      fields: skuLineFields({
-        name: i.description,
-        brand: i.newCatalog!.brand,
-        model: i.newCatalog!.model,
-        category: i.newCatalog!.category,
-        unit: i.unit,
-        kind: i.kind,
-        details: i.newCatalog!.details,
-      }),
-    }));
-  const divergences = computeSkuDivergences(divergenceLines);
-  for (const d of divergences) {
-    // The confirmation is bound to the field set that was DISPLAYED for
-    // this SKU (review round 1, fix 7): a SKU that now diverges on a new
-    // field is not covered by the old confirmation and is refused here —
-    // the warning must be shown again.
-    const confirmedFields = opts?.confirmedSkuDivergences?.get(d.skuKey);
-    if (!confirmedFields || !sameFieldSet(confirmedFields, d.fields)) {
-      throw new DocRuleError(
-        `SKU ${d.sku}: the new-product lines with this SKU differ on ${d.fields.join(", ")}. Confirm the difference to save — the first line's details will be used for the new Item.`,
-        "items",
-      );
-    }
-  }
-  const divergenceByKey = new Map(divergences.map((d) => [d.skuKey, d]));
-
-  const out: (string | null)[] = [];
-  const groupItemBySku = new Map<string, string>();
-  const createdThisSave = new Set<string>();
-  for (const [index, input] of inputs.entries()) {
-    if (input.itemId) {
-      out.push(input.itemId);
-      continue;
-    }
-    if (!input.newCatalog) {
-      out.push(null);
-      continue;
-    }
-    const nc = input.newCatalog!;
-    const sku = blankToNull(nc.sku);
-    const skuKey = sku ? sku.toLowerCase() : null;
-    // Intra-save grouping: later lines of a SKU group resolve to the Item
-    // the first line created — one product, not a collision.
-    if (skuKey && groupItemBySku.has(skuKey)) {
-      out.push(groupItemBySku.get(skuKey)!);
-      continue;
-    }
-    if (sku) {
-      // The assertion judges against Items that existed before this save
-      // began (ids minted by this save are excluded).
-      const holder = await tx.item.findFirst({
-        where: {
-          sku: { equals: sku },
-          ...(createdThisSave.size ? { NOT: { id: { in: [...createdThisSave] } } } : {}),
-        },
-        select: { name: true },
-      });
-      if (holder) {
-        throw new DocRuleError(`SKU ${sku} is already used by ${holder.name}. Pick a different SKU, or use that product instead.`, "items");
-      }
-    }
-    const created = await tx.item.create({
-      data: {
-        name: input.description.trim(),
-        brand: blankToNull(nc.brand),
-        model: blankToNull(nc.model),
-        category: blankToNull(nc.category),
-        sku,
-        unit: input.unit.trim(),
-        kind: input.kind,
-        details: blankToNull(nc.details),
-        // The price just quoted becomes the product's default, so the next
-        // quote pre-fills it instead of starting blank (2026-11-08).
-        defaultUnitPrice: input.unitPrice,
-      },
-    });
-    createdThisSave.add(created.id);
-    if (skuKey) groupItemBySku.set(skuKey, created.id);
-    // Finding 1364 + the divergence gate: a save confirmed past either
-    // warning records it on the created Item's create audit row (the
-    // unconfirmed paths never reach here — both layers refuse first).
-    const confirmed = opts?.confirmedItemDuplicates?.get(index);
-    const divergence = skuKey ? divergenceByKey.get(skuKey) : undefined;
-    const confirmedFields = divergence ? opts?.confirmedSkuDivergences?.get(divergence.skuKey) : undefined;
-    const divergenceConfirmed =
-      divergence && confirmedFields && sameFieldSet(confirmedFields, divergence.fields) ? divergence : undefined;
-    if (opts?.actorId && (confirmed || divergenceConfirmed)) {
-      await writeAudit(tx, {
-        userId: opts.actorId,
-        entityType: "Item",
-        entityId: created.id,
-        action: "create",
-        after: {
-          ...created,
-          ...(confirmed ? { duplicateNameWarningConfirmed: duplicateConfirmNote(confirmed) } : {}),
-          ...(divergenceConfirmed
-            ? { skuDivergenceWarningConfirmed: { sku: divergenceConfirmed.sku, fields: divergenceConfirmed.fields } }
-            : {}),
-        },
-      });
-    }
-    // Detail plan §4: a quote-created GOODS Item also gets its unpublished
-    // catalogue draft in the same transaction (SERVICES never does).
-    if (opts?.actorId) await ensureAutoDraft(tx, created, opts.actorId);
-    out.push(created.id);
-  }
-  return out;
-}
-
 /** Suppliers on items must exist (only cost users can set them). */
 export async function checkSuppliers(items: readonly Pick<ItemInput, "supplierId">[]) {
   const ids = [...new Set(items.map((i) => i.supplierId).filter((v): v is string => !!v))];
@@ -392,11 +284,7 @@ async function resolveDeliveryPick(customerId: string, addressId: string) {
 // Create / edit
 // ---------------------------------------------------------------------------
 
-export async function createQuote(
-  input: QuoteInput,
-  actor: DocActor,
-  opts?: { confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]>; confirmedSkuDivergences?: ReadonlyMap<string, readonly string[]> },
-): Promise<QuoteWithItems> {
+export async function createQuote(input: QuoteInput, actor: DocActor): Promise<QuoteSaveResult> {
   assertCan(actor, "edit_data");
   const withCosts = canSeeCosts(actor);
   const snap = await getSettingsSnapshot();
@@ -457,14 +345,11 @@ export async function createQuote(
   const createdQuote = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       const number = await allocateDocNumber(tx, "QUOTE", year, format);
-      // New-catalog lines get their item created here; planned items share
-      // input order, so the resolved ids line up by index.
-      const catalogIds = await resolveNewCatalogItems(tx, input.items, {
-        actorId: actor.id,
-        confirmedItemDuplicates: opts?.confirmedItemDuplicates,
-        confirmedSkuDivergences: opts?.confirmedSkuDivergences,
-      });
-      const quote = await tx.quote.create({
+      // Auto-Item plan §1/§7: the quote row exists first so resolution
+      // markers can name it; every line then resolves inside this same
+      // transaction (link, create, or stay text) and the planned items
+      // are written with the resolved ids.
+      const quoteRow = await tx.quote.create({
         data: {
           number,
           businessId,
@@ -490,21 +375,30 @@ export async function createQuote(
           createdById: actor.id,
           preparedById,
           updatedById: actor.id,
-          items: {
-            create: items.map((p, idx) => ({
-              ...itemData(p),
-              isLot: p.isLot,
-              itemId: catalogIds[idx] ?? p.itemId,
-              components: p.isLot
-                ? { create: p.components.map((c, ci) => ({ ...componentData(c), sortOrder: ci + 1 })) }
-                : undefined,
-            })),
-          },
         },
-        include: { items: true },
       });
+      const { resolved, notices } = await resolveQuoteCatalog(tx, input.items, { actorId: actor.id, quoteId: quoteRow.id });
+      const { items: planned } = planItems([], applyResolution(input.items, resolved), withCosts, {
+        lots: true,
+        withholdingPicks: pickSnapshots,
+        reapplyWithholding: input.reapplyWithholding === true || input.items.every((i) => i.withholdingRate === undefined),
+      });
+      for (const p of planned) {
+        await tx.quoteItem.create({
+          data: {
+            ...itemData(p),
+            quoteId: quoteRow.id,
+            isLot: p.isLot,
+            itemId: p.itemId,
+            components: p.isLot
+              ? { create: p.components.map((c, ci) => ({ ...componentData(c), sortOrder: ci + 1 })) }
+              : undefined,
+          },
+        });
+      }
+      const quote = await tx.quote.findUniqueOrThrow({ where: { id: quoteRow.id }, include: { items: true } });
       await writeAudit(tx, { userId: actor.id, entityType: "Quote", entityId: quote.id, action: "create", after: quoteAudit(quote) });
-      return quote;
+      return { ...quote, resolutionNotices: notices };
     }, DOC_TX),
   );
   // Phase 3 P3-E (#64): a quote created already waiting for approval
@@ -526,7 +420,7 @@ export async function createQuote(
  * A new revision also stamps `revisionChainId` (the chain's Rev 1 quote
  * id) so the quote page can link the whole revision chain (Phase 2 #5).
  */
-export async function copyQuote(id: string, actor: DocActor, revision: number): Promise<QuoteWithItems> {
+export async function copyQuote(id: string, actor: DocActor, revision: number): Promise<QuoteSaveResult> {
   assertCan(actor, "edit_data");
   const original = await db.quote.findUnique({
     where: { id },
@@ -548,7 +442,10 @@ export async function copyQuote(id: string, actor: DocActor, revision: number): 
   const createdCopy = await withTxRetry(() =>
     db.$transaction(async (tx) => {
       const number = await allocateDocNumber(tx, "QUOTE", year, format);
-      const copy = await tx.quote.create({
+      // Auto-Item plan §7: a copy is a create — its lines resolve at copy
+      // time against the catalogue as it stands now, so the copy row
+      // exists first and the lines are written with the resolved ids.
+      const copyRow = await tx.quote.create({
         data: {
           number,
           revision,
@@ -592,44 +489,64 @@ export async function copyQuote(id: string, actor: DocActor, revision: number): 
           createdById: actor.id,
           preparedById: actor.id,
           updatedById: actor.id,
-          items: {
-            create: original.items.map((item) => ({
-              sortOrder: item.sortOrder,
-              description: item.description,
-              kind: item.kind,
-              qty: item.qty,
-              unit: item.unit,
-              supplierId: item.supplierId,
-              itemId: item.itemId,
-              isLot: item.isLot,
-              components: item.isLot
-                ? {
-                    create: (item.components ?? []).map((c) => ({
-                      sortOrder: c.sortOrder,
-                      itemId: c.itemId,
-                      description: c.description,
-                      qty: c.qty,
-                      unit: c.unit,
-                      supplierId: c.supplierId,
-                      unitCost: c.unitCost,
-                    })),
-                  }
-                : undefined,
-              supplierUnitCost: item.supplierUnitCost,
-              unitPrice: item.unitPrice,
-              total: item.total,
-              supplierTotal: item.supplierTotal,
-              margin: item.margin,
-              withholdingRate: item.withholdingRate,
-              withholdingAtc: item.withholdingAtc,
-              withholdingOverride: item.withholdingOverride,
-            })),
-          },
         },
-        include: { items: true },
       });
+      const { resolved, notices } = await resolveQuoteCatalog(
+        tx,
+        original.items.map((item) => ({
+          itemId: item.itemId,
+          description: item.description,
+          kind: item.kind,
+          unit: item.unit,
+          unitPrice: money(item.unitPrice),
+          isLot: item.isLot,
+          components: (item.components ?? []).map((c) => ({
+            itemId: c.itemId,
+            description: c.description,
+            unit: c.unit,
+          })),
+        })),
+        { actorId: actor.id, quoteId: copyRow.id },
+      );
+      for (const [idx, item] of original.items.entries()) {
+        await tx.quoteItem.create({
+          data: {
+            quoteId: copyRow.id,
+            sortOrder: item.sortOrder,
+            description: item.description,
+            kind: item.kind,
+            qty: item.qty,
+            unit: item.unit,
+            supplierId: item.supplierId,
+            itemId: resolved[idx]?.itemId ?? null,
+            isLot: item.isLot,
+            components: item.isLot
+              ? {
+                  create: (item.components ?? []).map((c, ci) => ({
+                    sortOrder: c.sortOrder,
+                    itemId: resolved[idx]?.components[ci] ?? null,
+                    description: c.description,
+                    qty: c.qty,
+                    unit: c.unit,
+                    supplierId: c.supplierId,
+                    unitCost: c.unitCost,
+                  })),
+                }
+              : undefined,
+            supplierUnitCost: item.supplierUnitCost,
+            unitPrice: item.unitPrice,
+            total: item.total,
+            supplierTotal: item.supplierTotal,
+            margin: item.margin,
+            withholdingRate: item.withholdingRate,
+            withholdingAtc: item.withholdingAtc,
+            withholdingOverride: item.withholdingOverride,
+          },
+        });
+      }
+      const copy = await tx.quote.findUniqueOrThrow({ where: { id: copyRow.id }, include: { items: true } });
       await writeAudit(tx, { userId: actor.id, entityType: "Quote", entityId: copy.id, action: "create", after: quoteAudit(copy) });
-      return copy;
+      return { ...copy, resolutionNotices: notices };
     }, DOC_TX),
   );
   // Phase 3 P3-E (#64): a copy/revision that starts out waiting for
@@ -640,12 +557,7 @@ export async function copyQuote(id: string, actor: DocActor, revision: number): 
   return createdCopy;
 }
 
-export async function updateQuote(
-  id: string,
-  input: QuoteInput,
-  actor: DocActor,
-  opts?: { confirmedItemDuplicates?: ReadonlyMap<number, NameMatch[]>; confirmedSkuDivergences?: ReadonlyMap<string, readonly string[]> },
-): Promise<QuoteWithItems> {
+export async function updateQuote(id: string, input: QuoteInput, actor: DocActor): Promise<QuoteSaveResult> {
   assertCan(actor, "edit_data");
   const withCosts = canSeeCosts(actor);
   const current = await db.quote.findUnique({ where: { id } });
@@ -717,13 +629,12 @@ export async function updateQuote(
         withholdingAtc: i.withholdingAtc,
         withholdingOverride: i.withholdingOverride,
       }));
-      // New-catalog lines get their item created here, before planning.
-      const catalogIds = await resolveNewCatalogItems(tx, input.items, {
-        actorId: actor.id,
-        confirmedItemDuplicates: opts?.confirmedItemDuplicates,
-        confirmedSkuDivergences: opts?.confirmedSkuDivergences,
-      });
-      const inputsWithCatalog = input.items.map((inp, idx) => ({ ...inp, itemId: catalogIds[idx] ?? inp.itemId ?? null }));
+      // Auto-Item plan §1/§7: every submitted line resolves here, before
+      // planning — stored links are re-checked, unlinked lines link or
+      // create, and dropped/removed lines are simply never submitted, so
+      // they never resolve.
+      const { resolved, notices } = await resolveQuoteCatalog(tx, input.items, { actorId: actor.id, quoteId: id });
+      const inputsWithCatalog = applyResolution(input.items, resolved);
       const existingPick = parseWithholdingPick(before.withholdingPick);
       const pick = resolveWithholdingPickInput(input, existingPick);
       const pickSnapshots = await resolvePickSnapshots(pick);
@@ -895,7 +806,7 @@ export async function updateQuote(
             : {}),
         },
       });
-      return after;
+      return { ...after, resolutionNotices: notices };
     }, DOC_TX),
   );
   // Phase 3 P3-E (#64): a money edit that sends a decided quote BACK

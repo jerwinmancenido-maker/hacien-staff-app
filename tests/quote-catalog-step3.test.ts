@@ -9,7 +9,7 @@ import { itemSchema } from "@/lib/validation/quotes";
 import { itemData, planItems } from "@/lib/quotes/items";
 
 describe("catalog Step 3: picker, drawer and catalog link", () => {
-  it("a line typed with catalog fields needs a description that fits a catalog name", () => {
+  it("a line's description is never rejected for length — the 191 rule lives in the resolver, not the schema (auto-Item plan §1)", () => {
     const base = {
       id: null,
       description: "Short name",
@@ -22,19 +22,18 @@ describe("catalog Step 3: picker, drawer and catalog link", () => {
     };
     const withFields = { ...base, newCatalog: { brand: "Acme", model: "X", category: "", sku: "", details: "" } };
     expect(itemSchema.safeParse(withFields).success).toBe(true);
+    // Since the plan reversed the free-text default (2026-12-12), a long
+    // description no longer fails validation in ANY combination: the
+    // save succeeds and the resolver keeps the line as text instead
+    // (pinned behaviourally in tests/db/quote-auto-item.db.test.ts).
     const long = { ...withFields, description: "x".repeat(192) };
-    const parsed = itemSchema.safeParse(long);
-    expect(parsed.success).toBe(false);
-    if (!parsed.success) expect(parsed.error.issues[0]!.message).toContain("191");
+    expect(itemSchema.safeParse(long).success).toBe(true);
     const plain = { ...base, description: "x".repeat(500) };
     expect(itemSchema.safeParse(plain).success).toBe(true);
-    // 2026-11-09: an all-blank marker still creates the item on save, so the
-    // 191-char name guard applies to it too; a short description passes.
     const blankMarker = { ...base, newCatalog: { brand: "", model: "", category: "", sku: "", details: "" } };
     expect(itemSchema.safeParse(blankMarker).success).toBe(true);
     const blankLong = { ...blankMarker, description: "x".repeat(192) };
-    expect(itemSchema.safeParse(blankLong).success).toBe(false);
-    // A linked line never creates, so its long description is fine.
+    expect(itemSchema.safeParse(blankLong).success).toBe(true);
     const linkedLong = { ...blankMarker, itemId: "item-1", description: "x".repeat(500) };
     expect(itemSchema.safeParse(linkedLong).success).toBe(true);
   });
@@ -60,15 +59,16 @@ describe("catalog Step 3: picker, drawer and catalog link", () => {
     expect(editor).toContain("/api/items/search?q=");
     expect(editor).toContain("Open in catalog");
     expect(editor).toContain("itemId: i.itemId");
-    // 2026-11-09: the payload sends the marker whenever the drawer marked
-    // the line — blank fields still create the item (the old
-    // "newCatalog: hasCatalogFields" gate is gone).
+    // The payload sends the enrichment whenever the drawer marked the
+    // line (auto-Item plan §3: the fields land on the Item the line
+    // creates; creation itself is automatic for every unlinked line).
     expect(editor).toContain("newCatalog: nc");
     expect(editor).not.toContain("hasCatalogFields");
     // Opening the drawer is what sets the marker.
     expect(editor).toContain("line.newCatalog == null");
     expect(editor).toContain("No item found for");
-    expect(editor).toContain("this saves as a free-text line.");
+    expect(editor).toContain("Not in the catalog yet — it will be added to Items when the quote saves.");
+    expect(editor).not.toContain("this saves as a free-text line.");
   });
 
   it("the search and item routes exist and are staff-only", () => {

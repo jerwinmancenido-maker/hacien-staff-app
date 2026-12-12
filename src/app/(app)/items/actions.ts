@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { requireActionPermission } from "@/lib/auth/current-user";
 import { runAction } from "@/lib/actions";
 import { itemSchema } from "@/lib/validation/items";
-import { saveItem, setItemActiveWithReport } from "@/lib/services/items";
+import { saveItem, setItemActive, setItemActiveWithReport } from "@/lib/services/items";
+import { reviewDuplicatePair } from "@/lib/services/item-duplicates";
 import { storeCatalogueService } from "@/lib/store-catalogue";
 import { websiteOffConfirm } from "@/lib/store-catalogue/panel-state";
 import { db } from "@/lib/db";
@@ -172,4 +173,28 @@ export async function setItemWebsiteIntentFromListAction(
   confirmedKind: string | null = null,
 ): Promise<FormState> {
   return setItemWebsiteIntent(itemId, on, "list", confirmedKind);
+}
+
+/** Possible duplicates (auto-Item plan §2): keep both — records the pair review. */
+export async function keepDuplicatePairAction(form: FormData): Promise<void> {
+  await runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    await reviewDuplicatePair(str(form, "hostItemId"), str(form, "otherItemId"), "keep-both", user.id);
+    revalidatePath("/items/duplicates");
+    return { ok: true };
+  });
+}
+
+/** Possible duplicates (§2): deactivate the duplicate, then record the pair review. */
+export async function deactivateDuplicateItemAction(form: FormData): Promise<void> {
+  await runAction(async () => {
+    const user = await requireActionPermission("edit_data");
+    const hostItemId = str(form, "hostItemId");
+    const otherItemId = str(form, "otherItemId");
+    await setItemActive(str(form, "itemId"), false, user.id);
+    await reviewDuplicatePair(hostItemId, otherItemId, "deactivated", user.id);
+    revalidatePath("/items/duplicates");
+    revalidatePath("/items");
+    return { ok: true };
+  });
 }

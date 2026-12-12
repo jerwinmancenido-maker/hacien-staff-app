@@ -927,10 +927,10 @@ export function QuoteEditor({
     setDrawerFor(line.key);
     if (!line.itemId) {
       setDrawerItem(null);
-      // 2026-11-09 (Jerwin): opening "Add to Items" IS the intent — mark
-      // the line so saving the quote creates the catalog item even if every
-      // drawer field stays blank. Free-text lines never open the drawer and
-      // stay out of the catalog.
+      // Auto-Item plan §3 (2026-12-12, reversing the 2026-11-09 default):
+      // every unlinked line creates or links on save; opening the drawer
+      // now only marks the line as carrying enrichment details for the
+      // Item it creates. The marker is still set on open.
       if (line.newCatalog == null) {
         setItem(line.key, { newCatalog: { brand: "", model: "", category: "", sku: "", details: "" } });
       }
@@ -1029,7 +1029,7 @@ export function QuoteEditor({
         ) : pickerFailed ? (
           <div className="small muted">Search failed, try again.</div>
         ) : pickerResults.length === 0 ? (
-          <div className="small muted">No item found for “{q}” — this saves as a free-text line.</div>
+          <div className="small muted">No item found for “{q}”. Not in the catalog yet — it will be added to Items when the quote saves.</div>
         ) : (
           <ul className="plain-list">
             {pickerResults.map((r, ix) => {
@@ -1123,7 +1123,7 @@ export function QuoteEditor({
       return (
         <div className="quote-ln-meta-line">
           <button type="button" className="btn-link quote-linked" onClick={() => openDrawer(line)}>
-            + New item — will be added to Items when saved{line.newCatalog.sku ? ` · SKU ${line.newCatalog.sku}` : ""}
+            New product — the details you added will be saved with it.{line.newCatalog.sku ? ` · SKU ${line.newCatalog.sku}` : ""}
           </button>
         </div>
       );
@@ -1325,8 +1325,8 @@ export function QuoteEditor({
       withholdingAtc: i.withholdingAtc,
       withholdingOverride: i.withholdingOverride,
       itemId: i.itemId,
-      // The marker goes whenever the drawer marked the line (2026-11-09):
-      // blank fields still create the item on save.
+      // The enrichment goes whenever the drawer marked the line: its
+      // fields land on the Item the line creates on save (§3).
       newCatalog: nc
         ? { brand: nc.brand, model: nc.model, category: nc.category, sku: nc.sku, details: nc.details }
         : undefined,
@@ -2120,7 +2120,7 @@ export function QuoteEditor({
                                       placeholder="Product or service inside the lot"
                                       onChange={(ev) => {
                                         const v = ev.target.value;
-                                        setComponent(i.key, c.key, { description: v, itemId: null });
+                                        setComponent(i.key, c.key, { description: v });
                                         if (v.trim().length >= 2) {
                                           setCompPicker({ lineKey: i.key, compKey: c.key, query: v, results: compPicker && compPicker.compKey === c.key ? compPicker.results : [], failed: false, attempt: compPicker && compPicker.compKey === c.key ? compPicker.attempt : 0, active: 0 });
                                         } else if (compPicker?.compKey === c.key) {
@@ -2555,7 +2555,7 @@ export function QuoteEditor({
                                       placeholder="Product or service inside the lot"
                                       onChange={(ev) => {
                                         const v = ev.target.value;
-                                        setComponent(i.key, c.key, { description: v, itemId: null });
+                                        setComponent(i.key, c.key, { description: v });
                                         if (v.trim().length >= 2) {
                                           setCompPicker({ lineKey: i.key, compKey: c.key, query: v, results: compPicker && compPicker.compKey === c.key ? compPicker.results : [], failed: false, attempt: compPicker && compPicker.compKey === c.key ? compPicker.attempt : 0, active: 0 });
                                         } else if (compPicker?.compKey === c.key) {

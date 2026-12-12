@@ -2,6 +2,9 @@
 // persists its components and costs the line from them; editing replaces
 // the component set (soft-remove, never delete); copying a quote carries
 // the components along.
+// Auto-Item plan §4 (2026-12-12) — CHANGED ASSUMPTION, stated openly:
+// components now RESOLVE on save (link or create an Item each), so the
+// stored components below carry itemIds; the lot line itself never does.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { copyQuote, createQuote, updateQuote, type DocActor } from "@/lib/services/quotes";
@@ -57,6 +60,13 @@ describe("lot quote lines (db)", () => {
     expect(item.supplierTotal.toFixed(2)).toBe("400000.00");
     expect(item.margin.toFixed(2)).toBe("200000.00");
     expect(item.supplierUnitCost.toFixed(2)).toBe("0.00");
+    // §4: the lot line itself never resolves; each component does.
+    expect(item.itemId).toBeNull();
+    expect(item.components[0]!.itemId).toBeTruthy();
+    expect(item.components[1]!.itemId).toBeTruthy();
+    const compItem = await db.item.findUnique({ where: { id: item.components[0]!.itemId! } });
+    expect(compItem!.name).toBe("GCP subscription");
+    expect(compItem!.defaultUnitPrice).toBeNull();
     const stored = await db.quote.findUniqueOrThrow({ where: { id: q.id } });
     expect(stored.supplierCost.toFixed(2)).toBe("400000.00");
     expect(stored.contractPrice.toFixed(2)).toBe("600000.00");
@@ -92,6 +102,11 @@ describe("lot quote lines (db)", () => {
     const item = await loadItem(copy.id);
     expect(item.isLot).toBe(true);
     expect(item.components).toHaveLength(2);
+    // §7: the copy resolves at copy time — its components link to the
+    // same Items the original's components resolved to.
+    const original = await loadItem(q.id);
+    expect(item.components[0]!.itemId).toBe(original.components[0]!.itemId);
+    expect(item.components[1]!.itemId).toBe(original.components[1]!.itemId);
     expect(item.supplierTotal.toFixed(2)).toBe("400000.00");
   });
 });

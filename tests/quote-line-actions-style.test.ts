@@ -29,8 +29,8 @@ describe("quote line has no product button row, only a quiet caption", () => {
     expect(meta).toContain("openDrawer(line)");
   });
 
-  it("a pending new product shows the will-be-added caption", () => {
-    expect(meta).toContain("will be added to Items when saved");
+  it("a line carrying drawer details shows the enrichment caption (auto-Item plan §3)", () => {
+    expect(meta).toContain("New product — the details you added will be saved with it.");
   });
 
   it("a plain free-text line renders no caption", () => {

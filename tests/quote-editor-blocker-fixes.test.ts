@@ -40,8 +40,11 @@ describe("blocker fix wiring", () => {
   });
 
   it("catalog items created from a quote line carry the line price as default", () => {
-    const start = quotesService.indexOf("async function resolveNewCatalogItems");
-    const body = quotesService.slice(start, start + 6000);
-    expect(body).toContain("defaultUnitPrice: input.unitPrice");
+    // Auto-Item plan (2026-12-12): creation moved to the quotes-only
+    // resolver in services/quote-catalog.ts; the line price still becomes
+    // the created Item's default (components are the exception — null).
+    const resolver = read("src/lib/services/quote-catalog.ts");
+    expect(resolver).toContain("defaultUnitPrice: row.component ? null : row.unitPrice");
+    expect(quotesService).not.toContain("resolveNewCatalogItems");
   });
 });
