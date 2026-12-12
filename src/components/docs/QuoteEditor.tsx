@@ -315,6 +315,7 @@ function toEditorCustomer(c: EditorCustomer | (Omit<EditorCustomer, "defaultWith
     addresses: c.addresses,
     defaultDeliveryId: c.defaultDeliveryId ?? null,
     billingText: c.billingText ?? null,
+    billingAddressIncomplete: c.billingAddressIncomplete ?? false,
   };
 }
 
@@ -1811,6 +1812,12 @@ export function QuoteEditor({
                 customer && <div className="hint">Prints the customer&apos;s default delivery address.</div>
               )}
               {customer?.billingText && <div className="hint">Billing: {customer.billingText.split("\n").join(", ")}</div>}
+              {customer?.billingAddressIncomplete && (
+                <div className="alert warn" role="note" style={{ marginTop: 6 }}>
+                  The default billing address for this customer is incomplete — street, city/municipality, province and ZIP are all needed. It prints on the quote as-is;
+                  complete it on the customer record.
+                </div>
+              )}
               {e.deliveryAddressId && <div className="error">{e.deliveryAddressId}</div>}
             </div>
             {/* No withholding row here: withholding lives only in its tab

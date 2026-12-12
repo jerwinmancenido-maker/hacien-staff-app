@@ -25,7 +25,8 @@ import { parseWithholdingPick } from "./withholding-defaults";
 import { changedSummary, lineChangesVsQuote } from "./changed";
 import { validityDaysFromDates } from "./validity";
 import { snapshotList } from "../services/withholding";
-import { customerBlockAddress } from "../services/addresses";
+import { customerBlockAddress, defaultAddress } from "../services/addresses";
+import { addressIsComplete } from "../addresses/rules";
 import { mergeCompanyLetterhead } from "../print/company";
 import { soHasRemainingToDeliver } from "../sales-orders/delivery";
 import { attachmentKindLabel } from "../attachment-kinds";
@@ -317,6 +318,11 @@ export async function getQuoteView(id: string, viewer: PermissionUser) {
   const revisionChain = buildRevisionChain(q.id, chainMembers);
   const withholding = snapshotList(q.withholding);
   const withholdingPick = parseWithholdingPick(q.withholdingPick);
+  // 134 guard: judge the default BILLING record itself (field-based rule).
+  // The OFFICE fallback inside customerBlockAddress is never judged, and a
+  // customer with no default BILLING record has nothing to judge.
+  const defaultBilling = await defaultAddress({ kind: "customer", id: q.customer.id }, "BILLING");
+  const billingAddressIncomplete = defaultBilling ? !addressIsComplete(defaultBilling) : false;
   const stored = {
     contractPrice: money(q.contractPrice),
     withholdingTotal: money(q.withholdingTotal),
@@ -363,7 +369,7 @@ export async function getQuoteView(id: string, viewer: PermissionUser) {
     deliveryAddressId: q.deliveryAddressId,
     deliveryAddressText: q.deliveryAddressText,
     voidReason: q.voidReason,
-    customer: q.customer,
+    customer: { ...q.customer, billingAddressIncomplete },
     contact: q.contact,
     withholding,
     withholdingPick,

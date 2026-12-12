@@ -45,6 +45,20 @@ export default async function Customer2307WorksheetPage({
           {sheet.receivedCount === 1 ? "certificate" : "certificates"} · {sheet.atcLineCount}{" "}
           {sheet.atcLineCount === 1 ? "ATC line" : "ATC lines"} in the table below.
         </p>
+        {sheet.missingTinRecords.length > 0 && (
+          <div className="alert warn" role="note" style={{ marginBottom: 12 }}>
+            No TIN on file for{" "}
+            {sheet.missingTinRecords.map((r, i) => (
+              <span key={r.id}>
+                {i > 0 ? ", " : ""}
+                <Link className="link" href={r.href}>
+                  {r.name}
+                </Link>
+              </span>
+            ))}{" "}
+            — these customers have 2307 rows in this period, and the filed data stays incomplete until a TIN is added to the record.
+          </div>
+        )}
 
         {sheet.rows.length === 0 ? (
           <EmptyState title="No 2307s this quarter" line={TAX_WORKSHEET_PAGES.received2307.empty} />

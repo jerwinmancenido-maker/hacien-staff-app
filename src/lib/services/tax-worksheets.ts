@@ -258,6 +258,32 @@ export async function saveTaxPaidQuarter(
   );
 }
 
+/** A payor record with rows in the period but no TIN on file (119 guard). */
+export type MissingTinRecord = { id: string; name: string; href: string };
+
+/**
+ * Distinct records that have rows in the worksheet but a blank TIN, in
+ * first-appearance order, each with its record link so two same-named
+ * records stay distinguishable. Display-only: totals and filed figures
+ * are computed from the rows exactly as before, and print/export never
+ * read this list.
+ */
+function missingTinFromRows<T extends { tin: string; name: string }>(
+  rows: readonly T[],
+  pick: (r: T) => { id: string; href: string },
+): MissingTinRecord[] {
+  const seen = new Set<string>();
+  const out: MissingTinRecord[] = [];
+  for (const r of rows) {
+    if (r.tin.trim()) continue;
+    const { id, href } = pick(r);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name: r.name, href });
+  }
+  return out;
+}
+
 export type Customer2307WorksheetRow = SawtRow & {
   id: string;
   customerId: string;
@@ -279,6 +305,8 @@ export type Customer2307Worksheet = {
   receivedCount: number;
   /** Table rows: one per ATC line (a certificate with 2 ATCs renders 2 rows). */
   atcLineCount: number;
+  /** Customers with rows in the period but a blank TIN (119 guard). */
+  missingTinRecords: MissingTinRecord[];
 };
 
 /** Customer 2307s whose collection date falls in the quarter (POSTED, amount > 0). */
@@ -366,6 +394,7 @@ export async function getCustomer2307Worksheet(
     pendingCount: rows.filter((w) => w.status !== "RECEIVED").length,
     receivedCount: rows.filter((w) => w.status === "RECEIVED").length,
     atcLineCount: mapped.length,
+    missingTinRecords: missingTinFromRows(mapped, (r) => ({ id: r.customerId, href: "/customers/" + r.customerId })),
   };
 }
 
@@ -387,6 +416,8 @@ export type SupplierEwtWorksheet = {
   quarterlyTotals: { quarter: Quarter; label: string; tax: string; base: string; count: number }[];
   totalTax: string;
   totalBase: string;
+  /** Suppliers with rows in the period but a blank TIN (119 guard). */
+  missingTinRecords: MissingTinRecord[];
 };
 
 /**
@@ -492,6 +523,7 @@ export async function getSupplierEwtWorksheet(
     quarterlyTotals,
     totalTax: sumPesos(rows.map((r) => r.tax)),
     totalBase: sumPesos(rows.map((r) => r.base)),
+    missingTinRecords: missingTinFromRows(rows, (r) => ({ id: r.supplierId, href: "/suppliers/" + r.supplierId })),
   };
 }
 

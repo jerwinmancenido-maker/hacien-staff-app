@@ -40,3 +40,35 @@ export const SUPPLIER_MAIN_KINDS: readonly AddressKindValue[] = ["OFFICE", "BILL
 export function supplierAddressError(active: readonly { kind: AddressKindValue }[]): string | null {
   return active.some((a) => SUPPLIER_MAIN_KINDS.includes(a.kind)) ? null : "A supplier needs at least one office or billing address.";
 }
+
+/** The fields the completeness rule reads (barangay is NOT one of them). */
+export type AddressCompletenessFields = {
+  street?: string | null;
+  cityMunicipality?: string | null;
+  province?: string | null;
+  zip?: string | null;
+};
+
+const REQUIRED_ADDRESS_FIELDS = [
+  ["street", "street"],
+  ["cityMunicipality", "city/municipality"],
+  ["province", "province"],
+  ["zip", "ZIP"],
+] as const;
+
+/**
+ * The app completeness rule for one address record, field-based: street,
+ * city/municipality, province and ZIP all non-empty (trimmed); barangay
+ * is optional and never judged. This is the same rule the quote-flow
+ * customer create applies (create-customer-action: an address counts as
+ * complete when street, city, province and ZIP are all filled). Returns
+ * the human labels of the missing fields, in form order.
+ */
+export function addressMissingFields(a: AddressCompletenessFields): string[] {
+  return REQUIRED_ADDRESS_FIELDS.filter(([key]) => !(a[key] ?? "").trim()).map(([, label]) => label);
+}
+
+/** True when the record passes the completeness rule above. */
+export function addressIsComplete(a: AddressCompletenessFields): boolean {
+  return addressMissingFields(a).length === 0;
+}
