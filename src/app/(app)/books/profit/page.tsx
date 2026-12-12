@@ -7,6 +7,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { BooksBanner } from "@/components/books/BooksBanner";
 import { BooksNav } from "@/components/books/BooksNav";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { BookIcon } from "@/components/Icons";
 
 /** YMD string -> settled date style, via the shared formatDate() (the local day() wrapper pattern). */
 const day = (ymdStr: string) => (ymdStr ? formatDate(new Date(`${ymdStr}T00:00:00.000Z`)) : ymdStr);
@@ -84,7 +85,7 @@ export default async function MonthlyProfitPage({ searchParams }: { searchParams
         </div>
         <h2 style={{ marginTop: 0 }}>Margin by deal</h2>
         {report.deals.length === 0 ? (
-          <EmptyState line={`No sales orders dated in ${month}.`} />
+          <EmptyState icon={<BookIcon size={20} />} line={`No sales orders dated in ${month}.`} />
         ) : (
           <div className="table-wrap">
             <table className="list" aria-label="Margin by deal">

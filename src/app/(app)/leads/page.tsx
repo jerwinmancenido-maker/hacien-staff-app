@@ -6,6 +6,7 @@ import { can } from "@/lib/permissions";
 import { LEAD_STATUS_LABELS, LEAD_TYPE_LABELS, listLeads } from "@/lib/leads/views";
 import { bulkChangeLeadStatusAction } from "./actions";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { ListIcon } from "@/components/Icons";
 import { ListPager } from "@/components/ListPager";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
@@ -160,7 +161,7 @@ export default async function LeadsPage({
         ))}
       </div>
       {rows.length === 0 ? (
-        <EmptyState
+        <EmptyState icon={<ListIcon size={20} />}
           title="No leads"
           line={
             status || type

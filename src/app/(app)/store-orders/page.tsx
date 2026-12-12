@@ -9,6 +9,7 @@ import {
   storeOrderDisplayLabel,
 } from "@/lib/store-orders/views";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { CartIcon } from "@/components/Icons";
 import { ListPager } from "@/components/ListPager";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
@@ -77,7 +78,7 @@ export default async function StoreOrdersPage({
         </Link>
       </div>
       {rows.length === 0 ? (
-        <EmptyState
+        <EmptyState icon={<CartIcon size={20} />}
           title="No store orders"
           line={
             renewalsOnly

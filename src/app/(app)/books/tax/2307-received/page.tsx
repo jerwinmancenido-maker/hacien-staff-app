@@ -10,6 +10,7 @@ import { TaxNav } from "@/components/books/TaxNav";
 import { TaxQuarterFilters } from "@/components/books/TaxQuarterFilters";
 import { TaxWorksheetBanner } from "@/components/books/TaxWorksheetBanner";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { BookIcon } from "@/components/Icons";
 
 export default async function Customer2307WorksheetPage({
   searchParams,
@@ -61,7 +62,7 @@ export default async function Customer2307WorksheetPage({
         )}
 
         {sheet.rows.length === 0 ? (
-          <EmptyState title="No 2307s this quarter" line={TAX_WORKSHEET_PAGES.received2307.empty} />
+          <EmptyState icon={<BookIcon size={20} />} title="No 2307s this quarter" line={TAX_WORKSHEET_PAGES.received2307.empty} />
         ) : (
           <table className="data-table">
             <thead>

@@ -7,7 +7,7 @@ import { filterDispatchQueue, listDispatchQueue, pageDispatchQueue } from "@/lib
 import { parsePageParam } from "@/lib/paging";
 import { ListPager } from "@/components/ListPager";
 import { AGING_BUCKETS, AGING_BUCKET_LABELS, type AgingBucket } from "@/lib/billing/aging";
-import { SearchIcon } from "@/components/Icons";
+import { SearchIcon, TruckIcon } from "@/components/Icons";
 import { EmptyState, PageHeader } from "@/components/ui";
 
 /** Quantities print whole when they are whole ("2 pc", not "2.00 pc") —
@@ -94,11 +94,11 @@ export default async function DispatchQueuePage({ searchParams }: { searchParams
       </div>
       {summary.orderCount === 0 ? (
         <div className="card">
-          <EmptyState title="Nothing to dispatch." line="Every open sales order is fully delivered." />
+          <EmptyState icon={<TruckIcon size={20} />} title="Nothing to dispatch." line="Every open sales order is fully delivered." />
         </div>
       ) : view.orderCount === 0 ? (
         <div className="card">
-          <EmptyState title="No matches" line="Try another number or customer, or clear the filter." />
+          <EmptyState icon={<TruckIcon size={20} />} title="No matches" line="Try another number or customer, or clear the filter." />
         </div>
       ) : (
         queuePage.items.map((r) => (

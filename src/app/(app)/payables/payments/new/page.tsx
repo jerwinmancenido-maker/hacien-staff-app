@@ -15,6 +15,7 @@ import { defaultCashAccountId, listActiveCashAccounts } from "@/lib/services/cas
 import { PaymentForm } from "@/components/payables/PaymentForm";
 import { PayablesNav } from "@/components/payables/PayablesNav";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { AlertTriangleIcon, CoinIcon } from "@/components/Icons";
 import { recordSupplierPaymentAction } from "../../actions";
 
 export default async function NewPaymentPage({
@@ -55,10 +56,10 @@ export default async function NewPaymentPage({
         <PayablesNav active="payments" />
         <div className="card">
           {!canManage ? (
-            <EmptyState title="View only" line="Ask an Admin if you need a payment recorded." />
+            <EmptyState icon={<AlertTriangleIcon size={20} />} title="View only" line="Ask an Admin if you need a payment recorded." />
           ) : owing.length === 0 ? (
             <div className="empty" style={{ padding: "8px 0" }}>
-              <EmptyState
+              <EmptyState icon={<CoinIcon size={20} />}
                 title="Nothing to pay"
                 line="No supplier has an unpaid bill yet. Record a supplier bill on a PO first."
               />

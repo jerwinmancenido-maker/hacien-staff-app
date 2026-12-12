@@ -3,6 +3,7 @@ import { requirePagePermission } from "@/lib/auth/current-user";
 import { listMyReminders, reminderHref, REMINDER_TARGET_LABELS } from "@/lib/services/reminders";
 import { manilaToday, formatDate } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { BellIcon } from "@/components/Icons";
 import { setReminderDoneAction } from "./actions";
 import { ReminderDoneButton } from "./ReminderDoneButton";
 
@@ -61,7 +62,7 @@ export default async function RemindersPage() {
       <PageHeader title="Reminders" subtitle="Your own reminders on quotes, sales orders and purchase orders. Set one from any of those records." />
       {reminders.length === 0 ? (
         <div className="card">
-          <EmptyState
+          <EmptyState icon={<BellIcon size={20} />}
             title="No reminders yet"
             line="Reminders you set on a quote, sales order or purchase order will show up here, oldest first."
             action={

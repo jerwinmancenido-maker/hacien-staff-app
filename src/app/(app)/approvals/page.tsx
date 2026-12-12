@@ -4,6 +4,7 @@ import { listApprovalInbox, type ApprovalPoRow, type ApprovalQuoteRow } from "@/
 import { formatDate, formatPeso } from "@/lib/format";
 import { canSeeCosts } from "@/lib/permissions";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { CheckIcon } from "@/components/Icons";
 import { PoApprovalButton, QuoteApprovalButtons } from "@/components/approvals/InboxActions";
 import { approvePoFromInboxAction, approveQuoteFromInboxAction, rejectQuoteFromInboxAction } from "./actions";
 
@@ -76,7 +77,7 @@ export default async function ApprovalsPage() {
         subtitle="Everything waiting for an Approver or Admin, in one place. Approving or rejecting here is the same action as on the record itself — the approver and time are recorded the same way."
       />
       {inbox.total === 0 ? (
-        <EmptyState title="Nothing waiting" line="No quotes or purchase orders are waiting for approval right now." />
+        <EmptyState icon={<CheckIcon size={20} />} title="Nothing waiting" line="No quotes or purchase orders are waiting for approval right now." />
       ) : (
         <>
           <h2>Quotes — {inbox.quotes.length} waiting</h2>

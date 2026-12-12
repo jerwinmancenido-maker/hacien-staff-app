@@ -19,6 +19,7 @@ import { TaxCalendarBanner } from "@/components/books/TaxCalendarBanner";
 import { TaxCalendarMarkDoneForm } from "@/components/books/TaxCalendarMarkDoneForm";
 import { TaxCalendarDesktopBody } from "@/components/books/TaxCalendarDesktopBody";
 import { Chip, EmptyState, PageHeader, type ChipTone } from "@/components/ui";
+import { BookIcon } from "@/components/Icons";
 
 const STATUS_TONE: Record<string, ChipTone> = {
   upcoming: "grey",
@@ -186,7 +187,7 @@ function Section({
       ) : null}
       {rows.length === 0 ? (
         <div className="card">
-          <EmptyState title={emptyTitle} line={emptyLine} />
+          <EmptyState icon={<BookIcon size={20} />} title={emptyTitle} line={emptyLine} />
         </div>
       ) : (
         <>
@@ -291,7 +292,7 @@ export default async function TaxCalendarPage({
         </>
       ) : rows.length === 0 ? (
         <div className="card">
-          <EmptyState title="Nothing on the calendar" line={TAX_CALENDAR_EMPTY_ALL} />
+          <EmptyState icon={<BookIcon size={20} />} title="Nothing on the calendar" line={TAX_CALENDAR_EMPTY_ALL} />
         </div>
       ) : (
         <>

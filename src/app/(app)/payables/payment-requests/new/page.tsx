@@ -12,6 +12,7 @@ import { PayablesNav } from "@/components/payables/PayablesNav";
 import { PaymentRequestForm } from "@/components/payables/PaymentRequestForm";
 import { SupplierBillStatusChip } from "@/components/payables/PayablesParts";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { AlertTriangleIcon } from "@/components/Icons";
 import { createPaymentRequestAction } from "../actions";
 
 export default async function NewPaymentRequestPage({
@@ -77,10 +78,10 @@ export default async function NewPaymentRequestPage({
         </div>
 
         {!canRequest ? (
-          <EmptyState title="View only" line="Ask an Admin if you need a payment requested." />
+          <EmptyState icon={<AlertTriangleIcon size={20} />} title="View only" line="Ask an Admin if you need a payment requested." />
         ) : blocked ? (
           <>
-            <EmptyState title="Can't request a payment" line={blocked} />
+            <EmptyState icon={<AlertTriangleIcon size={20} />} title="Can't request a payment" line={blocked} />
             <p style={{ marginTop: 12 }}>
               <Link className="btn btn-secondary" href="/payables/payment-requests">
                 Go to payment requests

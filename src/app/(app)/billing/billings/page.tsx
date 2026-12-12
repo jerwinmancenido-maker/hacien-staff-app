@@ -12,7 +12,7 @@ import { BillingListFilters } from "@/components/billing/BillingListFilters";
 import { billingListHref, billingListIsFiltered, billingNoMatchesLine, type BillingListSearch } from "@/lib/billing/list-href";
 import { BillingStatusChip, OverdueBadge } from "@/components/billing/BillingParts";
 import { EmptyState, PageHeader } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 import { ListScrollRestore } from "@/components/ListScrollRestore";
 
 const day = (ymd: string) => formatDate(new Date(`${ymd}T00:00:00.000Z`));
@@ -124,9 +124,9 @@ export default async function BillingsListPage({
       {rows.length === 0 ? (
         <div className="card">
           {filtered ? (
-            <EmptyState title="No matches" line={billingNoMatchesLine(sp.q)} />
+            <EmptyState icon={<CoinIcon size={20} />} title="No matches" line={billingNoMatchesLine(sp.q)} />
           ) : (
-            <EmptyState
+            <EmptyState icon={<CoinIcon size={20} />}
               title="All clear here"
               line="No billings yet. Bill a sales order to start."
               action={

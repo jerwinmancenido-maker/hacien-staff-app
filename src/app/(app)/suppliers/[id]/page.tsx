@@ -24,7 +24,7 @@ import { openDocumentStats } from "@/lib/services/transactions";
 import { isPayablesEnabled } from "@/lib/payables/features";
 import { listSupplierPayments, supplierPayableBalance } from "@/lib/payables/views";
 import { PaymentMethodLabel, PaymentStatusChip } from "@/components/payables/PayablesParts";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, CoinIcon } from "@/components/Icons";
 import { SupplierForm } from "../SupplierForm";
 import { saveSupplierAction, setSupplierActiveAction } from "../actions";
 
@@ -248,7 +248,7 @@ export default async function SupplierPage({
           </div>
           {supplierPayments.length === 0 ? (
             <div className="empty" style={{ padding: "8px 0" }}>
-              <EmptyState
+              <EmptyState icon={<CoinIcon size={20} />}
                 title="No payments yet"
                 line={
                   can(user, "manage_payables")
@@ -337,9 +337,9 @@ export default async function SupplierPage({
             </dd>
           </dl>
           {!payablesOn ? (
-            <EmptyState line="Turn on Payables in Settings → Features to track unpaid supplier bills." />
+            <EmptyState icon={<CoinIcon size={20} />} line="Turn on Payables in Settings → Features to track unpaid supplier bills." />
           ) : Number(payableBalance) === 0 ? (
-            <EmptyState line="Nothing outstanding for this supplier." />
+            <EmptyState icon={<CoinIcon size={20} />} line="Nothing outstanding for this supplier." />
           ) : (
             <p className="faint small">
               <Link href={`/payables/aging`}>View accounts payable aging →</Link>

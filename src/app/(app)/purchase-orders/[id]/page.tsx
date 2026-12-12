@@ -12,6 +12,7 @@ import { maskTinDigits } from "@/lib/tin-mask";
 import { Activity } from "@/components/Activity";
 import { PillTabs } from "@/components/PillTabs";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { TruckIcon, BoxIcon, CoinIcon } from "@/components/Icons";
 import { PoActions } from "@/components/purchasing/PoActions";
 import { VoidButton } from "@/components/purchasing/DocButtons";
 import { AttachmentLinks, BillStatusChip, day, MatchChip, PoStatusChip, QtyBar, qtyText } from "@/components/purchasing/PoParts";
@@ -309,7 +310,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
             )}
           </div>
           {po.receivingReports.length === 0 ? (
-            <EmptyState line={po.status === "DRAFT" || po.status === "APPROVED" ? "Items can be received once the PO is sent." : "Nothing received yet."} />
+            <EmptyState icon={<TruckIcon size={20} />} line={po.status === "DRAFT" || po.status === "APPROVED" ? "Items can be received once the PO is sent." : "Nothing received yet."} />
           ) : (
             <RrTable reports={po.receivingReports} poId={id} canVoid={canVoid(user) && po.status !== "CLOSED"} voidAction={voidReceivingReportAction} />
           )}
@@ -322,7 +323,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
             <h2>Returns to supplier</h2>
           </div>
           {returns.length === 0 ? (
-            <EmptyState line="Nothing returned yet." />
+            <EmptyState icon={<BoxIcon size={20} />} line="Nothing returned yet." />
           ) : (
             <div className="table-wrap">
               <table className="list" aria-label="Supplier returns">
@@ -386,7 +387,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
             <h2>Supplier bills</h2>
           </div>
           {po.bills.length === 0 ? (
-            <EmptyState line="No bills recorded yet." />
+            <EmptyState icon={<CoinIcon size={20} />} line="No bills recorded yet." />
           ) : (
             <div className="table-wrap">
               <table className="list" aria-label="Supplier bills">

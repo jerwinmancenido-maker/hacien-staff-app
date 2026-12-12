@@ -15,6 +15,7 @@ import { TaxNav } from "@/components/books/TaxNav";
 import { TaxQuarterFilters } from "@/components/books/TaxQuarterFilters";
 import { TaxWorksheetBanner } from "@/components/books/TaxWorksheetBanner";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { BookIcon } from "@/components/Icons";
 
 export default async function SupplierEwtWorksheetPage({
   searchParams,
@@ -113,7 +114,7 @@ export default async function SupplierEwtWorksheetPage({
 
         <h3>Detail — {sheet.bounds?.label ?? period.year}</h3>
         {sheet.rows.length === 0 ? (
-          <EmptyState title="No supplier EWT this period" line={TAX_WORKSHEET_PAGES.supplierEwt.empty} />
+          <EmptyState icon={<BookIcon size={20} />} title="No supplier EWT this period" line={TAX_WORKSHEET_PAGES.supplierEwt.empty} />
         ) : (
           <table className="data-table">
             <thead>

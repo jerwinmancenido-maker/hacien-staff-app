@@ -7,6 +7,7 @@ import { PayablesNav } from "@/components/payables/PayablesNav";
 import { PaymentRequestStatusChip } from "@/components/payables/PayablesParts";
 import { PaymentRequestActions } from "@/components/payables/PaymentRequestActions";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { AlertTriangleIcon, CheckIcon, CoinIcon } from "@/components/Icons";
 import { approvePaymentRequestAction, rejectPaymentRequestAction } from "./actions";
 
 const day = (ymdStr: string) => formatDate(new Date(`${ymdStr}T00:00:00.000Z`));
@@ -38,7 +39,7 @@ export default async function PaymentRequestsPage() {
         <PageHeader title="Payment requests" />
         <PayablesNav active="requests" />
         <div className="card">
-          <EmptyState title="Costs are hidden" line="Payment requests carry supplier amounts, so they need the “Can see costs” flag." />
+          <EmptyState icon={<AlertTriangleIcon size={20} />} title="Costs are hidden" line="Payment requests carry supplier amounts, so they need the “Can see costs” flag." />
         </div>
       </>
     );
@@ -62,7 +63,7 @@ export default async function PaymentRequestsPage() {
             <div className="right small muted">{queue.pending.length} waiting</div>
           </div>
           {queue.pending.length === 0 ? (
-            <EmptyState line="Nothing is waiting for approval." />
+            <EmptyState icon={<CheckIcon size={20} />} line="Nothing is waiting for approval." />
           ) : (
             <div className="table-wrap phone-cards">
               <table className="list" aria-label="Payment requests waiting for approval">
@@ -109,7 +110,7 @@ export default async function PaymentRequestsPage() {
             <div className="right small muted">{queue.approved.length} approved</div>
           </div>
           {queue.approved.length === 0 ? (
-            <EmptyState line="No approved requests are waiting to be paid." />
+            <EmptyState icon={<CoinIcon size={20} />} line="No approved requests are waiting to be paid." />
           ) : (
             <div className="table-wrap phone-cards">
               <table className="list" aria-label="Approved payment requests">
@@ -156,7 +157,7 @@ export default async function PaymentRequestsPage() {
           <div className="right small muted">Newest first below is by due date — ask for a payment from any open bill on its PO page.</div>
         </div>
         {queue.mine.length === 0 ? (
-          <EmptyState line="You haven't requested any payments yet. Open a purchase order's Bills tab and choose “Request payment” on a bill." />
+          <EmptyState icon={<CoinIcon size={20} />} line="You haven't requested any payments yet. Open a purchase order's Bills tab and choose “Request payment” on a bill." />
         ) : (
           <div className="table-wrap phone-cards">
             <table className="list" aria-label="My payment requests">

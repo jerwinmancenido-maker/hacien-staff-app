@@ -10,6 +10,7 @@ import { CashNav } from "@/components/cash/CashNav";
 import { CASH_DISCLAIMER } from "@/components/cash/CashParts";
 import { LedgerFilters } from "@/components/cash/LedgerFilters";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { CoinIcon } from "@/components/Icons";
 
 const day = (ymdStr: string) => formatDate(new Date(`${ymdStr}T00:00:00.000Z`));
 
@@ -50,7 +51,7 @@ export default async function CashLedgerPage({
               from={from}
               to={to}
             />
-            <EmptyState
+            <EmptyState icon={<CoinIcon size={20} />}
               title="No unassigned money movement yet"
               line="Collections and supplier payments with no cash account will show here."
             />

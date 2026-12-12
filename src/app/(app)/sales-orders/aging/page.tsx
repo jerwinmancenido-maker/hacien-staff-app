@@ -13,7 +13,7 @@ import {
 import { parsePageParam } from "@/lib/paging";
 import { ListPager } from "@/components/ListPager";
 import { AGING_BUCKETS, AGING_BUCKET_LABELS, type AgingBucket } from "@/lib/billing/aging";
-import { SearchIcon } from "@/components/Icons";
+import { SearchIcon, CartIcon } from "@/components/Icons";
 import { EmptyState, PageHeader } from "@/components/ui";
 
 type Search = { q?: string; band?: string; page?: string; sort?: string; dir?: string };
@@ -146,11 +146,11 @@ export default async function SoAgingPage({ searchParams }: { searchParams: Prom
       </div>
       {summary.orderCount === 0 ? (
         <div className="card">
-          <EmptyState title="Nothing aging." line="Every open sales order is fully billed." />
+          <EmptyState icon={<CartIcon size={20} />} title="Nothing aging." line="Every open sales order is fully billed." />
         </div>
       ) : view.orderCount === 0 ? (
         <div className="card">
-          <EmptyState title="No matches" line="Try another number or customer, or clear the filter." />
+          <EmptyState icon={<CartIcon size={20} />} title="No matches" line="Try another number or customer, or clear the filter." />
         </div>
       ) : (
         agingPage.bands.map((band) => (

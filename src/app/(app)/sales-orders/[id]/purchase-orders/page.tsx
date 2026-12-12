@@ -5,6 +5,7 @@ import { getCreatePosPreview } from "@/lib/purchasing/views";
 import { isoDate, manilaToday } from "@/lib/format";
 import { toScaled } from "@/lib/quotes/calc";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { BoxIcon } from "@/components/Icons";
 import { CreatePosForm } from "@/components/purchasing/CreatePosForm";
 import { createPosFromSalesOrderAction } from "../../../purchase-orders/actions";
 
@@ -42,7 +43,7 @@ export default async function CreatePosPage({ params }: { params: Promise<{ id: 
             }
           />
           <div className="card">
-            <EmptyState title={blocked ? "Can't create POs" : "All lines are on POs"} line={blocked ?? "Every open line of this sales order is already fully ordered. Void a PO to free its quantity."} />
+            <EmptyState icon={<BoxIcon size={20} />} title={blocked ? "Can't create POs" : "All lines are on POs"} line={blocked ?? "Every open line of this sales order is already fully ordered. Void a PO to free its quantity."} />
           </div>
         </>
       ) : (

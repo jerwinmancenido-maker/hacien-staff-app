@@ -21,6 +21,7 @@ import { TaxNav } from "@/components/books/TaxNav";
 import { TaxQuarterFilters } from "@/components/books/TaxQuarterFilters";
 import { TaxPaidForm } from "@/components/books/TaxPaidForm";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { BookIcon } from "@/components/Icons";
 
 function DualLine({
   letter,
@@ -151,7 +152,7 @@ export default async function IncomeTaxWorksheetPage({
         ) : null}
 
         {empty ? (
-          <EmptyState title="No figures yet" line={TAX_WORKSHEET_PAGES.income.empty} />
+          <EmptyState icon={<BookIcon size={20} />} title="No figures yet" line={TAX_WORKSHEET_PAGES.income.empty} />
         ) : null}
 
         <table className="data-table tax-income-worksheet" style={{ marginTop: empty ? 16 : 0 }}>

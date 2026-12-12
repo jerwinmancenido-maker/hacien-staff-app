@@ -17,7 +17,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Field } from "./Field";
 import { NoIdUploadWarning } from "./NoIdUploadWarning";
 import { Chip, EmptyState, type ChipTone } from "./ui";
-import { PlusIcon } from "./Icons";
+import { PlusIcon, FileIcon } from "./Icons";
 import { signalSessionExpired, useFormAction } from "./useFormAction";
 
 export type BusinessDocRow = {
@@ -107,7 +107,7 @@ export function BusinessDocuments({
         />
       )}
       {docs.length === 0 ? (
-        <EmptyState title="No documents yet" line="Upload DTI / SEC registration, BIR 2303, permits and clearances here." />
+        <EmptyState icon={<FileIcon size={20} />} title="No documents yet" line="Upload DTI / SEC registration, BIR 2303, permits and clearances here." />
       ) : (
         <div className="table-wrap">
           <table className="list" aria-label="Business documents">

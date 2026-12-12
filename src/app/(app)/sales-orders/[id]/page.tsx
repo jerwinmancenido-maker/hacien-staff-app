@@ -22,6 +22,7 @@ import { Activity } from "@/components/Activity";
 import { BillingStatusChip, CollectionStatusChip, OverdueBadge } from "@/components/billing/BillingParts";
 import { PillTabs } from "@/components/PillTabs";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
+import { CartIcon } from "@/components/Icons";
 import { OVERRIDE_NOTE } from "@/lib/quotes/withholding-defaults";
 import { ItemsTable, QuoteStatusChip, SoStatusChip, TotalsBox } from "@/components/docs/DocParts";
 import { SalesOrderActions } from "@/components/docs/QuoteActions";
@@ -482,7 +483,7 @@ export default async function SalesOrderPage({
             )}
           </div>
           {returns.length === 0 ? (
-            <EmptyState line="Nothing returned yet. Returned goods come off what was delivered, and their value becomes customer credit." />
+            <EmptyState icon={<CartIcon size={20} />} line="Nothing returned yet. Returned goods come off what was delivered, and their value becomes customer credit." />
           ) : (
             <div className="table-wrap items-table">
               <table className="list" aria-label="Customer returns">

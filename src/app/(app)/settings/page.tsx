@@ -13,7 +13,7 @@ import { formatDateTime, formatPeso } from "@/lib/format";
 import { TAX_CALENDAR_PROVISIONAL_BANNER } from "@/lib/tax/calendar-constants";
 import { incomeTaxMethodSelectYears } from "@/lib/tax/income-tax-method";
 import { Chip, EmptyState } from "@/components/ui";
-import { PlusIcon } from "@/components/Icons";
+import { PlusIcon, UsersIcon, GearIcon } from "@/components/Icons";
 import { SettingsForm } from "./SettingsForm";
 import { featuresTabSpec } from "@/lib/settings/catalog/specs/features";
 import { ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
@@ -414,7 +414,7 @@ async function UsersTab() {
   if (!users.length) {
     return (
       <div className="card settings-section">
-        <EmptyState line="No users yet." />
+        <EmptyState icon={<UsersIcon size={20} />} line="No users yet." />
       </div>
     );
   }
@@ -447,7 +447,7 @@ async function ChangeLog() {
   if (!versions.length) {
     return (
       <div className="card settings-section">
-        <EmptyState line="No settings changes yet." />
+        <EmptyState icon={<GearIcon size={20} />} line="No settings changes yet." />
       </div>
     );
   }

@@ -9,6 +9,7 @@ import {
   type BookRegister,
 } from "@/lib/books/registers";
 import { EmptyState } from "@/components/ui";
+import { BookIcon } from "@/components/Icons";
 import { ListPager, type ListPagerProps } from "@/components/ListPager";
 
 const day = (ymdStr: string) => formatDate(new Date(`${ymdStr}T00:00:00.000Z`));
@@ -125,7 +126,7 @@ export function BooksRegisterTable({
   pager?: ListPagerProps;
 }) {
   if (register.rowCount === 0) {
-    return <EmptyState title="Nothing in this period" line={config.emptyFeeds} />;
+    return <EmptyState icon={<BookIcon size={20} />} title="Nothing in this period" line={config.emptyFeeds} />;
   }
 
   const hasEwt = config.columns.some((c) => c.key === "ewt");
