@@ -323,7 +323,8 @@ export type HomeDashboard = {
   incomeTaxFilings?: HomeIncomeTaxFilings | null;
   /** Open quotes + open unbilled SOs; null when viewer lacks view on both. */
   pipeline: HomePipeline | null;
-  nonVat: HomeNonVat;
+  /** Null under the VAT-registered category — the meter is hidden (plan section 4.8). */
+  nonVat: HomeNonVat | null;
   recent: HomeActivityItem[];
   /** Audit log href when the viewer has `view_audit`; otherwise null (no View all). */
   auditHref: string | null;
@@ -446,7 +447,7 @@ function buildKpis(opts: {
   collectedPriorSameDays: string;
   received2307: string;
   received2307PriorSameDays: string;
-  nonVat: HomeNonVat;
+  nonVat: HomeNonVat | null;
   now: Date;
 }): HomeKpis {
   const {
@@ -522,12 +523,12 @@ function buildKpis(opts: {
     billedThisYear: {
       label: `Billed (${year})`,
       amount: sales.billedThisYear,
-      barPct: nonVat.barPct,
-      pctLabel: nonVat.pctLabel,
-      phoneLimitLabel: billedYearPhoneLimitLabel(nonVat.pctLabel, nonVat.limit),
+      barPct: nonVat?.barPct ?? 0,
+      pctLabel: nonVat?.pctLabel ?? "",
+      phoneLimitLabel: nonVat ? billedYearPhoneLimitLabel(nonVat.pctLabel, nonVat.limit) : "",
       ofSalesLabel: billedOfConfirmedSalesLabel(sales.billedThisYear, sales.salesYtdTaxYear),
       unbilledLabel,
-      href: nonVat.href,
+      href: nonVat?.href ?? nonVatHref(),
     },
   };
 }
@@ -647,18 +648,20 @@ export async function loadHomeDashboard(
       getNonVatMeter(settings.taxYear, now),
       loadHomeSales(user, { now }),
     ]);
-    const nonVat: HomeNonVat = {
-      year: meter.year,
-      used: meter.used,
-      limit: meter.limit,
-      pctLabel: formatNonVatPctLabel(meter.pct),
-      barPct: meter.barPct,
-      level: meter.level,
-      warning: NON_VAT_MESSAGES[meter.level],
-      warnFirstPct: meter.warnFirstPct,
-      warnSecondPct: meter.warnSecondPct,
-      href: nonVatHref(),
-    };
+    const nonVat: HomeNonVat | null = meter
+      ? {
+          year: meter.year,
+          used: meter.used,
+          limit: meter.limit,
+          pctLabel: formatNonVatPctLabel(meter.pct),
+          barPct: meter.barPct,
+          level: meter.level,
+          warning: NON_VAT_MESSAGES[meter.level],
+          warnFirstPct: meter.warnFirstPct,
+          warnSecondPct: meter.warnSecondPct,
+          href: nonVatHref(),
+        }
+      : null;
     const salesOut =
       sales == null ? null : { ...sales, rangeLabel: sales.rangeLabel ?? salesMonthsRangeLabel(sales.months) };
     return {
@@ -820,18 +823,20 @@ export async function loadHomeDashboard(
     );
   }
 
-  const nonVat: HomeNonVat = {
-    year: nonVatSnap.year,
-    used: nonVatSnap.used,
-    limit: nonVatSnap.limit,
-    pctLabel: formatNonVatPctLabel(nonVatSnap.pct),
-    barPct: nonVatSnap.barPct,
-    level: nonVatSnap.level,
-    warning: NON_VAT_MESSAGES[nonVatSnap.level],
-    warnFirstPct: nonVatSnap.warnFirstPct,
-    warnSecondPct: nonVatSnap.warnSecondPct,
-    href: nonVatHref(),
-  };
+  const nonVat: HomeNonVat | null = nonVatSnap
+    ? {
+        year: nonVatSnap.year,
+        used: nonVatSnap.used,
+        limit: nonVatSnap.limit,
+        pctLabel: formatNonVatPctLabel(nonVatSnap.pct),
+        barPct: nonVatSnap.barPct,
+        level: nonVatSnap.level,
+        warning: NON_VAT_MESSAGES[nonVatSnap.level],
+        warnFirstPct: nonVatSnap.warnFirstPct,
+        warnSecondPct: nonVatSnap.warnSecondPct,
+        href: nonVatHref(),
+      }
+    : null;
 
   const kpis =
     sales != null

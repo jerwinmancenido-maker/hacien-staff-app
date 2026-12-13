@@ -95,7 +95,7 @@ export default async function BillingHomePage() {
         </Link>
       </div>
 
-      {can(user, "manage_settings") && (
+      {can(user, "manage_settings") && meter && (
         <div className="card" style={{ marginBottom: 20 }}>
           <div className="card-head">
             <h2>Tax year {meter.year} (gross billings)</h2>
