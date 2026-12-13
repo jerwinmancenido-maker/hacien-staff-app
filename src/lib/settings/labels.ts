@@ -217,7 +217,7 @@ const BY_SECTION: Record<string, Record<string, string>> = {
     appShortName: "App short name",
   },
   wording: {
-    nonVatLabel: "Registration label on letterheads",
+    nonVatLabel: "Retired — the letterhead label is derived from the tax category",
     inputTaxDisclaimer: "Input-tax disclaimer (billing & collection)",
     billingDisclaimer: "Billing disclaimer (the one disclaimer)",
     packingListDisclaimer: "Packing list disclaimer",
