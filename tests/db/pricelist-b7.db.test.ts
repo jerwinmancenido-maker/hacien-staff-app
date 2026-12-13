@@ -777,12 +777,20 @@ describe.skipIf(!hasDb)("pricelist B7 — the five pins", () => {
     // (Its row carries Rb's own part number, SF-2 — carrying SF-1
     // instead would also generate a REMOVED row for Rb's part,
     // which would retire the just-created Rc in the same apply:
-    // a different composition than the one under test.)
+    // a different composition than the one under test.) The row
+    // reaches the Item by name (a suggestion), so C lands through
+    // the limb-(iii) re-base like any cross-record apply.
     const c = await stageCsv(admin, HEADER + `SF-2,${name},1200,2027-02-10,2027-03-31,\n`, {
       supplierCode,
       listDate: new Date("2027-02-01T00:00:00Z"),
       validUntil: new Date("2027-03-31T00:00:00Z"),
     });
+    const cDecisions = defaultDecisions(await rowsOf(c.batchId!));
+    await pricelistApply.reviewBatch(c.batchId!, cDecisions, admin);
+    await expect(pricelistApply.applyBatch(c.batchId!, cDecisions, admin, { today: TODAY })).rejects.toThrow(
+      /classification is stale/,
+    );
+    await pricelistLineage.reclassify(c.batchId!, admin);
     await reviewAndApply(admin, c.batchId!, defaultDecisions(await rowsOf(c.batchId!)));
     const rc = await db.itemCostRecord.findFirstOrThrow({ where: { itemId: item.id, batchId: c.batchId! } });
     expect(rc.status).toBe("ACTIVE");
