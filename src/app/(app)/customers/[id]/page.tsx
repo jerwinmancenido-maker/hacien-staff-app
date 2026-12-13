@@ -39,6 +39,7 @@ import { CustomerForm } from "../CustomerForm";
 import { duplicateCustomerAction, saveCustomerAction, setCustomerActiveAction } from "../actions";
 import { sendStatementReminderAction } from "./statement-actions";
 import { StatementReminderForm } from "@/components/billing/StatementReminderForm";
+import { currentTaxCategoryWarning } from "@/lib/print/tax-category";
 import { statementReminderPreview } from "@/lib/services/statement-reminder";
 
 /** YMD string -> settled date style, via the shared formatDate() (the local day() wrapper pattern). */
@@ -331,11 +332,12 @@ async function CustomerPriceHistory({ customerId }: { customerId: string }) {
 }
 
 async function CustomerBalances({ customerId, canManage }: { customerId: string; canManage: boolean }) {
-  const [ar, billings, collections, reminderPreview] = await Promise.all([
+  const [ar, billings, collections, reminderPreview, taxCategoryWarning] = await Promise.all([
     customerArSnapshot(customerId),
     listBillings({ customerId }),
     listCollections({ customerId }),
     canManage ? statementReminderPreview(customerId) : Promise.resolve(null),
+    currentTaxCategoryWarning(),
   ]);
   const openForCredit = billings
     .filter((b) => b.status !== "VOID" && Number(b.balance) > 0)
@@ -382,6 +384,7 @@ async function CustomerBalances({ customerId, canManage }: { customerId: string;
         )}
         {canManage && reminderPreview ? (
           <StatementReminderForm
+            taxCategoryWarning={taxCategoryWarning}
             configured={reminderPreview.configured}
             recipient={reminderPreview.recipient}
             lastSentAt={reminderPreview.lastSentAt}

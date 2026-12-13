@@ -10,12 +10,19 @@ export function PrintShell({
   missing,
   canManageSettings,
   hideCounterpartyTin = false,
+  taxCategoryWarning,
 }: {
   backHref: string;
   doc: ProfessionalPrintModel;
   missing: string[];
   canManageSettings?: boolean;
   hideCounterpartyTin?: boolean;
+  /**
+   * The tax-category tripwire (plan section 4.7): staff-side only,
+   * rendered in the no-print toolbar region — never inside the
+   * document sheet, so it can never print onto a customer document.
+   */
+  taxCategoryWarning?: string | null;
 }) {
   const warning = missingFieldsPrintWarning(missing);
 
@@ -39,6 +46,18 @@ export function PrintShell({
               <Link href="/settings?tab=company">Settings → Company and letterhead</Link>
             ) : (
               "Ask an admin to fill in Print & company details."
+            )}
+          </p>
+        </aside>
+      )}
+      {taxCategoryWarning && (
+        <aside className="tax-cal-notice print-toolbar-alert no-print" role="status">
+          <p className="tax-cal-notice-line">
+            {taxCategoryWarning}{" "}
+            {canManageSettings ? (
+              <Link href="/settings?tab=tax">Settings → Tax year</Link>
+            ) : (
+              "Ask an admin to review the tax category in Settings."
             )}
           </p>
         </aside>
