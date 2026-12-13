@@ -56,15 +56,17 @@ describe("B4 floor — divisor parse (single ERP setting, interim 0.95)", () => 
 
   it("the setting lives in the storeCatalogue section, defaulting to the interim value on old snapshots", () => {
     expect(DEFAULT_SETTINGS.storeCatalogue.floorDivisor).toBe("0.95");
-    const raw = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as Record<string, never>;
-    delete (raw.storeCatalogue as Record<string, unknown>).floorDivisor;
+    const clone = () =>
+      JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as { storeCatalogue: Record<string, unknown> };
+    const raw = clone();
+    delete raw.storeCatalogue.floorDivisor;
     const parsed = settingsSchema.parse(raw);
     expect(parsed.storeCatalogue.floorDivisor).toBe("0.95");
-    const raw98 = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as Record<string, never>;
-    (raw98.storeCatalogue as Record<string, unknown>).floorDivisor = "0.98";
+    const raw98 = clone();
+    raw98.storeCatalogue.floorDivisor = "0.98";
     expect(settingsSchema.parse(raw98).storeCatalogue.floorDivisor).toBe("0.98");
-    const rawBad = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as Record<string, never>;
-    (rawBad.storeCatalogue as Record<string, unknown>).floorDivisor = "1.5";
+    const rawBad = clone();
+    rawBad.storeCatalogue.floorDivisor = "1.5";
     expect(() => settingsSchema.parse(rawBad)).toThrow();
   });
 });
