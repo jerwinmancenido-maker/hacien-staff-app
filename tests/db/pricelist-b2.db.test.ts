@@ -327,12 +327,21 @@ describe.skipIf(!hasDb)("pricelist B2 fix round — field caps + matched-Item st
     ).rejects.toBeInstanceOf(PricelistRuleError);
   });
 
-  it("refuses a section header too long to store, as a rule error — not a raw database error", async () => {
+  it("stages a single-cell row too long for the section column as a note row — in the report, never staged, not a refusal", async () => {
     const admin = await makeUser("costs");
-    const longSection = "S".repeat(200);
-    await expect(
-      stageCsv(admin, HEADER + `${longSection},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n"),
-    ).rejects.toBeInstanceOf(PricelistRuleError);
+    const longNote = "S".repeat(200);
+    const report = await stageCsv(
+      admin,
+      HEADER + `${longNote},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n",
+    );
+    // The note row is in the report, with its row number…
+    expect(report.noteRows).toEqual([{ rowNumber: 2, chars: 200 }]);
+    // …and it is NOT among the staged rows: only the product row lands,
+    // with no section taken from the note.
+    const rows = await db.pricelistImportRow.findMany({ where: { batchId: report.batchId! } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.name).toBe("Widget");
+    expect(rows[0]!.section).toBeNull();
   });
 
   it("marks a staged row whose MPN match is an INACTIVE Item — on the row and in the report", async () => {
