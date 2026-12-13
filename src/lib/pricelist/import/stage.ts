@@ -19,6 +19,14 @@
  * Admin-only (`manage_settings`), like every pricelist write (B1).
  * NEVER writes CommittedSourceDesignation — designations live only in
  * ../designations (the S1 funnel discipline).
+ *
+ * Fix round (S2): the §3.1.1(c) same-hash refusal is backed by a
+ * unique index on the batch hash — the findFirst below is the friendly
+ * fast path, the index is the guarantee, and a unique violation is
+ * translated back into the same refusal naming the batch that won the
+ * race (the hunt landed 3 STAGED batches from 3 simultaneous stagings
+ * of one file). The staging transaction also carries an explicit
+ * timeout sized for the 5,000-row cap instead of Prisma's 5 s default.
  */
 import { createHash } from "node:crypto";
 import { Prisma, type PricelistImportBatch } from "@prisma/client";
@@ -129,15 +137,19 @@ function toExisting(rec: {
   };
 }
 
-function entryDetail(row: ClassifiedRow, itemNames: Map<string, string>): string {
+function entryDetail(row: ClassifiedRow, itemNames: Map<string, string>, itemActive: Map<string, boolean>): string {
   const matchedName = row.matchedItemId ? (itemNames.get(row.matchedItemId) ?? row.matchedItemId) : null;
+  // §3.1.1(a)(4) matches against ALL Items; an inactive match must say
+  // so, or the report reads it as a live match (hunt Minor 4).
+  const inactiveNote =
+    row.matchedItemId && itemActive.get(row.matchedItemId) === false ? " (the matched product is inactive)" : "";
   switch (row.classification) {
     case "MATCHED_UNCHANGED":
-      return `matches ${matchedName} — nothing changed`;
+      return `matches ${matchedName}${inactiveNote} — nothing changed`;
     case "MATCHED_CHANGED":
-      return `matches ${matchedName} — changed: ${row.changeKinds.join(", ")}`;
+      return `matches ${matchedName}${inactiveNote} — changed: ${row.changeKinds.join(", ")}`;
     case "DATES_ONLY":
-      return `matches ${matchedName} — dates only, nothing else moved`;
+      return `matches ${matchedName}${inactiveNote} — dates only, nothing else moved`;
     case "SUGGESTED_MATCH":
       return `possible match — suggestion: ${row.suggestions.map((s) => s.name).join("; ")} (a person confirms; nothing is attached automatically)`;
     case "NEAR_MATCH":
@@ -151,7 +163,7 @@ function entryDetail(row: ClassifiedRow, itemNames: Map<string, string>): string
     case "REJECTED":
       return `rejected: ${row.rejected}`;
     case "REMOVED":
-      return `removed from the list — was on ${matchedName}`;
+      return `removed from the list — was on ${matchedName}${inactiveNote}`;
     default:
       return row.classification;
   }
@@ -164,6 +176,15 @@ export class PricelistImportStagingService {
     const vendorBrand = input.vendorBrand.trim();
     if (!supplierCode) throw new PricelistRuleError("Name the supplier (internal code) this list came from.", "supplierCode");
     if (!vendorBrand) throw new PricelistRuleError("Name the vendor/brand this list covers.", "vendorBrand");
+    // The batch record's columns are VarChar(120) / VarChar(60): refuse
+    // an over-long value here, in plain words, instead of letting the
+    // staging write die on a raw database error (hunt Minor 2).
+    if (vendorBrand.length > 120) {
+      throw new PricelistRuleError("That vendor/brand name is too long to store (over 120 characters).", "vendorBrand");
+    }
+    if (supplierCode.length > 60) {
+      throw new PricelistRuleError("That supplier code is too long to store (over 60 characters).", "supplierCode");
+    }
     if (!input.sourceFileName.trim()) throw new PricelistRuleError("Name the source file.", "sourceFileName");
 
     const limits = resolveImportLimits(input.limits);
@@ -194,6 +215,7 @@ export class PricelistImportStagingService {
       select: { id: true, name: true, brand: true, sku: true, kind: true, unit: true, active: true, createdAt: true },
     });
     const itemNames = new Map(items.map((i) => [i.id, i.name]));
+    const itemActive = new Map(items.map((i) => [i.id, i.active]));
 
     const prevBatch = await db.pricelistImportBatch.findFirst({
       where: { supplierCode, vendorBrand, status: "APPLIED" },
@@ -242,7 +264,7 @@ export class PricelistImportStagingService {
       classification: row.classification,
       name: row.name,
       partCode: row.distributorPartCode,
-      detail: entryDetail(row, itemNames),
+      detail: entryDetail(row, itemNames, itemActive),
     }));
     const report: ImportReport = {
       batchId: null,
@@ -260,6 +282,9 @@ export class PricelistImportStagingService {
     const categoryBySection = new Map(
       Object.entries(input.categoryBySection ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]),
     );
+    // Explicit timeout: the transaction carries a createMany of up to
+    // the 5,000-row cap (§3.1.1(d)); Prisma's 5 s default timed out a
+    // 926-row staging under load (hunt observation).
     const batch = await db.$transaction(async (tx) => {
       const created = await tx.pricelistImportBatch.create({
         data: {
@@ -297,6 +322,7 @@ export class PricelistImportStagingService {
           changeKinds: row.changeKinds.length ? row.changeKinds : undefined,
           flags: row.flags.length ? row.flags : undefined,
           matchedItemId: row.matchedItemId,
+          matchedItemActive: row.matchedItemActive,
           matchedCostRecordId: row.matchedCostRecordId,
           suggestions: row.suggestions.length ? row.suggestions : undefined,
           nearMatches: row.nearMatches.length ? row.nearMatches : undefined,
@@ -322,6 +348,23 @@ export class PricelistImportStagingService {
         },
       });
       return created;
+    }, { timeout: 120_000, maxWait: 10_000 }).catch(async (err: unknown) => {
+      // §3.1.1(c) backstop: the unique index on sourceFileHash fired —
+      // a simultaneous staging of the same file won the race. Refuse
+      // with the same message the sequential guard gives, naming the
+      // batch that is actually there.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const winner = await db.pricelistImportBatch.findFirst({
+          where: { sourceFileHash },
+          select: { id: true, sourceFileName: true },
+        });
+        if (winner) {
+          throw new PricelistRuleError(
+            `That file is a duplicate of batch ${winner.id} (${winner.sourceFileName}) — the same file was already imported.`,
+          );
+        }
+      }
+      throw err;
     });
     return { ...report, batchId: batch.id };
   }

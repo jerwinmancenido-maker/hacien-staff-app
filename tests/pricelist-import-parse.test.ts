@@ -317,3 +317,94 @@ describe("row arity guard", () => {
     expect(out.rows[0]!.rejected).toMatch(/more values/i);
   });
 });
+
+describe("fix round — XLSX reader bounds (hunt Major 1, Minor 1)", () => {
+  it("refuses a cell addressed past the column limit instead of padding the row out to it", () => {
+    // Column ZZZZZZ is index 321,272,405: pre-fix the reader padded the
+    // row array out to that index and the worker died of memory
+    // exhaustion on a 1.7 KB file (hunt probe, 512 MB heap cap).
+    const sheet =
+      SHEET_OPEN +
+      HEADER_ROW +
+      `<row r="2"><c r="ZZZZZZ2" t="s"><v>6</v></c></row>` +
+      SHEET_CLOSE;
+    expect(() => parseXlsx(xlsxBytes(sheet, SHARED))).toThrow(PricelistRuleError);
+    expect(() => parseXlsx(xlsxBytes(sheet, SHARED))).toThrow(/column/i);
+  });
+
+  it("refuses a row addressed past the row limit", () => {
+    const sheet =
+      SHEET_OPEN +
+      HEADER_ROW +
+      `<row r="999999999"><c r="A999999999" t="s"><v>6</v></c><c r="B999999999" t="s"><v>7</v></c></row>` +
+      SHEET_CLOSE;
+    expect(() => parseXlsx(xlsxBytes(sheet, SHARED))).toThrow(PricelistRuleError);
+    expect(() => parseXlsx(xlsxBytes(sheet, SHARED))).toThrow(/row/i);
+  });
+
+  it("keeps an out-of-range numeric character reference as literal text — never a raw RangeError", () => {
+    const shared = [...SHARED];
+    shared[7] = "Canon &#x110000; &#1114112; Toner";
+    const sheet =
+      SHEET_OPEN +
+      HEADER_ROW +
+      `<row r="2"><c r="A2" t="s"><v>6</v></c><c r="B2" t="s"><v>7</v></c><c r="C2"><v>1600</v></c><c r="D2" s="1"><v>46392</v></c><c r="E2" s="1"><v>46418</v></c><c r="F2" t="s"><v>8</v></c></row>` +
+      SHEET_CLOSE;
+    const out = parseXlsx(xlsxBytes(sheet, shared));
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.name).toBe("Canon &#x110000; &#1114112; Toner");
+  });
+
+  it("refuses a zip whose central directory points outside the file, as a rule error", () => {
+    const good = xlsxBytes(SHEET_OPEN + HEADER_ROW + SHEET_CLOSE, SHARED);
+    const bad = Buffer.from(good);
+    // The fixture builder writes no zip comment, so the end-of-directory
+    // record is the last 22 bytes; the directory offset sits at +16.
+    bad.writeUInt32LE(0xfffffff0, bad.length - 22 + 16);
+    expect(() => parseXlsx(bad)).toThrow(PricelistRuleError);
+  });
+
+  it("refuses a zip entry whose local header offset points outside the file, as a rule error", () => {
+    const good = xlsxBytes(SHEET_OPEN + HEADER_ROW + SHEET_CLOSE, SHARED);
+    const bad = Buffer.from(good);
+    const centralAt = bad.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    expect(centralAt).toBeGreaterThan(0);
+    bad.writeUInt32LE(0xfffffff0, centralAt + 42);
+    expect(() => parseXlsx(bad)).toThrow(PricelistRuleError);
+  });
+
+  it("reads an out-of-range shared-string index as an empty cell, never a crash (pin)", () => {
+    const sheet =
+      SHEET_OPEN +
+      HEADER_ROW +
+      `<row r="2"><c r="A2" t="s"><v>9999</v></c><c r="B2" t="s"><v>7</v></c><c r="C2"><v>100</v></c><c r="D2" s="1"><v>46392</v></c><c r="E2" s="1"><v>46418</v></c></row>` +
+      SHEET_CLOSE;
+    const out = parseXlsx(xlsxBytes(sheet, SHARED));
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.distributorPartCode).toBeNull();
+  });
+});
+
+describe("fix round — parse-level caps and flags (hunt Minors 2 + 3)", () => {
+  it("flags a DP written with more than two decimals instead of rounding it silently", () => {
+    const out = parseCsv(
+      HEADER +
+        "X-1,Widget,123.456,2027-01-05,2027-01-31,\n" +
+        "X-2,Widget,123.454,2027-01-05,2027-01-31,\n" +
+        "X-3,Widget,123.45,2027-01-05,2027-01-31,\n",
+    );
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("123.46");
+    expect(out.rows[0]!.flags).toContain("dp-rounded");
+    expect(out.rows[0]!.dpRaw).toBe("123.456");
+    expect(out.rows[1]!.dp?.toFixed(2)).toBe("123.45");
+    expect(out.rows[1]!.flags).toContain("dp-rounded");
+    expect(out.rows[2]!.flags).not.toContain("dp-rounded");
+  });
+
+  it("refuses a section header too long for the staged column (191 characters)", () => {
+    const longSection = "S".repeat(200);
+    const run = () => parseCsv(HEADER + `${longSection},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n");
+    expect(run).toThrow(PricelistRuleError);
+    expect(run).toThrow(/section/i);
+  });
+});

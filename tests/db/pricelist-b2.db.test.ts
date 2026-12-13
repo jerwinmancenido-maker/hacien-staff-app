@@ -11,6 +11,7 @@
 // seed command's house discipline).
 
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 
 const env = vi.hoisted(() => {
   const url = process.env.TEST_DATABASE_URL;
@@ -262,6 +263,82 @@ describe.skipIf(!hasDb)("pricelist B2 — AT-I4 / AT-I5 matching against real It
     const text = formatImportReport(report);
     expect(text).not.toMatch(/^=2\+5\+cmd/m);
     expect(text).toContain("'=2+5+cmd");
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B2 fix round — §3.1.1(c) under concurrency (hunt Major 2)", () => {
+  it("three simultaneous stagings of the same file land exactly ONE batch; the losers are refused as duplicates", async () => {
+    const admin = await makeUser("costs");
+    const text = HEADER + `RACE-${tag()},Race Product,100,2027-01-05,2027-01-31,\n`;
+    const bytes = csvBytes(text);
+    const attempt = () =>
+      pricelistImportStaging.stage(
+        {
+          // A different supplier code per attempt on purpose: the
+          // same-hash refusal keys on the file, not the supplier.
+          supplierCode: `CANON-${tag()}`,
+          vendorBrand: "Canon",
+          listDate: new Date("2027-01-05T00:00:00Z"),
+          validUntil: new Date("2027-01-31T00:00:00Z"),
+          sourceFileName: "canon-race.csv",
+          bytes,
+          today: TODAY,
+        },
+        admin,
+      );
+    const results = await Promise.allSettled([attempt(), attempt(), attempt()]);
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(2);
+    for (const r of rejected) {
+      const reason = (r as PromiseRejectedResult).reason;
+      expect(reason).toBeInstanceOf(PricelistRuleError);
+      expect(String(reason?.message)).toMatch(/duplicate of batch/i);
+    }
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    expect(await db.pricelistImportBatch.count({ where: { sourceFileHash: hash } })).toBe(1);
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B2 fix round — field caps + matched-Item state (hunt Minors 2 + 4)", () => {
+  it("refuses a vendor/brand longer than the batch column holds, as a rule error", async () => {
+    const admin = await makeUser("costs");
+    await expect(
+      stageCsv(admin, HEADER + "X-1,Widget,100,2027-01-05,2027-01-31,\n", { vendorBrand: "B".repeat(121) }),
+    ).rejects.toBeInstanceOf(PricelistRuleError);
+  });
+
+  it("refuses a section header too long to store, as a rule error — not a raw database error", async () => {
+    const admin = await makeUser("costs");
+    const longSection = "S".repeat(200);
+    await expect(
+      stageCsv(admin, HEADER + `${longSection},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n"),
+    ).rejects.toBeInstanceOf(PricelistRuleError);
+  });
+
+  it("marks a staged row whose MPN match is an INACTIVE Item — on the row and in the report", async () => {
+    const admin = await makeUser("costs");
+    const t = tag();
+    const dead = await makeItem({ sku: `DEAD-${t}`, active: false });
+    const report = await stageCsv(admin, HEADER + `DEAD-${t},Retired Widget,100,2027-01-05,2027-01-31,\n`);
+    const rows = await db.pricelistImportRow.findMany({ where: { batchId: report.batchId! } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.matchedItemId).toBe(dead.id);
+    expect(rows[0]!.matchedItemActive).toBe(false);
+    expect(formatImportReport(report)).toMatch(/inactive/i);
+  });
+
+  it("an ACTIVE matched Item is marked active, and the report does not call it inactive", async () => {
+    const admin = await makeUser("costs");
+    const t = tag();
+    const live = await makeItem({ sku: `LIVE-${t}`, active: true });
+    const report = await stageCsv(admin, HEADER + `LIVE-${t},Live Widget,100,2027-01-05,2027-01-31,\n`);
+    const rows = await db.pricelistImportRow.findMany({ where: { batchId: report.batchId! } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.matchedItemId).toBe(live.id);
+    expect(rows[0]!.matchedItemActive).toBe(true);
+    expect(formatImportReport(report)).not.toMatch(/inactive/i);
   });
 });
 

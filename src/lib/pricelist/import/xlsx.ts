@@ -10,6 +10,15 @@
  * the five predefined XML entities plus numeric character references,
  * so an external entity can never be fetched or expanded.
  *
+ * Fix round (S2): every address the file itself supplies is bounded
+ * BEFORE it can materialise anything — a cell reference past the
+ * column limit and a row reference past the row limit are refused in
+ * the reader (a 1.7 KB sheet addressed at column ZZZZZZ padded a row
+ * array to 321M cells and OOM-killed the worker), and numeric
+ * character references are range-checked to U+10FFFF so a malformed
+ * one stays literal text instead of throwing a raw RangeError. The
+ * <dimension> element is never read — it can claim any size it likes.
+ *
  * Dates: spreadsheet dates are serial numbers wearing a date number
  * format. The styles part is read for number formats only, and a
  * date-formatted numeric cell is converted to ISO date text
@@ -32,15 +41,21 @@ const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quo
 export function unescapeXml(text: string): string {
   return text.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body: string) => {
     if (body.startsWith("#x") || body.startsWith("#X")) {
-      const code = Number.parseInt(body.slice(2), 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+      return codePointOrLiteral(Number.parseInt(body.slice(2), 16), whole);
     }
     if (body.startsWith("#")) {
-      const code = Number.parseInt(body.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+      return codePointOrLiteral(Number.parseInt(body.slice(1), 10), whole);
     }
     return NAMED_ENTITIES[body] ?? whole;
   });
+}
+
+/** A numeric character reference names a Unicode code point, so its
+ * range is U+0000–U+10FFFF. Anything outside it is malformed: keep the
+ * reference as literal text rather than letting String.fromCodePoint
+ * throw a raw RangeError out of the sandbox (hunt Minor 1). */
+function codePointOrLiteral(code: number, literal: string): string {
+  return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : literal;
 }
 
 function attrsOf(tag: string): Map<string, string> {
@@ -152,6 +167,19 @@ export function readFirstSheet(buf: Buffer, limits: PricelistImportLimits): stri
   const rows: string[][] = [];
   for (const rowMatch of sheet.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>|<row\b[^>]*\/>/g)) {
     const inner = rowMatch[1] ?? "";
+    // The row's own address is file-supplied too: a sheet addressing a
+    // row past the row limit is refused before anything is built from
+    // it (the same bound-before-materialise rule as the cell guard).
+    const openTag = rowMatch[0].slice(0, rowMatch[0].indexOf(">") + 1);
+    const rowRef = attrsOf(openTag).get("r");
+    if (rowRef !== undefined) {
+      const rowNumber = Number(rowRef);
+      if (Number.isInteger(rowNumber) && rowNumber > limits.maxRows + 1) {
+        throw new PricelistRuleError(
+          `That XLSX file addresses row ${rowNumber} — over the import limit of ${limits.maxRows} rows.`,
+        );
+      }
+    }
     const cells: string[] = [];
     let nextCol = 0;
     for (const cellMatch of inner.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -159,6 +187,17 @@ export function readFirstSheet(buf: Buffer, limits: PricelistImportLimits): stri
       const body = cellMatch[2] ?? "";
       const ref = attrs.get("r");
       const col = ref ? columnIndex(ref) : nextCol;
+      // §3.1.1(d)'s column limit, enforced HERE — before the padding
+      // below can materialise a row of that width. A cell addressed at
+      // column ZZZZZZ (index 321,272,405) padded a row to 321M empty
+      // strings and killed the importing worker (hunt Major 1); the
+      // parser's own column check runs only after the grid exists, so
+      // it could never protect the reader.
+      if (col >= limits.maxColumns) {
+        throw new PricelistRuleError(
+          `That XLSX file addresses column ${col + 1} — over the import limit of ${limits.maxColumns} columns.`,
+        );
+      }
       nextCol = col + 1;
       while (cells.length < col) cells.push("");
       const type = attrs.get("t");

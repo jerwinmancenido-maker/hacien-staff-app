@@ -99,6 +99,11 @@ export interface ClassifiedRow {
   classification: RowClassification;
   changeKinds: string[];
   matchedItemId: string | null;
+  /** The matched Item's active state at staging time (null when no
+   * Item matched). §3.1.1(a)(4) matching runs against ALL Items, so an
+   * inactive match is legitimate — but it must be VISIBLE as inactive,
+   * not read as a live match (hunt Minor 4). */
+  matchedItemActive: boolean | null;
   matchedCostRecordId: string | null;
   suggestions: Suggestion[];
   nearMatches: NearMatch[];
@@ -149,6 +154,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   for (const rec of input.previousRecords) {
     if (!prevByItem.has(rec.itemId)) prevByItem.set(rec.itemId, rec);
   }
+  const itemActiveById = new Map(input.items.map((it) => [it.id, it.active]));
   const otherByMpn = new Map<string, ExistingRecord[]>();
   for (const rec of input.otherRecords) {
     if (!brandInScope(rec.itemBrand, brand)) continue;
@@ -187,6 +193,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       classification: "CANDIDATE",
       changeKinds: [],
       matchedItemId: null,
+      matchedItemActive: null,
       matchedCostRecordId: null,
       suggestions: [],
       nearMatches: [],
@@ -215,6 +222,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     const matched = candidates[0] ?? null;
     if (matched) {
       base.matchedItemId = matched.id;
+      base.matchedItemActive = matched.active;
       for (const extra of candidates.slice(1)) {
         base.nearMatches.push({ itemId: extra.id, name: extra.name, reason: "same part number on another product record" });
       }
@@ -344,6 +352,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       classification: "REMOVED",
       changeKinds: [],
       matchedItemId: rec.itemId,
+      matchedItemActive: itemActiveById.get(rec.itemId) ?? null,
       matchedCostRecordId: rec.id,
       suggestions: [],
       nearMatches: [],

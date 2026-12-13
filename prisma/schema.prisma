@@ -2852,7 +2852,12 @@ model PricelistImportBatch {
   vendorBrand    String               @db.VarChar(120)
   sourceFileName String               @db.VarChar(191)
   // SHA-256 of the source file (§11 item 8: batch records carry the hash).
-  sourceFileHash String               @db.VarChar(64)
+  // UNIQUE is the §3.1.1(c) same-hash backstop: the staging service's
+  // findFirst is the friendly refusal, this index is the guarantee —
+  // 3 simultaneous stagings of one file all landed before it existed
+  // (S2 hunt Major 2). The plan states the refusal with no status
+  // carve-out, so the constraint is unconditional.
+  sourceFileHash String               @unique @db.VarChar(64)
   listDate       DateTime             @db.Date
   validUntil     DateTime?            @db.Date
   newCount       Int                  @default(0)
@@ -2877,7 +2882,6 @@ model PricelistImportBatch {
 
   @@index([supplierCode, listDate])
   @@index([status])
-  @@index([sourceFileHash])
 }
 
 /// One Item x one list: the private cost/source record (plan §3.1).
@@ -2965,10 +2969,14 @@ model PricelistImportRow {
   // For matched rows: which facts moved ("price" | "dates" | "stock" |
   // "flags" | "record-added"). Json, small and staging-private.
   changeKinds         Json?
-  // Staging flags for a human ("valid-until-far-future", "missing-dates").
+  // Staging flags for a human ("valid-until-far-future", "missing-dates", "dp-rounded").
   flags               Json?
   matchedItemId       String?
   matchedItem         Item?             @relation(fields: [matchedItemId], references: [id], onDelete: Restrict)
+  // The matched Item's active state at staging time (null = no match).
+  // Matching runs against ALL Items (§3.1.1(a)(4)); this keeps an
+  // inactive match visible as inactive instead of reading as live.
+  matchedItemActive   Boolean?
   // The previous applied record this row was diffed against, when any.
   matchedCostRecordId String?           @db.VarChar(64)
   // G-1 name suggestions (active Items only): [{itemId, name, kind, unit}].

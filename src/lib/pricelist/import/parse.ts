@@ -152,23 +152,27 @@ interface DpOutcome {
   dp: Prisma.Decimal | null;
   checkPrice: boolean;
   problem: string | null;
+  /** The DP as written carried more than two decimals and was rounded
+   * to centavos for staging — flagged, never silent (hunt Minor 3). */
+  rounded: boolean;
 }
 
 function parseDp(text: string | null): DpOutcome {
   if (text === null || text.trim() === "") {
-    return { dp: null, checkPrice: false, problem: "the row has no DP" };
+    return { dp: null, checkPrice: false, problem: "the row has no DP", rounded: false };
   }
   const trimmed = text.trim();
-  if (CHECK_PRICE.test(trimmed)) return { dp: null, checkPrice: true, problem: null };
+  if (CHECK_PRICE.test(trimmed)) return { dp: null, checkPrice: true, problem: null, rounded: false };
   const cleaned = trimmed.replace(/^(php|₱)\s*/i, "").replace(/[₱,\s]/g, "");
   if (!/^\d+(\.\d+)?$/.test(cleaned)) {
-    return { dp: null, checkPrice: false, problem: "the DP is not a number" };
+    return { dp: null, checkPrice: false, problem: "the DP is not a number", rounded: false };
   }
   const value = new Prisma.Decimal(cleaned);
   if (value.lessThanOrEqualTo(0)) {
-    return { dp: null, checkPrice: false, problem: "the DP must be more than zero" };
+    return { dp: null, checkPrice: false, problem: "the DP must be more than zero", rounded: false };
   }
-  return { dp: value.toDecimalPlaces(2), checkPrice: false, problem: null };
+  const rounded = value.decimalPlaces() > 2;
+  return { dp: value.toDecimalPlaces(2), checkPrice: false, problem: null, rounded };
 }
 
 function parseLeadTimeDays(text: string | null): number | null {
@@ -264,7 +268,16 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     // (Canon-style section splits inside one sheet), not a product row.
     const filled = raw.filter((c) => c.trim() !== "");
     if (filled.length === 1) {
-      section = filled[0]!.trim();
+      const text = filled[0]!.trim();
+      // The staged row stores the section in a VarChar(191) column:
+      // refuse the file here, in plain words, instead of letting the
+      // staging write die on a raw database error (hunt Minor 2).
+      if (text.length > 191) {
+        throw new PricelistRuleError(
+          `That file has a section header of ${text.length} characters — too long to store (the limit is 191). Shorten the section header and import again.`,
+        );
+      }
+      section = text;
       return;
     }
     const name = cell(raw, "name");
@@ -298,6 +311,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     }
 
     const dpOutcome = parseDp(dpText);
+    if (dpOutcome.rounded) flags.push("dp-rounded");
     if (rejected === null && !dpOutcome.checkPrice && dpOutcome.problem) rejected = dpOutcome.problem;
     if (rejected === null && name === null) rejected = "the row has no product name";
     if (rejected === null && partCode !== null && partCode.length > 120) {

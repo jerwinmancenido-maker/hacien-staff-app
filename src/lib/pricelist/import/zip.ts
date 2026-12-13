@@ -45,6 +45,12 @@ function readDirectory(buf: Buffer, limits: PricelistImportLimits): ZipEntry[] {
   const entries: ZipEntry[] = [];
   let totalUncompressed = 0;
   for (let i = 0; i < count; i++) {
+    // Directory offsets are file-supplied: one pointing outside the
+    // buffer is a malformed container (a rule refusal), never a raw
+    // RangeError out of Buffer's reads (hunt Minor 1).
+    if (offset < 0 || offset + 46 > buf.length) {
+      throw new PricelistRuleError("That XLSX file's zip directory points outside the file.");
+    }
     if (buf.readUInt32LE(offset) !== 0x02014b50) {
       throw new PricelistRuleError("That XLSX file's zip directory is malformed.");
     }
@@ -90,12 +96,18 @@ export function readZipEntry(buf: Buffer, limits: PricelistImportLimits, wanted:
   const entry = readDirectory(buf, limits).find((e) => e.name === wanted);
   if (!entry) return null;
   const at = entry.localOffset;
+  if (at < 0 || at + 30 > buf.length) {
+    throw new PricelistRuleError("That XLSX file's zip data points outside the file.");
+  }
   if (buf.readUInt32LE(at) !== 0x04034b50) {
     throw new PricelistRuleError("That XLSX file's zip data is malformed.");
   }
   const nameLen = buf.readUInt16LE(at + 26);
   const extraLen = buf.readUInt16LE(at + 28);
   const dataStart = at + 30 + nameLen + extraLen;
+  if (dataStart > buf.length || dataStart + entry.compressedSize > buf.length) {
+    throw new PricelistRuleError("That XLSX file's zip data is truncated.");
+  }
   const raw = buf.subarray(dataStart, dataStart + entry.compressedSize);
   if (entry.method === 0) {
     if (raw.length !== entry.uncompressedSize) {
