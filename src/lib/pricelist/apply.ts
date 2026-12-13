@@ -68,6 +68,28 @@
 //       affected computation runs: when the rollback also demotes the
 //       Item, the person's price was set aside by that demotion, and
 //       the warning says so instead of claiming it was left live.
+//
+// Hash-guard amendment round (SETTLED rev 15, §4/§5):
+//   - apply and rollback adopt the ONE pair lock (./pair-lock) in
+//     place of their single-row lock, joining staging, review,
+//     re-classification, re-label, merge, retire and un-retire on
+//     the same serialisation point.
+//   - the ordering guard (AT-A3) and the rollback LIFO are re-pinned
+//     to the batch's LINEAGE; the same-hash pin (AT-A4) is re-pinned
+//     to the SELECTION key (hash + sheet identity + header row).
+//     The pair-wide shared-MPN supersede and the one-REVIEWED-per-
+//     pair invariant are unchanged.
+//   - classification validity: before any effect, apply verifies
+//     the three limbs against the batch's persisted snapshot
+//     (predecessor + per-record baseline + the decided-apply touch
+//     set); on failure nothing applies, the batch is marked
+//     classification-stale in a separate transaction, and the
+//     refusal says it must be re-classified. Review refuses a stale
+//     batch and re-verifies the snapshot limbs. Apply refuses a
+//     batch whose lineage stands retired, and rollback refuses
+//     while the batch's lineage is retired. Apply and rollback end
+//     with the stale-marking pass over the pair's other pending
+//     batches.
 
 import { createHash } from "node:crypto";
 import {
@@ -89,6 +111,19 @@ import { checkItemPriceFloor, highestGoverningDp } from "./floor";
 import { computePriceValidUntil, itemStateFor, selectGoverningRecords } from "./freshness";
 import { PricelistRuleError } from "./errors";
 import { writeIngestionNote } from "./ingestion-notes";
+import {
+  compareBatchRecency,
+  findLineage,
+  latestAppliedBatchOfLineage,
+  listPairLineages,
+  markBatchStale,
+  normalizeLineageLabel,
+  refreshStaleMarkings,
+  verifyApplyLimbs,
+  verifySnapshotLimbs,
+  type LimbResult,
+} from "./lineage";
+import { lockPairBatchRows } from "./pair-lock";
 import { normalizeMpn } from "./import/match";
 import { setReviewFlag } from "./review-flag";
 
@@ -220,33 +255,17 @@ function requireAdmin(actor: PricelistActor): void {
   }
 }
 
-/** Lock the batch row itself (FOR UPDATE) — the serialisation point for
- * every apply-side write on that batch. Mirrors the designation
- * service's lock (B1 code is not touched). */
-async function lockBatchRow(tx: Tx, batchId: string): Promise<boolean> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT \`id\` FROM \`PricelistImportBatch\` WHERE \`id\` = ${batchId} FOR UPDATE`;
-  return rows.length > 0;
+/** Thrown inside the apply transaction when the classification-
+ * validity verification (amendment §4) fails: the transaction rolls
+ * back with NOTHING applied, and applyBatch then marks the batch
+ * classification-stale in a separate transaction before surfacing
+ * the refusal. A dry run surfaces the refusal without the mark. */
+class ClassificationStaleError extends Error {
+  constructor(public limb: LimbResult & { ok: false }) {
+    super(limb.reason);
+    this.name = "ClassificationStaleError";
+  }
 }
-
-/** Lock EVERY batch row of one (supplierCode, vendorBrand) pair, in id
- * order — the serialisation point for the §3.1.1(c) one-REVIEWED-per-
- * list invariant, whose scope is the pair, not the single batch
- * (Major A: two concurrent reviews of different batches of one pair
- * each locked only their own row and both landed REVIEWED). The
- * stable id order keeps concurrent pair locks deadlock-free, and the
- * single-row acts (apply, rollback, designation) hold at most one of
- * these rows and never wait on a second batch row, so they cannot
- * form a lock cycle with it. A batch staged after this lock is taken
- * is STAGED, not REVIEWED — its own review takes the same pair lock
- * and meets the rival check, so the invariant still holds. */
-async function lockPairBatchRows(tx: Tx, supplierCode: string, vendorBrand: string): Promise<void> {
-  await tx.$queryRaw<{ id: string }[]>`
-    SELECT \`id\` FROM \`PricelistImportBatch\`
-    WHERE \`supplierCode\` = ${supplierCode} AND \`vendorBrand\` = ${vendorBrand}
-    ORDER BY \`id\` FOR UPDATE`;
-}
-
 function dayMs(d: Date | null): number | null {
   return d === null ? null : Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
@@ -548,6 +567,12 @@ export class PricelistApplyService {
     if (batch.status !== "STAGED") {
       throw new PricelistRuleError("Only a staged list can be reviewed — this one has already moved on.", "batchId");
     }
+    if (batch.classificationStale) {
+      throw new PricelistRuleError(
+        "This list's classification no longer matches the state it was staged against — re-classify it before reviewing.",
+        "batchId",
+      );
+    }
     const rows = await db.pricelistImportRow.findMany({
       where: { batchId },
       orderBy: [{ rowNumber: "asc" }, { createdAt: "asc" }],
@@ -567,6 +592,22 @@ export class PricelistApplyService {
         const fresh = await tx.pricelistImportBatch.findUnique({ where: { id: batchId } });
         if (!fresh || fresh.status !== "STAGED") {
           throw new PricelistRuleError("This list changed while it was being reviewed — reload and review again.", "batchId");
+        }
+        if (fresh.classificationStale) {
+          throw new PricelistRuleError(
+            "This list's classification no longer matches the state it was staged against — re-classify it before reviewing.",
+            "batchId",
+          );
+        }
+        // The snapshot limbs (amendment §4): the batch's diff must
+        // still stand against its lineage's predecessor and its
+        // touched records before a review can be recorded on it.
+        const limbs = await verifySnapshotLimbs(tx, fresh);
+        if (!limbs.ok) {
+          throw new PricelistRuleError(
+            "This list's classification no longer matches the state it was staged against — re-classify it before reviewing.",
+            "batchId",
+          );
         }
         // §3.1.1(c): two batches for the same supplier + brand cannot be
         // in "reviewed" at once — re-checked under the pair lock.
@@ -635,6 +676,28 @@ export class PricelistApplyService {
       );
     } catch (err) {
       if (err instanceof DryRunSentinel) return { ...err.report, status: "DRY_RUN" };
+      if (err instanceof ClassificationStaleError) {
+        // The apply transaction rolled back with nothing applied.
+        // Mark the batch classification-stale in a SEPARATE
+        // transaction (the mark must survive the rollback), then
+        // surface the refusal. A dry run never marks.
+        if (!opts.dryRun) {
+          const probe = await db.pricelistImportBatch.findUnique({
+            where: { id: batchId },
+            select: { supplierCode: true, vendorBrand: true },
+          });
+          if (probe) {
+            await db.$transaction(async (tx) => {
+              await lockPairBatchRows(tx, probe.supplierCode, probe.vendorBrand);
+              await markBatchStale(tx, batchId);
+            });
+          }
+        }
+        throw new PricelistRuleError(
+          `This list's classification is stale — ${err.limb.reason}. Nothing was applied; re-classify the batch and review it again.`,
+          "batchId",
+        );
+      }
       throw err;
     }
   }
@@ -647,8 +710,16 @@ export class PricelistApplyService {
     today: Date,
     opts: ApplyOptions,
   ): Promise<ApplyReport> {
-    const exists = await lockBatchRow(tx, batchId);
-    if (!exists) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    // The pair is learned from an unlocked read, then the ONE pair
+    // lock serialises this apply against every other act on the
+    // pair's batches (amendment §5 item 5 — apply adopts the pair
+    // lock in place of its shipped single-row lock).
+    const probe = await tx.pricelistImportBatch.findUnique({
+      where: { id: batchId },
+      select: { supplierCode: true, vendorBrand: true },
+    });
+    if (!probe) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    await lockPairBatchRows(tx, probe.supplierCode, probe.vendorBrand);
     const batch = await tx.pricelistImportBatch.findUniqueOrThrow({ where: { id: batchId } });
     if (batch.status === "APPLIED") {
       throw new PricelistRuleError(
@@ -659,6 +730,19 @@ export class PricelistApplyService {
     if (batch.status !== "REVIEWED") {
       throw new PricelistRuleError("Review this list before applying it — apply only runs the decisions a person reviewed.", "batchId");
     }
+    // A batch whose lineage stands retired cannot apply: retirement
+    // retired the lineage's records, and an apply over the tombstone
+    // would resurrect the lineage's prices around it.
+    const ownLineage = findLineage(
+      await listPairLineages(tx, batch.supplierCode, batch.vendorBrand),
+      batch.lineageLabel,
+    );
+    if (ownLineage?.retiredAt) {
+      throw new PricelistRuleError(
+        "This list's lineage is retired — it cannot be applied while the retirement stands. Un-retire the lineage first.",
+        "batchId",
+      );
+    }
     const journal = (batch.applyJournal as ApplyJournal | null) ?? {};
     if (!journal.review) throw new PricelistRuleError("This list has no recorded review — review it first.", "batchId");
     if (decisionsDigest(decisions) !== journal.review.digest) {
@@ -667,23 +751,30 @@ export class PricelistApplyService {
         "decisions",
       );
     }
-    // Ordering guard (§3.1.1(c), AT-A3): an older list is refused over a
-    // newer applied one for the same supplier + brand.
-    const latestApplied = await tx.pricelistImportBatch.findFirst({
-      where: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand, status: "APPLIED", id: { not: batchId } },
-      orderBy: [{ listDate: "desc" }, { appliedAt: "desc" }],
-    });
-    if (latestApplied && dayMs(latestApplied.listDate)! > dayMs(batch.listDate)!) {
+    // Ordering guard (§3.1.1(c), AT-A3 — re-pinned to the batch's
+    // LINEAGE by the amendment, pin 1): an older list is refused over
+    // a newer applied one OF THE SAME LINEAGE. Another lineage's
+    // applied lists do not block this apply.
+    const latestApplied = await latestAppliedBatchOfLineage(tx, batch.supplierCode, batch.vendorBrand, batch.lineageLabel);
+    if (latestApplied && latestApplied.id !== batchId && dayMs(latestApplied.listDate)! > dayMs(batch.listDate)!) {
       throw new PricelistRuleError(
-        `A newer list for this supplier and brand (${latestApplied.sourceFileName}) is already applied — roll it back before applying this older one.`,
+        `A newer list in this lineage (${latestApplied.sourceFileName}) is already applied — roll it back before applying this older one.`,
         "batchId",
       );
     }
-    // Same-hash pin (AT-A4): no other APPLIED batch may carry this
-    // batch's file hash (the unique index already makes a second batch
-    // with the hash impossible; this is the apply-time pin of the rule).
+    // Selection pin (AT-A4, re-pinned by the amendment, pin 5): no
+    // other APPLIED batch may carry this batch's SELECTION (file
+    // hash + sheet identity + header row). The same workbook applied
+    // under a different sheet or header row is a different selection
+    // and does not trip this pin.
     const hashTwin = await tx.pricelistImportBatch.findFirst({
-      where: { sourceFileHash: batch.sourceFileHash, status: "APPLIED", id: { not: batchId } },
+      where: {
+        sourceFileHash: batch.sourceFileHash,
+        sheetIdentity: batch.sheetIdentity,
+        headerRow: batch.headerRow,
+        status: "APPLIED",
+        id: { not: batchId },
+      },
     });
     if (hashTwin) {
       throw new PricelistRuleError(`This file is a duplicate of batch ${hashTwin.id}, which is already applied.`, "batchId");
@@ -706,6 +797,17 @@ export class PricelistApplyService {
       (a, b) => (a.rowNumber ?? Number.MAX_SAFE_INTEGER) - (b.rowNumber ?? Number.MAX_SAFE_INTEGER) || a.createdAt.getTime() - b.createdAt.getTime(),
     );
     const decisionByRow = validateDecisions(orderedRows, decisions);
+
+    // Classification validity (amendment §4): the three limbs,
+    // verified ONCE, before any effect, against the committed state
+    // at this moment — the snapshot predecessor still stands, the
+    // touched records still stand as classified (the persisted
+    // baseline), and no untouched record-writing row's target Item
+    // has gained an ACTIVE pair record outside this batch's
+    // decided-apply touch set. On failure the transaction rolls
+    // back and applyBatch marks the batch stale.
+    const limbs = await verifyApplyLimbs(tx, batch, decisions.rows);
+    if (!limbs.ok) throw new ClassificationStaleError(limbs);
 
     // Designation state is READ here, under the apply transaction, with
     // the designation service's own discipline (the batch's live,
@@ -1153,6 +1255,11 @@ export class PricelistApplyService {
       before: { status: "REVIEWED" },
       after: { status: "APPLIED", recordsCreated, recordsSuperseded, recordsRetired, itemsCreated },
     });
+    // The stale-marking pass (amendment §4): this apply changed the
+    // pair's state — every other pending batch of the pair is
+    // re-evaluated against the limbs as they now stand. The acting
+    // batch never marks itself.
+    await refreshStaleMarkings(tx, batch.supplierCode, batch.vendorBrand, batchId);
     return {
       batchId,
       status: "APPLIED",
@@ -1174,8 +1281,15 @@ export class PricelistApplyService {
     requireAdmin(actor);
     return db.$transaction(
       async (tx) => {
-        const exists = await lockBatchRow(tx, batchId);
-        if (!exists) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+        // The pair lock, adopted like apply's (amendment §5 item 5):
+        // the pair is learned from an unlocked read, then every act
+        // on the pair's batches serialises on the same rows.
+        const probe = await tx.pricelistImportBatch.findUnique({
+          where: { id: batchId },
+          select: { supplierCode: true, vendorBrand: true },
+        });
+        if (!probe) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+        await lockPairBatchRows(tx, probe.supplierCode, probe.vendorBrand);
         const batch = await tx.pricelistImportBatch.findUniqueOrThrow({ where: { id: batchId } });
         if (batch.status !== "APPLIED") {
           throw new PricelistRuleError("Only an applied list can be rolled back.", "batchId");
@@ -1184,23 +1298,36 @@ export class PricelistApplyService {
         if (!journal.apply) {
           throw new PricelistRuleError("This list has no apply record to reverse.", "batchId");
         }
-        // LIFO: a newer applied batch for the same supplier + brand
-        // must be rolled back first (same list date → the later apply
-        // is the newer act). An APPLIED batch always carries appliedAt;
-        // the epoch fallback only satisfies the type checker.
-        const appliedAtFloor = batch.appliedAt ?? new Date(0);
-        const newer = await tx.pricelistImportBatch.findFirst({
-          where: {
-            supplierCode: batch.supplierCode,
-            vendorBrand: batch.vendorBrand,
-            status: "APPLIED",
-            id: { not: batchId },
-            OR: [{ listDate: { gt: batch.listDate } }, { listDate: batch.listDate, appliedAt: { gt: appliedAtFloor } }],
-          },
+        // Rollback while the batch's lineage stands retired is
+        // refused: the retirement retired the lineage's records, and
+        // a rollback would restore them around the tombstone.
+        // Un-retire first; the pre-retirement stack then stands as
+        // it was.
+        const ownLineage = findLineage(
+          await listPairLineages(tx, batch.supplierCode, batch.vendorBrand),
+          batch.lineageLabel,
+        );
+        if (ownLineage?.retiredAt) {
+          throw new PricelistRuleError(
+            "This list's lineage is retired — roll it back only after un-retiring the lineage.",
+            "batchId",
+          );
+        }
+        // LIFO, re-pinned to the batch's LINEAGE (amendment pin 4):
+        // a later batch OF THE SAME LINEAGE (the one ordering) must
+        // be rolled back first. Another lineage's applied batches
+        // never block this rollback.
+        const lineageKey = normalizeLineageLabel(batch.lineageLabel);
+        const appliedOfPair = await tx.pricelistImportBatch.findMany({
+          where: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand, status: "APPLIED", id: { not: batchId } },
         });
+        const newer = appliedOfPair.find(
+          (other) =>
+            normalizeLineageLabel(other.lineageLabel) === lineageKey && compareBatchRecency(other, batch) < 0,
+        );
         if (newer) {
           throw new PricelistRuleError(
-            "A newer list for this supplier and brand is still applied — roll that one back first.",
+            "A newer list in this lineage is still applied — roll that one back first.",
             "batchId",
           );
         }
@@ -1391,6 +1518,12 @@ export class PricelistApplyService {
           before: { status: "APPLIED" },
           after: { status: "ROLLED_BACK", affectedItems: affectedItemIds.length },
         });
+        // The stale-marking pass, as at apply: the rollback changed
+        // the pair's state (records restored), so the pair's other
+        // pending batches are re-evaluated. The limb-(ii) check is a
+        // STATE check — a batch whose baseline this rollback restored
+        // exactly is NOT marked.
+        await refreshStaleMarkings(tx, batch.supplierCode, batch.vendorBrand, batchId);
         return { batchId, status: "ROLLED_BACK" as const, affectedItemIds, warnings };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 120_000, maxWait: 10_000 },

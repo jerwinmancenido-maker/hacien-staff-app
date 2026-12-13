@@ -57,6 +57,19 @@ export {
 } from "./designations";
 export { clearReviewFlag, setReviewFlag } from "./review-flag";
 export {
+  pricelistLineage,
+  PricelistLineageService,
+  lineageDisplayLabel,
+  normalizeLineageLabel,
+  type CoverageBatch,
+  type CoverageGroup,
+  type CoverageReport,
+  type LineageChoice,
+  type MergePreview,
+  type ReclassificationResult,
+  type RetirePreview,
+} from "./lineage";
+export {
   PRICELIST_IMPORT_LIMITS,
   resolveImportLimits,
   type PricelistImportLimits,

@@ -191,7 +191,11 @@ describe.skipIf(!hasDb)("pricelist B2 — staging writes a batch + staged rows, 
       HEADER +
         "DIFF-A,Product A,120,2027-01-05,2027-01-31,\n" + // price change
         "DIFF-B,Product B,200,2027-01-05,2027-01-31,\n", // dates only
-      { supplierCode },
+      // The hand-made predecessor arrived as canon-dec.csv; this
+      // staging joins its (legacy) lineage under a new file name —
+      // the amendment's rename-continuation confirmation, given
+      // explicitly here because the diff is what this test pins.
+      { supplierCode, confirmDifferentFileName: true },
     );
     const rows = await db.pricelistImportRow.findMany({ where: { batchId: report.batchId! } });
     const byClass = new Map(rows.map((r) => [r.classification, r]));
@@ -480,7 +484,7 @@ function xlsxBookInline(salt: string): Buffer {
   ]);
 }
 
-describe.skipIf(!hasDb)("pricelist B2 panel fix round — XLSX sheet staging + the file-level guard, stated plainly", () => {
+describe.skipIf(!hasDb)("pricelist B2 panel fix round — XLSX sheet staging + the selection-key guard (hash-guard amendment)", () => {
   it("stages an XLSX by named sheet: rows land, and the report + audit carry the sheet provenance", async () => {
     const admin = await makeUser("costs");
     const bytes = xlsxBookInline(tag());
@@ -512,7 +516,7 @@ describe.skipIf(!hasDb)("pricelist B2 panel fix round — XLSX sheet staging + t
     expect(formatImportReport(report)).toContain("Sheet: Pricelist — header row 1");
   });
 
-  it("the same file under a different sheet choice is still refused — and the refusal names the first selection and the way in", async () => {
+  it("the same file under the SAME selection is refused — and the refusal names the prior staging's selection (the amendment re-keys the guard from the file to the selection; a different sheet stages — pinned in the B7 suite)", async () => {
     const admin = await makeUser("costs");
     const bytes = xlsxBookInline(tag());
     const base = {
@@ -523,18 +527,20 @@ describe.skipIf(!hasDb)("pricelist B2 panel fix round — XLSX sheet staging + t
       bytes,
       today: TODAY,
     };
-    await pricelistImportStaging.stage({ ...base, supplierCode: `CANON-${tag()}`, sheet: "Pricelist" }, admin);
+    const supplierCode = `CANON-${tag()}`;
+    await pricelistImportStaging.stage({ ...base, supplierCode, sheet: "Pricelist" }, admin);
     let err: unknown = null;
     try {
-      await pricelistImportStaging.stage({ ...base, supplierCode: `CANON-${tag()}`, sheet: "Cover" }, admin);
+      await pricelistImportStaging.stage({ ...base, supplierCode, sheet: "Pricelist" }, admin);
     } catch (e) {
       err = e;
     }
     expect(err).toBeInstanceOf(PricelistRuleError);
     const message = (err as Error).message;
-    expect(message).toMatch(/already imported/);
-    expect(message).toMatch(/first staged from sheet "Pricelist"/);
-    expect(message).toMatch(/save that sheet as its own file/);
+    expect(message).toMatch(/duplicate of batch/);
+    expect(message).toMatch(/same selection was already imported/);
+    expect(message).toMatch(/sheet "Pricelist", header row 1/);
+    expect(message).toMatch(/a different sheet of the same file/);
   });
 });
 

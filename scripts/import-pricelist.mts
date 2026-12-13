@@ -6,7 +6,9 @@
 //     --supplier <internal-code> --brand <vendor/brand> \
 //     --list-date <YYYY-MM-DD> [--valid-until <YYYY-MM-DD>] \
 //     [--sheet <sheet-name|sheet-number>] [--header-row <n>] \
-//     [--map <mapping.json>] [--categories <section-map.json>] [--dry-run]
+//     [--map <mapping.json>] [--categories <section-map.json>] \
+//     [--lineage <label>] [--lineage-new <label>] \
+//     [--confirm-file-change] [--dry-run]
 //
 // Real distributor workbooks open with cover/title sheets and carry
 // title rows above the header: --sheet picks the sheet to read (its
@@ -17,10 +19,21 @@
 // --sheet value is read as the position, so a sheet whose name is
 // all digits is picked by its position; and for a CSV the header row
 // counts the rows the CSV reader returns (blank lines are skipped),
-// while for an XLSX it counts the sheet's own rows. A workbook file
-// is staged ONCE, whatever sheet a later run names — to import
-// another sheet of the same file, save that sheet as its own file
-// and import that.
+// while for an XLSX it counts the sheet's own rows. The duplicate
+// guard keys on the SELECTION (hash-guard amendment §4): the same
+// file under the same sheet and header row is staged once, while a
+// different sheet of the same file — or the same sheet under a
+// different header row — stages as its own import.
+//
+// The batch joins a LINEAGE of its (supplier, brand) pair: by
+// default the lineage label is the resolved sheet name. --lineage
+// <label> continues an existing lineage by pick (a label that does
+// not exist yet is refused — continuation is a pick, never a
+// free-typed label); --lineage-new <label> is the explicit
+// confirmation founding a new lineage under that label. When the
+// lineage already exists and this file arrives under a name the
+// lineage has not carried, staging refuses unless
+// --confirm-file-change confirms the rename-continuation.
 //
 // STAGING ONLY (plan §3.1, §7A.2 B2): the run parses the file in the
 // sandbox, classifies every row against the ERP's Items and the
@@ -80,7 +93,13 @@ async function main(): Promise<void> {
   const categoriesFile = arg("--categories");
   const sheet = parseSheetArg(arg("--sheet"));
   const headerRow = parseHeaderRowArg(arg("--header-row"));
+  const lineagePick = arg("--lineage");
+  const lineageNew = arg("--lineage-new");
+  const confirmFileChange = process.argv.includes("--confirm-file-change");
   const dryRun = process.argv.includes("--dry-run");
+  if (lineagePick !== undefined && lineageNew !== undefined) {
+    throw new Error("Pass only one of --lineage (continue an existing lineage) and --lineage-new (confirm a new lineage).");
+  }
   if (!file) throw new Error("Pass --file <list.csv|list.xlsx>.");
   if (!actorId) {
     throw new Error(
@@ -106,6 +125,13 @@ async function main(): Promise<void> {
       bytes,
       sheet,
       headerRow,
+      lineage:
+        lineageNew !== undefined
+          ? { mode: "new", label: lineageNew }
+          : lineagePick !== undefined
+            ? { mode: "pick", label: lineagePick }
+            : undefined,
+      confirmDifferentFileName: confirmFileChange,
       mapping: mapFile ? readJsonObject<ColumnMapping>(mapFile, "--map") : undefined,
       categoryBySection: categoriesFile
         ? readJsonObject<Record<string, string>>(categoriesFile, "--categories")
