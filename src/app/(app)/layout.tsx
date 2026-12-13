@@ -56,7 +56,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     const booksEnabled = await isBooksEnabled();
     return { sessionLimits, cashEnabled, payablesEnabled, meter, booksEnabled, settings };
   });
-  const milestoneMessage = NON_VAT_MESSAGES[meter.level];
+  const milestoneMessage = meter ? NON_VAT_MESSAGES[meter.level] : null;
   const milestoneTitle = homeNonVatTitle();
   const canOpenSettings = can(user, "manage_settings");
   const storeOrdersPaidCount = can(user, "edit_data") ? await countPaidStoreOrders() : 0;
@@ -80,6 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         storeOrdersPaidCount={storeOrdersPaidCount}
       />
       <div className="sidebar-spacer" />
+      {meter && (
       <a
         href="/billing"
         className={`tracker-card level-${meter.level}`}
@@ -115,6 +116,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         )}
       </a>
+      )}
       <div className="user-row">
         <Avatar name={user.name} dark />
         <div className="who">

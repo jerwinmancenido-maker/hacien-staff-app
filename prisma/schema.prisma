@@ -2852,12 +2852,42 @@ model PricelistImportBatch {
   vendorBrand    String               @db.VarChar(120)
   sourceFileName String               @db.VarChar(191)
   // SHA-256 of the source file (§11 item 8: batch records carry the hash).
-  // UNIQUE is the §3.1.1(c) same-hash backstop: the staging service's
-  // findFirst is the friendly refusal, this index is the guarantee —
-  // 3 simultaneous stagings of one file all landed before it existed
-  // (S2 hunt Major 2). The plan states the refusal with no status
-  // carve-out, so the constraint is unconditional.
-  sourceFileHash String               @unique @db.VarChar(64)
+  // The §3.1.1(c) same-hash backstop: the staging service's findFirst is
+  // the friendly refusal, this index is the guarantee — 3 simultaneous
+  // stagings of one file all landed before it existed (S2 hunt Major 2).
+  // The plan states the refusal with no status carve-out, so the
+  // constraint is unconditional. The hash-guard amendment (SETTLED
+  // rev 15, 2026-12-13) rescopes the uniqueness to the SELECTION KEY:
+  // (sourceFileHash, sheetIdentity, headerRow) — one workbook may be
+  // staged once per distinct sheet/header selection.
+  sourceFileHash String               @db.VarChar(64)
+  // The resolved sheet identity the parse actually read (the
+  // workbook's own sheet name; the concrete empty string for CSV —
+  // never NULL, or CSV rows would stop colliding under the composite
+  // unique). Part of the selection key, and the batch's default
+  // lineage label.
+  sheetIdentity  String               @default("") @db.VarChar(191)
+  // The 1-based header row the parse used. Part of the selection key.
+  headerRow      Int                  @default(1)
+  // The selection lineage this batch belongs to (§4 of the
+  // amendment): (supplierCode, vendorBrand, lineageLabel) is the
+  // identity of the sub-list the batch's sheet carries across
+  // successive files. "" is the system-reserved legacy pool.
+  lineageLabel   String               @default("") @db.VarChar(191)
+  // The batch this batch's classification snapshot was computed
+  // against (its lineage's latest applied batch at staging /
+  // re-classification time; null when the lineage had none). The
+  // apply-time validity rule re-verifies against it (limb i).
+  classificationPredecessorId String?  @db.VarChar(64)
+  // Per touched record, the baseline the snapshot classified against
+  // (limb ii): [{recordId, status, dp, vatIncluded, vatUnsure,
+  // stockRemark, orderBasis, leadTimeDays, quoteDate, validUntil}].
+  classificationBaseline      Json?
+  // Set when an act of the pair (apply / rollback / retire) moved
+  // state this batch's snapshot was computed against. A stale batch
+  // must re-classify before it can be reviewed or applied; a
+  // REVIEWED batch marked stale returns to STAGED.
+  classificationStale         Boolean  @default(false)
   listDate       DateTime             @db.Date
   validUntil     DateTime?            @db.Date
   newCount       Int                  @default(0)
@@ -2887,6 +2917,59 @@ model PricelistImportBatch {
 
   @@index([supplierCode, listDate])
   @@index([status])
+  @@unique([sourceFileHash, sheetIdentity, headerRow])
+}
+
+/// One selection lineage of one (supplier, brand) pair (hash-guard
+/// amendment §4): the sub-list identity a sheet carries across
+/// successive files. The row carries the lineage's tombstone state —
+/// retire-lineage stamps retiredAt/retiredById here; un-retire clears
+/// them. A lineage row is created lazily the first time a batch joins
+/// the lineage (or an act names it); batches backfilled by the
+/// amendment's migration join by their lineageLabel column alone.
+model PricelistLineage {
+  id           String    @id @default(cuid())
+  supplierCode String    @db.VarChar(60)
+  vendorBrand  String    @db.VarChar(120)
+  // The lineage label in its first-seen display form; equality across
+  // the codebase is the normalised form (trim / collapse / case-fold).
+  label        String    @db.VarChar(191)
+  retiredAt    DateTime?
+  retiredById  String?   @db.VarChar(64)
+  // Set when the lineage is merged into another: the row stays (the
+  // codebase bans hard deletes) but the lineage no longer exists for
+  // any read — listPairLineages skips it, and re-founding the label
+  // resurrects the row. A merged-away lineage was never retired (the
+  // merge fence), so no tombstone is ever hidden by this marker.
+  mergedAwayAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([supplierCode, vendorBrand, label])
+}
+
+/// A merge's source→target label redirect (hash-guard amendment §4):
+/// after a lineage-merge, a later staging whose resolved sheet name
+/// matches the source label (normalised equality) is OFFERED the
+/// target as its suggested continuation — a pick, never automatic.
+/// Stored per (supplier, brand) like every lineage structure.
+model PricelistLineageRedirect {
+  id           String   @id @default(cuid())
+  supplierCode String   @db.VarChar(60)
+  vendorBrand  String   @db.VarChar(120)
+  sourceLabel  String   @db.VarChar(191)
+  targetLabel  String   @db.VarChar(191)
+  createdById  String    @db.VarChar(64)
+  // The amendment's lifecycle "deletes" a redirect (self-referential
+  // after a rewrite, or its source label re-founded); the codebase
+  // bans hard deletes, so deletion is this void marker — every read
+  // filters it out, and re-creating the same source resurrects the
+  // row instead of colliding with the unique key.
+  voidedAt     DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([supplierCode, vendorBrand, sourceLabel])
 }
 
 /// One Item x one list: the private cost/source record (plan §3.1).

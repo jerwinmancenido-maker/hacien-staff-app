@@ -8,6 +8,9 @@ import {
 
 const company = {
   registeredName: "HACIEN Sample Trading Co.",
+  // A real print model always carries the label printCompanyBlock
+  // derived from the tax category; this fixture models a non-VAT print.
+  nonVatLabel: "NON-VAT",
   tradeName: "HACIEN",
   tin: "123-456-789-000",
   address: "Unit 1, Sample St.\nQuezon City 1100",

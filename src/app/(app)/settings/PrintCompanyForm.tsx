@@ -25,7 +25,7 @@ import type { FormState } from "@/lib/validation/forms";
 import type { Settings } from "@/lib/settings/schema";
 import type { AccountMask } from "@/lib/print/account-number";
 import { MaskedField, StickySaveBar } from "@/lib/settings/catalog/components";
-import { NON_VAT_LABEL } from "@/lib/print/tax-wording";
+import { printTaxLabel } from "@/lib/print/tax-wording";
 import { missingCompanyWarning } from "@/lib/print/company";
 
 type Company = Settings["company"];
@@ -41,6 +41,7 @@ export function PrintCompanyForm({
   versionId,
   action,
   revealAction,
+  isVatRegistered,
   maxMb,
 }: {
   company: Company;
@@ -52,9 +53,13 @@ export function PrintCompanyForm({
   action: (state: FormState, form: FormData) => Promise<FormState>;
   /** Fetches one stored full account number at reveal time (audited server-side). */
   revealAction: (kind: AccountKind, index: number) => Promise<string | null>;
+  /** The tax category from the settings snapshot — the preview label derives from it. */
+  isVatRegistered: boolean;
   maxMb: number;
 }) {
   const { state, pending, submit } = useFormAction(action);
+  // What staff see in Settings is what prints: the derived label.
+  const previewTaxLabel = printTaxLabel(isVatRegistered);
   const [confirming, setConfirming] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -496,7 +501,7 @@ export function PrintCompanyForm({
             <div className="pp-pre">{live.address || "[address not set]"}</div>
             <div className="pp-tin-row">
               <span>TIN {live.tin || "[not set]"}</span>
-              <span className="pp-nonvat">{NON_VAT_LABEL}</span>
+              {previewTaxLabel ? <span className="pp-nonvat">{previewTaxLabel}</span> : null}
             </div>
             <div className="small muted" style={{ marginTop: 6 }}>
               {[live.email, live.phone].filter(Boolean).join(" · ") || "No email / phone yet"}

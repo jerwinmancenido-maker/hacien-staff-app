@@ -2,12 +2,14 @@
 
 import type { Settings } from "@/lib/settings/schema";
 import { accountNumberForPrint } from "./account-number";
+import { printTaxLabel } from "./tax-wording";
 import type { PaperSize, PrintCompanyBlock, PrintPaymentInstruction } from "./types";
 
 export type CompanySettings = Settings["company"];
 export type PrintSettings = Settings["print"];
 export type IdentitySettings = Settings["identity"];
 export type WordingSettings = Settings["wording"];
+export type TaxYearSettings = Settings["taxYear"];
 
 export function missingCompanyPrintFields(company: CompanySettings): string[] {
   const missing: string[] = [];
@@ -73,10 +75,18 @@ export function mergeCompanyLetterhead(
   return merged;
 }
 
-export function printCompanyBlock(company: CompanySettings, wording?: WordingSettings): PrintCompanyBlock {
+export function printCompanyBlock(
+  company: CompanySettings,
+  wording?: WordingSettings,
+  taxYear?: TaxYearSettings,
+): PrintCompanyBlock {
   return {
     registeredName: company.name,
-    nonVatLabel: wording?.nonVatLabel,
+    // Derived from the tax category (plan section 4.3) — NEVER from
+    // the retired free-text wording.nonVatLabel leaf, which print no
+    // longer reads. No taxYear supplied => no label: derive-or-
+    // nothing, never a fallback to a stale category label.
+    nonVatLabel: taxYear ? printTaxLabel(taxYear.isVatRegistered) : "",
     tradeName: company.tradeName?.trim() || "",
     tin: company.tin?.trim() || "",
     address: company.address?.trim() || "",

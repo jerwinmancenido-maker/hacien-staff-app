@@ -119,6 +119,91 @@ function dayMs(d: Date | null): number | null {
   return d === null ? null : Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
+/** The fields of a row the record diff reads. */
+export interface DiffableRow {
+  dp: Prisma.Decimal | null;
+  stockRemark: string | null;
+  orderBasis: boolean;
+  leadTimeDays: number | null;
+  vatIncluded: boolean;
+  vatUnsure: boolean;
+  quoteDate: Date | null;
+  validUntil: Date | null;
+}
+
+export interface DiffOutcome {
+  classification: "MATCHED_CHANGED" | "DATES_ONLY" | "MATCHED_UNCHANGED";
+  changeKinds: string[];
+}
+
+/** Diff one row against the previous record it matched: price /
+ * stock / flags / dates change kinds, with the strict forward-dates
+ * rule (fix round, PR #570 Major 1 — a date that DISAPPEARS is a
+ * full change, never dates-only: a dateless record is Unpriced under
+ * §5.1 rule 1). The one home of this logic: classifyRows uses it for
+ * the primary match, and the lineage re-basing (hash-guard amendment
+ * §4) uses it when a stranded row is re-based onto the pair's current
+ * record for its Item. */
+export function diffAgainstRecord(row: DiffableRow, prev: ExistingRecord): DiffOutcome {
+  const kinds: string[] = [];
+  const rowDp = row.dp?.toFixed(2) ?? null;
+  if (rowDp !== prev.dp) kinds.push("price");
+  if (
+    (row.stockRemark ?? null) !== (prev.stockRemark ?? null) ||
+    row.orderBasis !== prev.orderBasis ||
+    row.leadTimeDays !== prev.leadTimeDays
+  ) {
+    kinds.push("stock");
+  }
+  if (row.vatIncluded !== prev.vatIncluded || row.vatUnsure !== prev.vatUnsure) kinds.push("flags");
+  const q0 = dayMs(prev.quoteDate);
+  const q1 = dayMs(row.quoteDate);
+  const v0 = dayMs(prev.validUntil);
+  const v1 = dayMs(row.validUntil);
+  const datesDiffer = q0 !== q1 || v0 !== v1;
+  // "Forward" is strict: BOTH dates present on both sides, neither
+  // moving backward, at least one strictly later.
+  const datesForward =
+    datesDiffer &&
+    q0 !== null &&
+    q1 !== null &&
+    v0 !== null &&
+    v1 !== null &&
+    q1 >= q0 &&
+    v1 >= v0 &&
+    (q1 > q0 || v1 > v0);
+  if (datesDiffer && !datesForward) kinds.push("dates");
+  if (kinds.length) {
+    if (datesForward) kinds.push("dates");
+    return { classification: "MATCHED_CHANGED", changeKinds: kinds };
+  }
+  if (datesForward) return { classification: "DATES_ONLY", changeKinds: ["dates"] };
+  return { classification: "MATCHED_UNCHANGED", changeKinds: [] };
+}
+
+/** Re-base a classified row onto a record it did not diff against at
+ * staging (hash-guard amendment §4, limb iii convergence): the row
+ * becomes a TOUCHED effect row against that record — matchedItemId /
+ * matchedCostRecordId point at it, and a diffable class re-diffs
+ * against it. CONFLICT rows keep their class (the conflict stands;
+ * only the touch is recorded). The caller decides which rows may
+ * re-base (untouched record-writing rows with a determinable target
+ * Item) and supplies the record — the pair's current ACTIVE record
+ * for that Item. */
+export function rebaseRowOntoRecord(row: ClassifiedRow, record: ExistingRecord): ClassifiedRow {
+  if (row.classification === "CONFLICT") {
+    return { ...row, matchedItemId: record.itemId, matchedCostRecordId: record.id };
+  }
+  const diff = diffAgainstRecord(row, record);
+  return {
+    ...row,
+    matchedItemId: record.itemId,
+    matchedCostRecordId: record.id,
+    classification: diff.classification,
+    changeKinds: diff.changeKinds,
+  };
+}
+
 function byCreation(a: MatchableItem, b: MatchableItem): number {
   return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
 }
@@ -232,49 +317,9 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
         base.classification = "MATCHED_CHANGED";
         base.changeKinds = ["record-added"];
       } else {
-        const kinds: string[] = [];
-        const rowDp = row.dp?.toFixed(2) ?? null;
-        const prevDp = prev.dp;
-        if (rowDp !== prevDp) kinds.push("price");
-        if (
-          (row.stockRemark ?? null) !== (prev.stockRemark ?? null) ||
-          row.orderBasis !== prev.orderBasis ||
-          row.leadTimeDays !== prev.leadTimeDays
-        ) {
-          kinds.push("stock");
-        }
-        if (row.vatIncluded !== prev.vatIncluded || row.vatUnsure !== prev.vatUnsure) kinds.push("flags");
-        const q0 = dayMs(prev.quoteDate);
-        const q1 = dayMs(row.quoteDate);
-        const v0 = dayMs(prev.validUntil);
-        const v1 = dayMs(row.validUntil);
-        const datesDiffer = q0 !== q1 || v0 !== v1;
-        // "Forward" is strict (fix round, PR #570 Major 1): BOTH dates
-        // present on both sides, neither moving backward, at least one
-        // strictly later. A date that DISAPPEARS — on the row side or
-        // the record side — is not a date that moved forward: a
-        // dateless record is Unpriced under §5.1 rule 1, so losing a
-        // date is a full change (MATCHED_CHANGED), never dates-only.
-        const datesForward =
-          datesDiffer &&
-          q0 !== null &&
-          q1 !== null &&
-          v0 !== null &&
-          v1 !== null &&
-          q1 >= q0 &&
-          v1 >= v0 &&
-          (q1 > q0 || v1 > v0);
-        if (datesDiffer && !datesForward) kinds.push("dates");
-        if (kinds.length) {
-          base.classification = "MATCHED_CHANGED";
-          if (datesForward) kinds.push("dates");
-          base.changeKinds = kinds;
-        } else if (datesForward) {
-          base.classification = "DATES_ONLY";
-          base.changeKinds = ["dates"];
-        } else {
-          base.classification = "MATCHED_UNCHANGED";
-        }
+        const diff = diffAgainstRecord(base, prev);
+        base.classification = diff.classification;
+        base.changeKinds = diff.changeKinds;
       }
     }
 

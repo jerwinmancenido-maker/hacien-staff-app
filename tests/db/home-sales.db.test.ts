@@ -191,7 +191,7 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     await voidBilling(gone.id, "Wrong amount", admin);
 
     const sales = await loadHomeSales(admin, { now });
-    const meter = await getNonVatMeter(snap.settings.taxYear, now);
+    const meter = (await getNonVatMeter(snap.settings.taxYear, now))!;
     expect(sales).not.toBeNull();
     // Sales is SO-based now: the March bar carries the order's gross total,
     // and the SO YTD total includes it — neither follows the billing meter.
@@ -251,7 +251,7 @@ describe.skipIf(!env.hasDb)("home sales (MySQL)", () => {
     await bill(so.id, "500.00", new Date(Date.UTC(ly, lm - 1, 5)));
 
     const sales = await loadHomeSales(admin, { now });
-    const meter = await getNonVatMeter(snap.settings.taxYear, now);
+    const meter = (await getNonVatMeter(snap.settings.taxYear, now))!;
     // Billed (Year) keeps the lockstep; Sales YTD counts the order itself.
     expect(Number(sales!.billedThisYear)).toBe(meter.used);
     expect(Number(sales!.thisYear)).toBeGreaterThanOrEqual(200_000);

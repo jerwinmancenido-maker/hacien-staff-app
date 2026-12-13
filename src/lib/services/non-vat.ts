@@ -105,10 +105,14 @@ export function formatNonVatPctLabel(pct: number): string {
   return `${(Math.floor(pct * 10) / 10).toFixed(1)}%`;
 }
 
-/** Fields the meter needs from Settings → Tax year (ignores method/holidays/books). */
+/**
+ * Fields the meter needs from Settings → Tax year (ignores
+ * method/holidays/books). isVatRegistered gates the meter itself:
+ * the ₱3M ceiling exists only under the non-VAT category.
+ */
 export type NonVatTaxYear = Pick<
   Settings["taxYear"],
-  "year" | "nonVatLimit" | "warnFirstPct" | "warnSecondPct"
+  "year" | "nonVatLimit" | "warnFirstPct" | "warnSecondPct" | "isVatRegistered"
 >;
 
 /** Pure: turns gross sales and the tax-year settings into the meter shown in the sidebar. */
@@ -133,7 +137,10 @@ export async function getNonVatMeter(
   taxYear: NonVatTaxYear,
   now: Date = new Date(),
   source: GrossSalesSource = billingsGrossSales,
-): Promise<NonVatMeter> {
+): Promise<NonVatMeter | null> {
+  // VAT-registered => no meter (plan section 4.8): the ceiling's
+  // premise no longer exists, and the sales source is never read.
+  if (taxYear.isVatRegistered) return null;
   return nonVatMeter(await getGrossSalesYtd(taxYear.year, now, source), taxYear);
 }
 

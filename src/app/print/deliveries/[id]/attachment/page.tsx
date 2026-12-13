@@ -5,6 +5,7 @@ import { requirePagePermission } from "@/lib/auth/current-user";
 import { getAttachmentSheetModel } from "@/lib/print/attachment";
 import { PrintButton } from "@/components/docs/PrintButton";
 import { PackingListDocument } from "@/components/docs/PackingListDocument";
+import { currentTaxCategoryWarning } from "@/lib/print/tax-category";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function PrintAttachmentPage({ params }: { params: Promise<
   const { id } = await params;
   const sheet = await getAttachmentSheetModel(id);
   if (!sheet) notFound();
+  const taxCategoryWarning = await currentTaxCategoryWarning();
   return (
     <div className="print-shell">
       <div className="print-toolbar no-print">
@@ -31,6 +33,11 @@ export default async function PrintAttachmentPage({ params }: { params: Promise<
         </span>
         <PrintButton documentTitle={`Packing list DR ${sheet.drNumber}`} />
       </div>
+      {taxCategoryWarning ? (
+        <div className="alert warn print-toolbar-alert no-print" role="status">
+          {taxCategoryWarning}
+        </div>
+      ) : null}
       <PackingListDocument sheet={sheet} />
     </div>
   );

@@ -78,7 +78,7 @@ export default async function PrintBooksPage({
       </div>
 
       <article className="print-doc books-register-doc">
-        <PrintHeaderRepeat header={<CompanyLetterhead company={printCompanyBlock(company, settings.wording)} />}>
+        <PrintHeaderRepeat header={<CompanyLetterhead company={printCompanyBlock(company, settings.wording, settings.taxYear)} />}>
           <div className="print-doc-title">
             <h1>{config.title}</h1>
             <div className="small muted">{BOOKS_DISCLAIMER}</div>

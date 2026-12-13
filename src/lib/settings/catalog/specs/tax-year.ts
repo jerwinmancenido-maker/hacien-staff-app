@@ -54,7 +54,7 @@ const OTHER_YEAR_HINT = "Saving another year’s method leaves other years untou
 const BOOKS_HINT =
   "Loose-leaf due Jan 15; computerized due Jan 30 — both rolled to the next working day when they fall on a weekend or holiday.";
 const VAT_HINT =
-  "Off today — the company is NON-VAT on the 8% income-tax option. This records the tax posture in one place; check with your accountant before changing it.";
+  "This toggle is the company tax category, in one place. Changing it changes the internal tax posture AND the registration label on customer prints right away — new documents carry the new label, and billing-class reprints follow the current settings. The billing disclaimer, packing-list disclaimer and quotation terms texts still say Non-VAT until the gated wording pass lands (Jerwin's approval + legal/CPA verification); a warning stands on Settings and the affected print screens until it does. Check with your accountant before changing it.";
 const HOLIDAYS_HINT =
   "Editable. Seeded with 2026 only — add 2025 / 2027 (and later) yourself; the calendar warns when a year has no holidays. Due dates on a weekend or holiday move to the next working day (RMC 65-2016).";
 

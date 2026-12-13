@@ -5,12 +5,19 @@
  * The Print wording card is a CENSUS-FOUND card: §2's enumeration
  * folded it into Print & company's parenthetical, but it is a
  * distinct card in the Company section — its own SettingsForm, save
- * key `wording`, 27 fields (the census amendment said 26; the code at
- * the PR 10 base agrees with itself at 27 across the schema object,
- * the defaults, the form parser's `wording` case and this card's
- * field array — the amendment's count was off by one, corrected here
- * as a census fact and pinned by tests/settings-pr10-parity.test.ts,
- * which asserts this spec's field set equals the schema's).
+ * key `wording`, 27 posted names (the census amendment said 26; the
+ * code at the PR 10 base agrees with itself at 27 across the schema
+ * object, the defaults, the form parser's `wording` case and this
+ * card's field array — the amendment's count was off by one,
+ * corrected here as a census fact and pinned by
+ * tests/settings-pr10-parity.test.ts).
+ *
+ * Tax-category build (Release 31): the nonVatLabel EDITOR is retired
+ * — the letterhead label is derived from the tax category setting,
+ * not typed. This spec renders 26 editable fields plus a read-only
+ * derived display in its place; the schema leaf is retained and the
+ * host posts it unchanged through a hidden preservation input, so
+ * the card still posts exactly the same 27 names.
  *
  * §9.4 FENCE (binding): this spec is SHELL CONSISTENCY ONLY. No print
  * content changes: every field name, label, kind and group below is
@@ -42,8 +49,9 @@
  *
  * Save-scope check (§8): scopeLabel "Saves Print wording only" ↔
  * saveSettingsAction('wording') writes the `wording` key only; the
- * parser's `wording` case reads exactly these 27 names plus
- * baseVersionId.
+ * parser's `wording` case reads exactly these 27 names (26 rendered
+ * fields + the host's hidden preservation input for the retired
+ * nonVatLabel leaf) plus baseVersionId.
  */
 
 import type { SpecComponent, SurfaceSpec } from "../catalog";
@@ -58,7 +66,6 @@ type WordingField = {
 
 /** The shipped card's fields, verbatim (page.tsx at base 23786aec). */
 const WORDING_FIELDS: WordingField[] = [
-  { group: "Document wording", name: "nonVatLabel", label: "Registration label on letterheads", kind: "text" },
   { group: "Document wording", name: "inputTaxDisclaimer", label: "Input-tax disclaimer (billing & collection)", kind: "textarea" },
   { group: "Document wording", name: "billingDisclaimer", label: "Billing disclaimer (the one disclaimer)", kind: "textarea" },
   { group: "Document wording", name: "packingListDisclaimer", label: "Packing list disclaimer", kind: "textarea" },
@@ -132,15 +139,37 @@ function fieldRow(f: WordingField): SpecComponent[] {
   ];
 }
 
+/**
+ * The retired leaf's replacement row: a read-only display of the
+ * DERIVED registration label (the host model carries the text at
+ * /derived/registrationLabel). It posts nothing — the leaf itself
+ * rides the host's hidden preservation input.
+ */
+const REGISTRATION_LABEL_ROW: SpecComponent[] = [
+  {
+    id: "f-registrationLabel",
+    component: "FieldRow",
+    props: { label: "Registration label on letterheads" },
+    children: ["f-registrationLabel-note"],
+  },
+  {
+    id: "f-registrationLabel-note",
+    component: "InlineNote",
+    props: { text: { path: "/derived/registrationLabel" } },
+  },
+];
+
 const groupComponents: SpecComponent[] = GROUPS.flatMap((g) => {
   const fields = WORDING_FIELDS.filter((f) => f.group === g.legend);
+  const extra = g.legend === "Document wording" ? REGISTRATION_LABEL_ROW : [];
   return [
     {
       id: `g-${g.slug}`,
       component: "FieldGroup",
       props: { legend: g.legend, root: "/wording" },
-      children: fields.map((f) => `f-${f.name}`),
+      children: [...extra.map((c) => c.id).filter((id) => id === "f-registrationLabel"), ...fields.map((f) => `f-${f.name}`)],
     } satisfies SpecComponent,
+    ...extra,
     ...fields.flatMap(fieldRow),
   ];
 });
@@ -164,6 +193,7 @@ export const WORDING_SPEC: SurfaceSpec = {
   ],
   dataModel: {
     wording: { path: "/wording" },
+    derived: { path: "/derived" },
     errors: { path: "/errors" },
   },
   actions: {
