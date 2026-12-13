@@ -585,14 +585,21 @@ export class StoreCatalogueService {
     // a save that SETS the price or the price state — or creates the
     // record — may not land a FIRM/INDICATIVE price under the floor,
     // for any actor, Approvers included; there is no override. A save
-    // touching neither (an availability flip, a copy edit) does not
-    // re-litigate a stored price: the publish gate refuses (re)publish
-    // while below floor (computeIssues), and apply/sweep demotion is
-    // the remedy for a floor that rose under a live price.
+    // that RELINKS the record to a different Item establishes the pair
+    // too (fix round, scenario hunt on PR #569): the stored price is
+    // checked against the NEW Item's floor — §4.7 admits no exception,
+    // and a published record relinked to a higher-floor Item would
+    // otherwise carry a below-floor price live without ever re-facing
+    // the publish gate. A save touching none of these (an availability
+    // flip, a copy edit) does not re-litigate a stored price: the
+    // publish gate refuses (re)publish while below floor
+    // (computeIssues), and apply/sweep demotion is the remedy for a
+    // floor that rose under a live price.
     // ON_QUOTATION carries no price and is never floor-checked, and
     // an Item with no governing cost records has no floor (§4.7).
+    const itemRelinked = !!existing && itemId !== existing.itemId;
     const pricePairEstablished =
-      !existing || input.sellingPrice !== undefined || input.priceState !== undefined;
+      !existing || input.sellingPrice !== undefined || input.priceState !== undefined || itemRelinked;
     if (pricePairEstablished && merged.itemId && priceState !== "ON_QUOTATION" && priceText != null) {
       const floorCheck = await checkItemPriceFloor(tx, merged.itemId, new Prisma.Decimal(priceText));
       if (!floorCheck.ok) {

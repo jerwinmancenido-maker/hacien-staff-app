@@ -22,14 +22,21 @@
 // buffer + the 3% non-VAT percentage tax, enforced for every public
 // line until the accountant/RDO answer lands (§4.7/§6.6 item 4);
 // afterwards the setting follows the answer (÷0.98 if no percentage
-// tax applies). An unreadable stored value falls back to the interim
-// divisor — the fail-safe is the stricter floor, never no floor.
+// tax applies). The fail-safe is the stricter floor, never no floor,
+// in two layers: a stored value the settings schema rejects (not a
+// decimal string, or out of range read as a float) fails CLOSED at
+// the settings loader — the snapshot parse throws, so the catalogue
+// save or publish that needed the floor does not proceed at all; and
+// a value that passes the schema but is out of the floor's exact
+// Decimal range (0, 1] falls back to the interim divisor in
+// parseFloorDivisor below.
 //
 // Enforcement points (this module is the only mechanism):
 //   - catalogue SAVE (store-catalogue/service writeRecord): a save
-//     that sets the price or the price state, or creates the record,
-//     may not land a FIRM/INDICATIVE price under the floor — for any
-//     actor, Approvers included. There is NO override (AT-F1/F2/F4).
+//     that sets the price or the price state, creates the record, or
+//     relinks the record to a different Item, may not land a
+//     FIRM/INDICATIVE price under the floor — for any actor,
+//     Approvers included. There is NO override (AT-F1/F2/F4).
 //   - catalogue PUBLISH (service computeIssues): a stored price under
 //     the CURRENT floor is a blocking issue, so no publish path —
 //     publish, explicit publish, unhide, the website toggle — can
@@ -70,6 +77,9 @@ function dayMs(d: Date | null): number | null {
  * The stored divisor setting, parsed exactly. Anything unreadable or
  * outside (0, 1] falls back to the interim 0.95 — a corrupt setting
  * must tighten the floor to the plan's fail-safe, never loosen it.
+ * (A value the settings schema itself rejects never reaches this
+ * function: the loader's snapshot parse throws first — fail-closed
+ * at the loader, per the header note.)
  */
 export function parseFloorDivisor(raw: unknown): Prisma.Decimal {
   if (typeof raw === "string" || typeof raw === "number") {

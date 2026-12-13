@@ -459,3 +459,165 @@ describe.skipIf(!hasDb)("pricelist B4 — AT-F8: custom ERP quotes sit outside t
     expect(after!.priceState).toBe("FIRM");
   });
 });
+
+// --- Fix round (scenario hunt, PR #569): the relink shape ------------
+//
+// The B4 save gate fired only when a save set the price or the price
+// state, or created the record. An itemId-only save — relinking a
+// record to a different Item — established a NEW price/Item pair
+// without ever facing the floor: the hunt relinked a record published
+// for a ₱1,684.22-floor Item at ₱2,200 FIRM onto a ₱5,263.16-floor
+// Item and the below-floor price stayed live and served. §4.7 states
+// the rule without exception ("a save below the floor is blocked for
+// every public line"), so a relink now establishes the pair: the
+// stored price is checked against the NEW Item's floor. Relink itself
+// stays legal whenever the stored price clears the new floor.
+
+async function makePublishedRecord(
+  admin: Awaited<ReturnType<typeof makeUser>>,
+  item: Awaited<ReturnType<typeof makeItem>>,
+  price: string,
+) {
+  const record = await svc.createRecord(
+    {
+      itemId: item.id,
+      publicShortDescription: "A sturdy widget for everyday work.",
+      publicLongDescription: "The long story of the widget.",
+      storeCategorySlug: "tools",
+      seoTitle: "Canon Widget — HACIEN",
+      seoDescription: "Buy the Canon widget from HACIEN.",
+      availability: "ORDERABLE",
+      priceState: "FIRM",
+      sellingPrice: price,
+      specSource: "CANON-JAN",
+      productSlug: `b4-relink-${tag()}`,
+    } as never,
+    admin,
+  );
+  await svc.upsertPhoto(
+    record.id,
+    { storageKey: `c${tag()}${tag()}${tag()}${tag()}`, altText: "The widget on a bench", mime: "image/jpeg" },
+    admin,
+  );
+  const published = await svc.explicitPublish(record.id, admin);
+  expect(published.published).toBe(true);
+  return record;
+}
+
+describe.skipIf(!hasDb)("pricelist B4 fix round — a relink establishes the price pair (§4.7, no exception)", () => {
+  it("a published record relinked to a higher-floor Item is refused at save and left exactly as it was", async () => {
+    const admin = await makeUser("costs");
+    // Item A: DP ₱1,600 → floor ₱1,684.22. Item B: DP ₱5,000 → floor ₱5,263.16.
+    const itemA = await makeItem();
+    const batchA = await makeBatch(admin.id, `CANON-${tag()}`);
+    await makeCostRecord(itemA.id, batchA.id, batchA.supplierCode, "1600.00");
+    const itemB = await makeItem();
+    const batchB = await makeBatch(admin.id, `WSI-${tag()}`, "WSI");
+    await makeCostRecord(itemB.id, batchB.id, batchB.supplierCode, "5000.00");
+
+    const record = await makePublishedRecord(admin, itemA, "2200.00");
+    const before = await svc.getRecord(record.id);
+    expect(before!.itemId).toBe(itemA.id);
+    expect(before!.publishedAt).not.toBeNull();
+
+    // The hunt's exact shape: an itemId-only save onto Item B.
+    await expect(svc.updateRecord(record.id, { itemId: itemB.id }, admin)).rejects.toThrow(
+      /below the store floor/i,
+    );
+
+    // Nothing moved: link, price, state, publish stamp, availability.
+    const after = await svc.getRecord(record.id);
+    expect(after!.itemId).toBe(itemA.id);
+    expect(pesos(after!.sellingPrice)).toBe("2200.00");
+    expect(after!.priceState).toBe("FIRM");
+    expect(after!.publishedAt).toEqual(before!.publishedAt);
+    expect(after!.availability).toBe(before!.availability);
+  });
+
+  it("a published record relinked to a lower-floor Item lands — relink is a legitimate act", async () => {
+    const admin = await makeUser("costs");
+    // Item C: DP ₱5,000 → floor ₱5,263.16; priced ₱5,500 FIRM (clears).
+    // Item D: DP ₱1,600 → floor ₱1,684.22 — the stored price clears it too.
+    const itemC = await makeItem();
+    const batchC = await makeBatch(admin.id, `WSI-${tag()}`, "WSI");
+    await makeCostRecord(itemC.id, batchC.id, batchC.supplierCode, "5000.00");
+    const itemD = await makeItem();
+    const batchD = await makeBatch(admin.id, `CANON-${tag()}`);
+    await makeCostRecord(itemD.id, batchD.id, batchD.supplierCode, "1600.00");
+
+    const record = await makePublishedRecord(admin, itemC, "5500.00");
+    const saved = await svc.updateRecord(record.id, { itemId: itemD.id }, admin);
+    expect(saved.itemId).toBe(itemD.id);
+    expect(pesos(saved.sellingPrice)).toBe("5500.00");
+    const after = await svc.getRecord(record.id);
+    expect(after!.itemId).toBe(itemD.id);
+    expect(after!.publishedAt).not.toBeNull();
+  });
+
+  it("an unpublished record relinked to a higher-floor Item is refused at save too — the save gate is §4.7's first line", async () => {
+    const admin = await makeUser("costs");
+    const itemLow = await makeItem();
+    const batchLow = await makeBatch(admin.id, `CANON-${tag()}`);
+    await makeCostRecord(itemLow.id, batchLow.id, batchLow.supplierCode, "1600.00");
+    const itemHigh = await makeItem();
+    const batchHigh = await makeBatch(admin.id, `WSI-${tag()}`, "WSI");
+    await makeCostRecord(itemHigh.id, batchHigh.id, batchHigh.supplierCode, "5000.00");
+
+    const rec = await svc.createRecord({ itemId: itemLow.id }, admin);
+    await svc.updateRecord(
+      rec.id,
+      { sellingPrice: "2200.00", priceState: "FIRM", specSource: "CANON-JAN" },
+      admin,
+    );
+    await expect(svc.updateRecord(rec.id, { itemId: itemHigh.id }, admin)).rejects.toThrow(
+      /below the store floor/i,
+    );
+    const after = await svc.getRecord(rec.id);
+    expect(after!.itemId).toBe(itemLow.id);
+    expect(pesos(after!.sellingPrice)).toBe("2200.00");
+  });
+
+  it("a create that sets the Item and a below-floor price together is refused (the create shape)", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const batch = await makeBatch(admin.id, `CANON-${tag()}`);
+    await makeCostRecord(item.id, batch.id, batch.supplierCode, "2000.00");
+    await expect(
+      svc.createRecord(
+        { itemId: item.id, sellingPrice: "2000.00", priceState: "INDICATIVE" } as never,
+        admin,
+      ),
+    ).rejects.toThrow(/below the store floor/i);
+    const found = await db.storeCatalogueItem.findUnique({ where: { itemId: item.id } });
+    expect(found).toBeNull();
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B4 fix round — the divisor fallback's reachable half", () => {
+  it("a stored divisor that passes the settings schema but is out of the floor's exact range falls back to the interim 0.95", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const batch = await makeBatch(admin.id, `CANON-${tag()}`);
+    await makeCostRecord(item.id, batch.id, batch.supplierCode, "2000.00");
+    const rec = await svc.createRecord({ itemId: item.id }, admin);
+    try {
+      // 1 + 1e-17: as a float this is exactly 1, so the settings
+      // schema's range refine accepts it; the floor's exact Decimal
+      // parse sees a value over 1 and falls back to the interim 0.95.
+      // At a ÷1 floor, ₱2,000.00 would clear DP ₱2,000 exactly; at
+      // the fallback ÷0.95 floor (₱2,105.27) it must refuse.
+      await setFloorDivisor(admin, `1.${"0".repeat(16)}1`);
+      await expect(
+        svc.updateRecord(rec.id, { sellingPrice: "2000.00", priceState: "INDICATIVE" }, admin),
+      ).rejects.toThrow(/below the store floor/i);
+      const saved = await svc.updateRecord(
+        rec.id,
+        { sellingPrice: "2105.27", priceState: "INDICATIVE" },
+        admin,
+      );
+      expect(pesos(saved.sellingPrice)).toBe("2105.27");
+    } finally {
+      await setFloorDivisor(admin, "0.95");
+    }
+  });
+});
