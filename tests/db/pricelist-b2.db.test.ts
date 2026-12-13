@@ -12,6 +12,7 @@
 
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
+import { crc32 } from "node:zlib";
 
 const env = vi.hoisted(() => {
   const url = process.env.TEST_DATABASE_URL;
@@ -339,6 +340,164 @@ describe.skipIf(!hasDb)("pricelist B2 fix round — field caps + matched-Item st
     expect(rows[0]!.matchedItemId).toBe(live.id);
     expect(rows[0]!.matchedItemActive).toBe(true);
     expect(formatImportReport(report)).not.toMatch(/inactive/i);
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B2 rehearsal fix round — sheet + header-row pass-through (§7A.1)", () => {
+  it("stages a CSV whose header sits under a title line, and the audit carries the header-row provenance", async () => {
+    const admin = await makeUser("costs");
+    const report = await stageCsv(
+      admin,
+      "Distributor Price List — Q4\n" + HEADER + "HR-1,Header Row Widget,700,2027-01-05,2027-01-31,\n",
+      { headerRow: 2 },
+    );
+    expect(report.headerRow).toBe(2);
+    expect(report.sheetName).toBeNull();
+    const rows = await db.pricelistImportRow.findMany({ where: { batchId: report.batchId! } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.distributorPartCode).toBe("HR-1");
+    expect(rows[0]!.rowNumber).toBe(3);
+    const audits = await db.auditLog.findMany({
+      where: { entityType: "PricelistImportBatch", entityId: report.batchId! },
+    });
+    expect(audits.length).toBeGreaterThanOrEqual(1);
+    const after = audits[0]!.after as unknown as Record<string, unknown>;
+    expect(after.headerRow).toBe(2);
+    expect(formatImportReport(report)).toContain("Header row: 2");
+  });
+
+  it("without the header-row choice the same file refuses — the title line is not a header", async () => {
+    const admin = await makeUser("costs");
+    await expect(
+      stageCsv(admin, "Distributor Price List — Q4\n" + HEADER + "HR-2,Other Widget,700,2027-01-05,2027-01-31,\n"),
+    ).rejects.toThrow(/no column found/i);
+  });
+});
+
+// --- Minimal stored-zip XLSX book (inline strings, no sharedStrings) ---
+
+function storedZip(entries: { name: string; data: Buffer }[]): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const e of entries) {
+    const nameBuf = Buffer.from(e.name, "utf8");
+    const crc = crc32(e.data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(e.data.length, 18);
+    local.writeUInt32LE(e.data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    locals.push(local, nameBuf, e.data);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(e.data.length, 20);
+    central.writeUInt32LE(e.data.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, nameBuf);
+    offset += 30 + nameBuf.length + e.data.length;
+  }
+  const centralStart = offset;
+  const centralBuf = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(centralStart, 16);
+  return Buffer.concat([...locals, centralBuf, eocd]);
+}
+
+function xlsxBookInline(salt: string): Buffer {
+  const cell = (ref: string, text: string) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
+  const open = `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`;
+  const close = `</sheetData></worksheet>`;
+  const cover = open + `<row r="1">${cell("A1", `Cover ${salt}`)}</row>` + close;
+  const list =
+    open +
+    `<row r="1">${cell("A1", "Part Number")}${cell("B1", "Description")}${cell("C1", "DP")}${cell("D1", "Quote Date")}${cell("E1", "Valid Until")}${cell("F1", "Stock")}</row>` +
+    `<row r="2">${cell("A2", "XL-1")}${cell("B2", "XLSX Widget")}<c r="C2"><v>1600</v></c>${cell("D2", "2027-01-05")}${cell("E2", "2027-01-31")}${cell("F2", "On stock")}</row>` +
+    close;
+  const workbook =
+    `<?xml version="1.0"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+    `<sheet name="Cover" sheetId="1" r:id="rId1"/><sheet name="Pricelist" sheetId="2" r:id="rId2"/>` +
+    `</sheets></workbook>`;
+  const rels =
+    `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
+    `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>` +
+    `</Relationships>`;
+  return storedZip([
+    { name: "xl/workbook.xml", data: Buffer.from(workbook) },
+    { name: "xl/_rels/workbook.xml.rels", data: Buffer.from(rels) },
+    { name: "xl/worksheets/sheet1.xml", data: Buffer.from(cover) },
+    { name: "xl/worksheets/sheet2.xml", data: Buffer.from(list) },
+  ]);
+}
+
+describe.skipIf(!hasDb)("pricelist B2 panel fix round — XLSX sheet staging + the file-level guard, stated plainly", () => {
+  it("stages an XLSX by named sheet: rows land, and the report + audit carry the sheet provenance", async () => {
+    const admin = await makeUser("costs");
+    const bytes = xlsxBookInline(tag());
+    const report = await pricelistImportStaging.stage(
+      {
+        supplierCode: `CANON-${tag()}`,
+        vendorBrand: "Canon",
+        listDate: new Date("2027-01-05T00:00:00Z"),
+        validUntil: new Date("2027-01-31T00:00:00Z"),
+        sourceFileName: "canon-book.xlsx",
+        bytes,
+        sheet: "Pricelist",
+        today: TODAY,
+      },
+      admin,
+    );
+    expect(report.sheetName).toBe("Pricelist");
+    expect(report.headerRow).toBe(1);
+    expect(report.batchId).toBeTruthy();
+    const rows = await db.pricelistImportRow.findMany({ where: { batchId: report.batchId! } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.distributorPartCode).toBe("XL-1");
+    const audits = await db.auditLog.findMany({
+      where: { entityType: "PricelistImportBatch", entityId: report.batchId! },
+    });
+    const after = audits[0]!.after as unknown as Record<string, unknown>;
+    expect(after.sheet).toBe("Pricelist");
+    expect(after.sheetName).toBe("Pricelist");
+    expect(formatImportReport(report)).toContain("Sheet: Pricelist — header row 1");
+  });
+
+  it("the same file under a different sheet choice is still refused — and the refusal names the first selection and the way in", async () => {
+    const admin = await makeUser("costs");
+    const bytes = xlsxBookInline(tag());
+    const base = {
+      vendorBrand: "Canon",
+      listDate: new Date("2027-01-05T00:00:00Z"),
+      validUntil: new Date("2027-01-31T00:00:00Z"),
+      sourceFileName: "canon-book.xlsx",
+      bytes,
+      today: TODAY,
+    };
+    await pricelistImportStaging.stage({ ...base, supplierCode: `CANON-${tag()}`, sheet: "Pricelist" }, admin);
+    let err: unknown = null;
+    try {
+      await pricelistImportStaging.stage({ ...base, supplierCode: `CANON-${tag()}`, sheet: "Cover" }, admin);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(PricelistRuleError);
+    const message = (err as Error).message;
+    expect(message).toMatch(/already imported/);
+    expect(message).toMatch(/first staged from sheet "Pricelist"/);
+    expect(message).toMatch(/save that sheet as its own file/);
   });
 });
 

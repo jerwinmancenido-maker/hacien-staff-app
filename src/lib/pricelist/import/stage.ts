@@ -27,6 +27,23 @@
  * race (the hunt landed 3 STAGED batches from 3 simultaneous stagings
  * of one file). The staging transaction also carries an explicit
  * timeout sized for the 5,000-row cap instead of Prisma's 5 s default.
+ *
+ * Rehearsal fix round (§7A.1): the operator may name the sheet to read
+ * and the header row (real distributor workbooks open with cover
+ * sheets and carry title rows above the header — the first-sheet /
+ * row-1 defaults read every real file as unmappable). Both pass
+ * straight to the parser; the choices are recorded on the report and
+ * in the batch's audit row, since the batch record has no columns
+ * for them.
+ *
+ * Panel fix round on the rehearsal round: the §3.1.1(c) guard stays
+ * FILE-level on purpose — a workbook is staged once, whatever sheet
+ * or header row a second attempt names. Scoping the guard to
+ * file+selection would change a settled data-path rule and is a
+ * plan-level decision, not this slice's; what this round adds is
+ * honesty at the refusal: it names the selection the first staging
+ * used (from its create audit) and the working route for another
+ * sheet — save that sheet as its own file and import that.
  */
 import { createHash } from "node:crypto";
 import { Prisma, type PricelistImportBatch } from "@prisma/client";
@@ -36,6 +53,7 @@ import { can, type PermissionUser } from "../../permissions";
 import { PricelistRuleError } from "../errors";
 import { resolveImportLimits, type PricelistImportLimits } from "../import-limits";
 import { parsePricelistFile, type ColumnMapping } from "./parse";
+import type { SheetSelection } from "./xlsx";
 import { classifyRows, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
 
 export type PricelistActor = PermissionUser & { id: string };
@@ -48,6 +66,11 @@ export interface StageImportInput {
   sourceFileName: string;
   bytes: Uint8Array;
   mapping?: ColumnMapping;
+  /** XLSX: which sheet to read (name or 1-based position). Default:
+   * the workbook's first sheet. */
+  sheet?: SheetSelection;
+  /** The 1-based row number of the header row. Default 1. */
+  headerRow?: number;
   /** §3.1.1(a)(6): section text → governed category slug suggestions. */
   categoryBySection?: Record<string, string>;
   limits?: Partial<PricelistImportLimits>;
@@ -71,6 +94,10 @@ export interface ImportReport {
   vendorBrand: string;
   sourceFileName: string;
   sourceFileHash: string;
+  /** XLSX: the sheet that was read (its workbook name). CSV: null. */
+  sheetName: string | null;
+  /** The header row the parse used (1-based). */
+  headerRow: number;
   /** Batch counters (§3.1's six), as stored on the batch record. */
   batchCounts: {
     newCount: number;
@@ -169,6 +196,32 @@ function entryDetail(row: ClassifiedRow, itemNames: Map<string, string>, itemAct
   }
 }
 
+/** The §3.1.1(c) refusal, naming the batch that holds the file and —
+ * when its create audit can be read — the sheet/header selection that
+ * first staging used, so the operator can see exactly what is already
+ * in and what to do for another sheet of the same workbook. */
+async function duplicateRefusal(dupe: { id: string; sourceFileName: string }): Promise<PricelistRuleError> {
+  let detail = "";
+  const audit = await db.auditLog
+    .findFirst({
+      where: { entityType: "PricelistImportBatch", entityId: dupe.id, action: "create" },
+      orderBy: { at: "asc" },
+      select: { after: true },
+    })
+    .catch(() => null);
+  const after = (audit?.after ?? null) as { sheetName?: unknown; headerRow?: unknown } | null;
+  if (after) {
+    const parts: string[] = [];
+    if (typeof after.sheetName === "string" && after.sheetName) parts.push(`sheet "${after.sheetName}"`);
+    if (typeof after.headerRow === "number" && after.headerRow > 1) parts.push(`header row ${after.headerRow}`);
+    if (parts.length) detail = ` (first staged from ${parts.join(", ")})`;
+  }
+  return new PricelistRuleError(
+    `That file is a duplicate of batch ${dupe.id} (${dupe.sourceFileName}) — the same file was already imported${detail}. ` +
+      `A file is staged once: to import another sheet of it, save that sheet as its own file and import that.`,
+  );
+}
+
 export class PricelistImportStagingService {
   async stage(input: StageImportInput, actor: PricelistActor): Promise<ImportReport> {
     requireAdmin(actor);
@@ -196,9 +249,7 @@ export class PricelistImportStagingService {
       select: { id: true, sourceFileName: true },
     });
     if (dupe) {
-      throw new PricelistRuleError(
-        `That file is a duplicate of batch ${dupe.id} (${dupe.sourceFileName}) — the same file was already imported.`,
-      );
+      throw await duplicateRefusal(dupe);
     }
 
     const parsed = parsePricelistFile({
@@ -206,6 +257,8 @@ export class PricelistImportStagingService {
       bytes: input.bytes,
       limits,
       mapping: input.mapping,
+      sheet: input.sheet,
+      headerRow: input.headerRow,
       fallbackQuoteDate: input.listDate,
       fallbackValidUntil: input.validUntil ?? null,
       today: input.today ?? new Date(),
@@ -273,6 +326,8 @@ export class PricelistImportStagingService {
       vendorBrand,
       sourceFileName: input.sourceFileName,
       sourceFileHash,
+      sheetName: parsed.sheetName,
+      headerRow: parsed.headerRow,
       batchCounts,
       counts,
       entries,
@@ -342,6 +397,12 @@ export class PricelistImportStagingService {
           vendorBrand,
           sourceFileName: input.sourceFileName,
           sourceFileHash,
+          // Which sheet + header row produced this batch — the batch
+          // record has no columns for them, so the audit carries the
+          // provenance (a wrong-sheet import must be reconstructable).
+          sheet: input.sheet ?? null,
+          sheetName: parsed.sheetName,
+          headerRow: parsed.headerRow,
           listDate: input.listDate,
           ...batchCounts,
           status: "STAGED",
@@ -359,9 +420,7 @@ export class PricelistImportStagingService {
           select: { id: true, sourceFileName: true },
         });
         if (winner) {
-          throw new PricelistRuleError(
-            `That file is a duplicate of batch ${winner.id} (${winner.sourceFileName}) — the same file was already imported.`,
-          );
+          throw await duplicateRefusal(winner);
         }
       }
       throw err;
@@ -403,6 +462,11 @@ export function formatImportReport(report: ImportReport): string {
   if (report.dryRun) lines.push("DRY RUN — nothing was written.");
   else lines.push(`Batch: ${report.batchId} (STAGED — nothing is applied by staging)`);
   lines.push(`File SHA-256: ${report.sourceFileHash}`);
+  if (report.sheetName !== null) {
+    lines.push(`Sheet: ${escapeReportText(report.sheetName)} — header row ${report.headerRow}`);
+  } else if (report.headerRow !== 1) {
+    lines.push(`Header row: ${report.headerRow}`);
+  }
   lines.push("Counts by class:");
   for (const cls of ALL_CLASSES) {
     lines.push(`  ${CLASS_LABEL[cls]}: ${report.counts[cls]}`);
