@@ -760,31 +760,40 @@ describe.skipIf(!hasDb)("pricelist B7 — the five pins", () => {
 
   it("the fence's self-created exclusion: a batch that superseded its OWN created record (the pinned intra-batch composition) rolls back freely while a later batch's record stands", async () => {
     const admin = await makeUser("costs");
-    const supplierCode = `CANON-${tag()}`;
+    const supplierCode = `DELL-${tag()}`;
     const name = `Self Widget ${tag()}`;
-    // Batch B: two CANDIDATE rows resolving through G-2 to one
-    // Item — created Ra, superseded Ra (own record), created Rb.
-    const b = await stageCsv(
+    // Batch B (Servers): two CANDIDATE rows resolving through G-2
+    // to one Item — created Ra, superseded Ra (own record),
+    // created Rb.
+    const b = await stageBook(
       admin,
-      HEADER + `SF-1,${name},1000,2027-01-05,2027-01-31,\n` + `SF-2,${name},1100,2027-01-05,2027-01-31,\n`,
-      { supplierCode },
+      xlsxBook(
+        [
+          {
+            name: "Servers",
+            rows: [
+              ["SF-1", name, "1000", "2027-01-05", "2027-01-31", ""],
+              ["SF-2", name, "1100", "2027-01-05", "2027-01-31", ""],
+            ],
+          },
+        ],
+        tag(),
+      ),
+      { supplierCode, sheet: "Servers" },
     );
     await reviewAndApply(admin, b.batchId!, defaultDecisions(await rowsOf(b.batchId!)));
     const item = await db.item.findFirstOrThrow({ where: { name } });
     const bRecords = await db.itemCostRecord.findMany({ where: { itemId: item.id, batchId: b.batchId! } });
     expect(bRecords).toHaveLength(2);
-    // Batch C (the pair's successor) supersedes Rb → Rc stands.
-    // (Its row carries Rb's own part number, SF-2 — carrying SF-1
-    // instead would also generate a REMOVED row for Rb's part,
-    // which would retire the just-created Rc in the same apply:
-    // a different composition than the one under test.) The row
-    // reaches the Item by name (a suggestion), so C lands through
-    // the limb-(iii) re-base like any cross-record apply.
-    const c = await stageCsv(admin, HEADER + `SF-2,${name},1200,2027-02-10,2027-03-31,\n`, {
-      supplierCode,
-      listDate: new Date("2027-02-01T00:00:00Z"),
-      validUntil: new Date("2027-03-31T00:00:00Z"),
-    });
+    // Batch C (Storage — another lineage) supersedes Rb → Rc
+    // stands. Its row reaches the Item by name (a suggestion), so
+    // C lands through the limb-(iii) re-base like any cross-record
+    // apply.
+    const c = await stageBook(
+      admin,
+      xlsxBook([{ name: "Storage", rows: [["SF-2", name, "1200", "2027-02-10", "2027-03-31", ""]] }], tag()),
+      { supplierCode, sheet: "Storage", listDate: new Date("2027-02-01T00:00:00Z") },
+    );
     const cDecisions = defaultDecisions(await rowsOf(c.batchId!));
     await pricelistApply.reviewBatch(c.batchId!, cDecisions, admin);
     await expect(pricelistApply.applyBatch(c.batchId!, cDecisions, admin, { today: TODAY })).rejects.toThrow(
