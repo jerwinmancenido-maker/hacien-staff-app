@@ -762,6 +762,123 @@ describe.skipIf(!hasDb)("pricelist B3 — conflicts are never auto-picked (§2, 
   });
 });
 
+describe.skipIf(!hasDb)("pricelist B3 fix round — Major A: one REVIEWED per list, under concurrency", () => {
+  it("two concurrent reviews of one supplier + brand land exactly one REVIEWED (§3.1.1(c))", async () => {
+    const admin = await makeUser("costs");
+    // Several rounds, a fresh pair of batches per round: the panel
+    // probe landed BOTH batches REVIEWED in 8/8 rounds pre-fix.
+    for (let round = 0; round < 4; round++) {
+      const supplierCode = `CANON-${tag()}`;
+      const one = await stageCsv(admin, HEADER + `CC-${round}A,Concurrent One,1000,2027-01-05,2027-01-31,\n`, {
+        supplierCode,
+      });
+      const two = await stageCsv(admin, HEADER + `CC-${round}B,Concurrent Two,1100,2027-01-05,2027-01-31,\n`, {
+        supplierCode,
+      });
+      const results = await Promise.allSettled([
+        pricelistApply.reviewBatch(one.batchId!, defaultDecisions(await rowsOf(one.batchId!)), admin),
+        pricelistApply.reviewBatch(two.batchId!, defaultDecisions(await rowsOf(two.batchId!)), admin),
+      ]);
+      const fulfilled = results.filter((r) => r.status === "fulfilled");
+      const rejected = results.filter((r) => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(PricelistRuleError);
+      expect(await db.pricelistImportBatch.count({ where: { supplierCode, status: "REVIEWED" } })).toBe(1);
+    }
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B3 fix round — Major B: apply is bound to the reviewed ROWS", () => {
+  it("refuses apply when a staged row's DP changed after review — nothing is written", async () => {
+    const admin = await makeUser("costs");
+    await makeItem({ sku: "T-1" });
+    const report = await stageCsv(admin, HEADER + "T-1,Tamper Widget,1000,2027-01-05,2027-01-31,\n");
+    const rows = await rowsOf(report.batchId!);
+    const decisions = defaultDecisions(rows);
+    await pricelistApply.reviewBatch(report.batchId!, decisions, admin);
+    // The hunt's tamper: rewrite the staged row's DP directly.
+    await db.pricelistImportRow.update({ where: { id: rows[0]!.id }, data: { dp: "9999" } });
+    const err = await pricelistApply
+      .applyBatch(report.batchId!, decisions, admin, { today: TODAY })
+      .then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(PricelistRuleError);
+    expect((err as Error).message).toMatch(/changed after it was reviewed/);
+    expect((await batchOf(report.batchId!)).status).toBe("REVIEWED");
+    expect(await db.itemCostRecord.count({ where: { batchId: report.batchId! } })).toBe(0);
+  });
+
+  it("refuses apply when a staged row's matched Item changed after review", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem({ sku: "T-2" });
+    const other = await makeItem({ sku: "T-2B" });
+    const report = await stageCsv(admin, HEADER + "T-2,Tamper Match,1000,2027-01-05,2027-01-31,\n");
+    const rows = await rowsOf(report.batchId!);
+    expect(rows[0]!.matchedItemId).toBe(item.id);
+    const decisions = defaultDecisions(rows);
+    await pricelistApply.reviewBatch(report.batchId!, decisions, admin);
+    await db.pricelistImportRow.update({ where: { id: rows[0]!.id }, data: { matchedItemId: other.id } });
+    await expect(pricelistApply.applyBatch(report.batchId!, decisions, admin, { today: TODAY })).rejects.toBeInstanceOf(
+      PricelistRuleError,
+    );
+    expect((await batchOf(report.batchId!)).status).toBe("REVIEWED");
+    expect(await db.itemCostRecord.count({ where: { batchId: report.batchId! } })).toBe(0);
+  });
+
+  it("control: a reviewed batch whose rows nobody touched still applies", async () => {
+    const admin = await makeUser("costs");
+    await makeItem({ sku: "T-3" });
+    const report = await stageCsv(admin, HEADER + "T-3,Untouched Widget,1000,2027-01-05,2027-01-31,\n");
+    const rows = await rowsOf(report.batchId!);
+    const decisions = defaultDecisions(rows);
+    await pricelistApply.reviewBatch(report.batchId!, decisions, admin);
+    const applied = await pricelistApply.applyBatch(report.batchId!, decisions, admin, { today: TODAY });
+    expect(applied.status).toBe("APPLIED");
+    expect(await db.itemCostRecord.count({ where: { batchId: report.batchId! } })).toBe(1);
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B3 fix round — rollback warning wording (hunt P3b)", () => {
+  it("unpublished: a person's post-apply edit survives rollback, and the warning says it was left as set", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem({ sku: "W-1" });
+    await db.storeCatalogueItem.create({ data: { itemId: item.id, shelf: "PRODUCTS" } });
+    const report = await stageCsv(admin, HEADER + "W-1,Warning Widget,1600,2027-01-05,2027-01-31,\n");
+    await reviewAndApply(admin, report.batchId!, defaultDecisions(await rowsOf(report.batchId!)));
+    // A person then sets their own price by hand (record stays unpublished).
+    await db.storeCatalogueItem.update({
+      where: { itemId: item.id },
+      data: { sellingPrice: "2500", priceState: "INDICATIVE", specSource: "MANUAL-CODE" },
+    });
+    const rolled = await pricelistApply.rollbackBatch(report.batchId!, admin);
+    const record = await db.storeCatalogueItem.findUniqueOrThrow({ where: { itemId: item.id } });
+    expect(record.sellingPrice?.toFixed(2)).toBe("2500.00");
+    expect(rolled.warnings.join(" ")).toMatch(/left it as they set it/);
+    expect(rolled.warnings.join(" ")).not.toMatch(/set .* aside/);
+  });
+
+  it("published: when the rollback demotes, the warning says the price was set aside — not left live", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem({ sku: "W-2" });
+    await db.storeCatalogueItem.create({ data: { itemId: item.id, shelf: "PRODUCTS" } });
+    const report = await stageCsv(admin, HEADER + "W-2,Warning Widget,1600,2027-01-05,2027-01-31,\n");
+    await reviewAndApply(admin, report.batchId!, defaultDecisions(await rowsOf(report.batchId!)));
+    // A person sets their own price by hand AND the listing is published.
+    await db.storeCatalogueItem.update({
+      where: { itemId: item.id },
+      data: { sellingPrice: "2500", priceState: "INDICATIVE", specSource: "MANUAL-CODE", publishedAt: new Date() },
+    });
+    const rolled = await pricelistApply.rollbackBatch(report.batchId!, admin);
+    const record = await db.storeCatalogueItem.findUniqueOrThrow({ where: { itemId: item.id } });
+    // The rollback's own demotion set the price aside (§3.1.1(b))...
+    expect(record.sellingPrice).toBeNull();
+    expect(record.priceState).toBe("ON_QUOTATION");
+    // ...so the warning must say exactly that, never "left as they set it".
+    expect(rolled.warnings.join(" ")).not.toMatch(/left it as they set it/);
+    expect(rolled.warnings.join(" ")).toMatch(/set .* aside/);
+  });
+});
+
 afterAll(async () => {
   await db.$disconnect();
 });

@@ -6,11 +6,12 @@
 // apply must run exactly the decision set a person reviewed (§3.1.1(b)).
 
 import { describe, expect, it } from "vitest";
-import { Prisma } from "@prisma/client";
+import { Prisma, type PricelistImportRow } from "@prisma/client";
 import {
   canonicalDecisions,
   decisionsDigest,
   proposeFormulaPrice,
+  rowsDigest,
   type ApplyDecisions,
 } from "@/lib/pricelist/apply";
 
@@ -74,5 +75,62 @@ describe("decisionsDigest — the review/apply binding", () => {
 
   it("is a sha256 hex digest", () => {
     expect(decisionsDigest(base)).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("rowsDigest — the review binds the staged ROWS too (Major B)", () => {
+  const row = (over: Record<string, unknown> = {}): PricelistImportRow =>
+    ({
+      id: "row-1",
+      batchId: "batch-1",
+      rowNumber: 2,
+      section: null,
+      name: "Widget",
+      distributorPartCode: "W-1",
+      normalizedMpn: "W1",
+      dp: new Prisma.Decimal("1000.00"),
+      dpRaw: "1000",
+      checkPrice: false,
+      vatIncluded: true,
+      vatUnsure: false,
+      stockRemark: null,
+      orderBasis: false,
+      leadTimeDays: null,
+      quoteDate: new Date("2027-01-05T00:00:00Z"),
+      validUntil: new Date("2027-01-31T00:00:00Z"),
+      unpriced: false,
+      classification: "MATCHED_CHANGED",
+      changeKinds: null,
+      flags: null,
+      matchedItemId: "item-1",
+      matchedItemActive: true,
+      matchedCostRecordId: null,
+      suggestions: null,
+      nearMatches: null,
+      conflict: null,
+      rejectReason: null,
+      categorySuggestion: null,
+      createdAt: new Date("2027-01-05T00:00:00Z"),
+      updatedAt: new Date("2027-01-05T00:00:00Z"),
+      ...over,
+    }) as unknown as PricelistImportRow;
+
+  it("is stable across row order", () => {
+    const a = row();
+    const b = row({ id: "row-2", distributorPartCode: "W-2", normalizedMpn: "W2" });
+    expect(rowsDigest([b, a])).toBe(rowsDigest([a, b]));
+  });
+
+  it("changes when the DP changes", () => {
+    expect(rowsDigest([row({ dp: new Prisma.Decimal("9999.00") })])).not.toBe(rowsDigest([row()]));
+  });
+
+  it("changes when the matched Item changes", () => {
+    expect(rowsDigest([row({ matchedItemId: "item-2" })])).not.toBe(rowsDigest([row()]));
+  });
+
+  it("changes when the classification or the dates change", () => {
+    expect(rowsDigest([row({ classification: "DATES_ONLY" })])).not.toBe(rowsDigest([row()]));
+    expect(rowsDigest([row({ validUntil: new Date("2027-02-28T00:00:00Z") })])).not.toBe(rowsDigest([row()]));
   });
 });

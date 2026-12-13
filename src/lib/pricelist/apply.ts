@@ -45,6 +45,23 @@
 // and the VAT/order-basis flag set — the §3.1.2 definition minus the
 // §5.1 state term, which lands with the classifier (AT-S1 re-pins it).
 // The §4.7 floor is B4; the daily sweep is B6. Neither lives here.
+//
+// Fix round (panel Majors A + B, hunt P3b):
+//   A — the §3.1.1(c) one-REVIEWED-per-list invariant is scoped to the
+//       (supplierCode, vendorBrand) PAIR, so reviewBatch serialises on
+//       the pair: it locks every batch row of the pair, in id order,
+//       before the rival check. Locking only the batch's own row let
+//       two concurrent reviews of different batches of one pair both
+//       land REVIEWED (probe: 8/8 rounds).
+//   B — the review journal also fingerprints the staged ROWS
+//       (rowsDigest over each row's operative fields), and apply
+//       re-verifies it before any write: a person approved specific
+//       prices for specific products, so the binding covers the row
+//       contents, not only the decisions made about them.
+//   P3b — the rollback's preserved-edit warning is worded after the
+//       affected computation runs: when the rollback also demotes the
+//       Item, the person's price was set aside by that demotion, and
+//       the warning says so instead of claiming it was left live.
 
 import { createHash } from "node:crypto";
 import {
@@ -137,7 +154,16 @@ type JournalEffect =
   | { type: "note"; itemId: string };
 
 type ApplyJournal = {
-  review?: { digest: string; decisions: RowDecision[]; reviewedById: string; reviewedAt: string };
+  review?: {
+    digest: string;
+    /** Fingerprint of the staged rows' operative fields at review
+     * time (Major B) — apply re-verifies it before writing. Absent on
+     * journals written before the fix round; apply refuses those. */
+    rowsDigest?: string;
+    decisions: RowDecision[];
+    reviewedById: string;
+    reviewedAt: string;
+  };
   apply?: {
     appliedById: string;
     appliedAt: string;
@@ -161,6 +187,24 @@ async function lockBatchRow(tx: Tx, batchId: string): Promise<boolean> {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT \`id\` FROM \`PricelistImportBatch\` WHERE \`id\` = ${batchId} FOR UPDATE`;
   return rows.length > 0;
+}
+
+/** Lock EVERY batch row of one (supplierCode, vendorBrand) pair, in id
+ * order — the serialisation point for the §3.1.1(c) one-REVIEWED-per-
+ * list invariant, whose scope is the pair, not the single batch
+ * (Major A: two concurrent reviews of different batches of one pair
+ * each locked only their own row and both landed REVIEWED). The
+ * stable id order keeps concurrent pair locks deadlock-free, and the
+ * single-row acts (apply, rollback, designation) hold at most one of
+ * these rows and never wait on a second batch row, so they cannot
+ * form a lock cycle with it. A batch staged after this lock is taken
+ * is STAGED, not REVIEWED — its own review takes the same pair lock
+ * and meets the rival check, so the invariant still holds. */
+async function lockPairBatchRows(tx: Tx, supplierCode: string, vendorBrand: string): Promise<void> {
+  await tx.$queryRaw<{ id: string }[]>`
+    SELECT \`id\` FROM \`PricelistImportBatch\`
+    WHERE \`supplierCode\` = ${supplierCode} AND \`vendorBrand\` = ${vendorBrand}
+    ORDER BY \`id\` FOR UPDATE`;
 }
 
 function dayMs(d: Date | null): number | null {
@@ -198,6 +242,44 @@ export function canonicalDecisions(decisions: ApplyDecisions): string {
 
 export function decisionsDigest(decisions: ApplyDecisions): string {
   return createHash("sha256").update(canonicalDecisions(decisions)).digest("hex");
+}
+
+/** The canonical fingerprint of the staged rows themselves: every
+ * field applyInTx reads from a row when it writes — classification,
+ * the price (DP), the product match, the dates, and the staging facts
+ * a cost record is written from — fixed key order, rows sorted by id.
+ * The review journal carries this digest (Major B): apply runs on the
+ * rows the reviewer actually saw, so a post-review rewrite of a row's
+ * DP or matched Item cannot slip different data under a reviewed
+ * decision set. */
+export function canonicalRows(rows: PricelistImportRow[]): string {
+  const canon = rows
+    .map((r) => ({
+      id: r.id,
+      rowNumber: r.rowNumber,
+      classification: r.classification,
+      name: r.name,
+      distributorPartCode: r.distributorPartCode,
+      normalizedMpn: r.normalizedMpn,
+      dp: r.dp?.toFixed(2) ?? null,
+      vatIncluded: r.vatIncluded,
+      vatUnsure: r.vatUnsure,
+      stockRemark: r.stockRemark,
+      orderBasis: r.orderBasis,
+      leadTimeDays: r.leadTimeDays,
+      quoteDate: r.quoteDate?.toISOString() ?? null,
+      validUntil: r.validUntil?.toISOString() ?? null,
+      matchedItemId: r.matchedItemId,
+      suggestions: r.suggestions ?? null,
+      nearMatches: r.nearMatches ?? null,
+      conflict: r.conflict ?? null,
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return JSON.stringify(canon);
+}
+
+export function rowsDigest(rows: PricelistImportRow[]): string {
+  return createHash("sha256").update(canonicalRows(rows)).digest("hex");
 }
 
 function tripleOf(record: StoreCatalogueItem): PriceTriple {
@@ -419,13 +501,19 @@ export class PricelistApplyService {
     if (opts.dryRun) return { batchId, status: "DRY_RUN", digest, decidedRows: decisions.rows.length };
     await db.$transaction(
       async (tx) => {
-        await lockBatchRow(tx, batchId);
+        // The pair (supplierCode, vendorBrand) is fixed at staging and
+        // never edited, so it can be learned from an unlocked read;
+        // the pair lock then serialises this review against every
+        // other act on the pair's batches (Major A).
+        const pre = await tx.pricelistImportBatch.findUnique({ where: { id: batchId } });
+        if (!pre) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+        await lockPairBatchRows(tx, pre.supplierCode, pre.vendorBrand);
         const fresh = await tx.pricelistImportBatch.findUnique({ where: { id: batchId } });
         if (!fresh || fresh.status !== "STAGED") {
           throw new PricelistRuleError("This list changed while it was being reviewed — reload and review again.", "batchId");
         }
         // §3.1.1(c): two batches for the same supplier + brand cannot be
-        // in "reviewed" at once — re-checked under the batch lock.
+        // in "reviewed" at once — re-checked under the pair lock.
         const rival = await tx.pricelistImportBatch.findFirst({
           where: { supplierCode: fresh.supplierCode, vendorBrand: fresh.vendorBrand, status: "REVIEWED", id: { not: batchId } },
         });
@@ -435,8 +523,19 @@ export class PricelistApplyService {
             "batchId",
           );
         }
+        // Fingerprint the rows as they stand under the pair lock, so
+        // the journal binds the exact row contents this review saw
+        // (Major B) — apply re-verifies before writing anything.
+        const txRows = await tx.pricelistImportRow.findMany({ where: { batchId } });
+        const rowDigest = rowsDigest(txRows);
         const journal: ApplyJournal = {
-          review: { digest, decisions: decisions.rows, reviewedById: actor.id, reviewedAt: new Date().toISOString() },
+          review: {
+            digest,
+            rowsDigest: rowDigest,
+            decisions: decisions.rows,
+            reviewedById: actor.id,
+            reviewedAt: new Date().toISOString(),
+          },
         };
         await tx.pricelistImportBatch.update({
           where: { id: batchId },
@@ -448,7 +547,7 @@ export class PricelistApplyService {
           entityId: batchId,
           action: "update",
           before: { status: "STAGED" },
-          after: { status: "REVIEWED", decisionsDigest: digest },
+          after: { status: "REVIEWED", decisionsDigest: digest, rowsDigest: rowDigest },
         });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -534,6 +633,18 @@ export class PricelistApplyService {
     }
 
     const rows = await tx.pricelistImportRow.findMany({ where: { batchId } });
+    // Major B: the review bound the ROWS as well as the decisions —
+    // re-verify the fingerprint before any write. A person approved
+    // specific prices for specific products; if a staged row's price,
+    // match or dates moved after review, apply refuses whole. A
+    // journal with no fingerprint predates the binding and is refused
+    // the same way: its rows were never bound to the review.
+    if (rowsDigest(rows) !== journal.review.rowsDigest) {
+      throw new PricelistRuleError(
+        "This list changed after it was reviewed — a staged row's price, product match or dates no longer match what the reviewer saw, so nothing was applied. The staged rows must match the reviewed copy before this list can apply.",
+        "batchId",
+      );
+    }
     const orderedRows = [...rows].sort(
       (a, b) => (a.rowNumber ?? Number.MAX_SAFE_INTEGER) - (b.rowNumber ?? Number.MAX_SAFE_INTEGER) || a.createdAt.getTime() - b.createdAt.getTime(),
     );
@@ -949,6 +1060,12 @@ export class PricelistApplyService {
         for (const itemId of itemIds) snapshots.set(itemId, await snapshotItem(tx, itemId, today));
 
         const warnings: string[] = [];
+        // Items whose attach reversal found a person's later edit.
+        // Their warnings are worded AFTER the affected computation
+        // below: if the rollback also demotes the Item, the person's
+        // price was set aside by that demotion — the warning must not
+        // claim it was left live (hunt P3b).
+        const preservedEditItemIds = new Set<string>();
         for (const effect of [...effects].reverse()) {
           switch (effect.type) {
             case "attach": {
@@ -964,11 +1081,11 @@ export class PricelistApplyService {
                 now.specSource === effect.after.specSource;
               if (!untouched) {
                 // A person's later edit is never stomped: leave the
-                // price as they set it, say so, and let the affected
-                // computation below flag the Item for review.
-                warnings.push(
-                  "One product's website price was changed by a person after this list applied — rollback left it as they set it.",
-                );
+                // price as they set it, and let the affected
+                // computation below flag the Item for review (and
+                // demote it if published — see the wording pass after
+                // that computation).
+                preservedEditItemIds.add(effect.itemId);
                 break;
               }
               await lockCatalogueEntry(tx, record.id);
@@ -1022,6 +1139,7 @@ export class PricelistApplyService {
         // every Item whose governing set changed; published ones
         // demote, in this same transaction.
         const affectedItemIds: string[] = [];
+        const demotedItemIds = new Set<string>();
         const stampIds: string[] = [];
         for (const itemId of itemIds) {
           const after = await snapshotItem(tx, itemId, today);
@@ -1046,10 +1164,23 @@ export class PricelistApplyService {
               before: tripleOf(record),
               after: tripleOf(updated),
             });
+            demotedItemIds.add(itemId);
           }
           stampIds.push(record.id);
         }
         for (const id of stampIds) await stampCatalogueChange(tx, id);
+
+        // Word the preserved-edit warnings now that the demotion
+        // outcome is known (hunt P3b): a demoted Item's hand-set price
+        // was set aside for review — it is NOT still live; an
+        // undemoted one was genuinely left as the person set it.
+        for (const itemId of preservedEditItemIds) {
+          warnings.push(
+            demotedItemIds.has(itemId)
+              ? "One product's website price was changed by a person after this list applied, and that product is published — the rollback set their price aside for review rather than restoring over it, so the product shows as on quotation until the price is reviewed."
+              : "One product's website price was changed by a person after this list applied — rollback left it as they set it.",
+          );
+        }
 
         const rolledBackAt = new Date();
         const nextJournal: ApplyJournal = {
