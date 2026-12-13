@@ -44,7 +44,9 @@
 // here compares governing-set membership, governing DP, formula price
 // and the VAT/order-basis flag set — the §3.1.2 definition minus the
 // §5.1 state term, which lands with the classifier (AT-S1 re-pins it).
-// The §4.7 floor is B4; the daily sweep is B6. Neither lives here.
+// The §4.7 floor mechanism is B4 (lib/pricelist/floor.ts); the
+// attach below re-checks it before writing (AT-F7). The daily sweep
+// is B6 and does not live here.
 //
 // Fix round (panel Majors A + B, hunt P3b):
 //   A — the §3.1.1(c) one-REVIEWED-per-list invariant is scoped to the
@@ -79,6 +81,7 @@ import { catalogMatchKey, normalizeCatalogText } from "../quotes/catalog-resolut
 import { duplicatePairKey, loadReviewedDuplicatePairs } from "../services/item-duplicates";
 import { lockCatalogueEntry, stampCatalogueChange } from "../store-catalogue/stamp";
 import type { PricelistActor } from "./designations";
+import { checkItemPriceFloor, highestGoverningDp } from "./floor";
 import { PricelistRuleError } from "./errors";
 import { writeIngestionNote } from "./ingestion-notes";
 import { normalizeMpn } from "./import/match";
@@ -322,15 +325,10 @@ type ItemSnapshot = {
  * VAT-unsure / order-basis flag set. */
 async function snapshotItem(tx: Tx, itemId: string, today: Date): Promise<ItemSnapshot> {
   const records = await tx.itemCostRecord.findMany({ where: { itemId, status: "ACTIVE" } });
-  const todayMs = dayMs(today)!;
-  let governing: Prisma.Decimal | null = null;
-  for (const r of records) {
-    if (!r.quoteDate || !r.validUntil) continue;
-    if (dayMs(r.validUntil)! < todayMs) continue;
-    const age = todayMs - dayMs(r.quoteDate)!;
-    if (age < 0 || age > 45 * 86_400_000) continue;
-    if (!governing || r.dp.greaterThan(governing)) governing = r.dp;
-  }
+  // The governing screen is the shared §5.1 record screen in
+  // floor.ts (B4) — the same one the §4.7 floor reads — so the
+  // affected computation and the floor can never drift apart.
+  const governing = highestGoverningDp(records, today);
   const flags = [...new Set(records.map((r) => `${r.vatUnsure ? 1 : 0}/${r.orderBasis ? 1 : 0}`))].sort().join(",");
   return {
     recordIds: records.map((r) => r.id).sort(),
@@ -945,7 +943,18 @@ export class PricelistApplyService {
         const figure = after.formulaPrice;
         const state: StorePriceState =
           figure === null ? "ON_QUOTATION" : firmByItem.get(itemId) === true ? "FIRM" : "INDICATIVE";
-        if (record && isFreshRecord(record)) {
+        // AT-F7 (§4.7, B4): the floor is re-checked HERE, against the
+        // post-apply governing set, before the attach writes. The
+        // formula price (DP ÷ 0.78) clears the interim ÷0.95 floor by
+        // construction; a divisor setting under 0.78 — or any future
+        // formula change — makes this the binding check. A figure
+        // under the floor is NOT attached: the ingestion note below
+        // carries the data, exactly as for a non-fresh record.
+        const floorCheck =
+          figure !== null
+            ? await checkItemPriceFloor(tx, itemId, new Prisma.Decimal(figure), { today })
+            : null;
+        if (record && isFreshRecord(record) && (floorCheck === null || floorCheck.ok)) {
           // G-2 attach: exactly the three price fields, under the lock,
           // on a fresh record only. Never Item.defaultUnitPrice.
           await lockCatalogueEntry(tx, record.id);
@@ -969,7 +978,8 @@ export class PricelistApplyService {
           attachedItemIds.push(itemId);
           if (!stampIds.includes(record.id)) stampIds.push(record.id);
         } else {
-          // Not fresh, or no record at all: the data is carried by the
+          // Not fresh, no record at all, or the figure is under the
+          // §4.7 floor (AT-F7): the data is carried by the
           // ingestionPriceNote marker instead of being dropped (G-2).
           await writeIngestionNote(tx, {
             itemId,

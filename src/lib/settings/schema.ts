@@ -531,6 +531,25 @@ export const settingsSections = {
       .array(z.string().trim().min(1).max(120))
       .default([])
       .refine((items) => new Set(items.map((i) => i.toLowerCase())).size === items.length, "Category slugs must be unique."),
+    /**
+     * The §4.7 store-floor divisor (pricelist plan B4): a public price
+     * clears the floor iff price × divisor ≥ the Item's highest
+     * governing DP. ONE setting, per the plan — the interim value
+     * "0.95" (2% withholding buffer + 3% percentage tax) holds until
+     * the accountant/RDO answer lands, then staff set "0.98" if no
+     * percentage tax applies. Stored as a decimal string so the floor
+     * arithmetic stays exact. The default fills the leaf on snapshots
+     * saved before the field existed.
+     */
+    floorDivisor: z
+      .string()
+      .trim()
+      .regex(/^\d+(\.\d+)?$/, "Use a number like 0.95.")
+      .refine((v) => {
+        const n = Number(v);
+        return n > 0 && n <= 1;
+      }, "The floor divisor must be more than 0 and at most 1.")
+      .default("0.95"),
   }),
   // Print / PDF letterhead, paper size, and payment instructions.
   print: z.object({

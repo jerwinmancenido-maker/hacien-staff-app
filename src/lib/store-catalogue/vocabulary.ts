@@ -116,9 +116,17 @@ export async function saveVocabulary(
   if (!can(actor, "approve")) {
     throw new CatalogueRuleError("Only an Approver can edit the category list. Ask an Approver to make this change.");
   }
+  // The section save replaces the whole storeCatalogue section, so
+  // the §4.7 floor divisor (B4) is carried through from the current
+  // snapshot — a vocabulary edit must never silently reset it to the
+  // interim value.
+  const current = await getSettingsSnapshot();
   const result = await saveSettings({
     key: "storeCatalogue",
-    value: { categoryVocabulary: [...slugs] },
+    value: {
+      categoryVocabulary: [...slugs],
+      floorDivisor: current.settings.storeCatalogue.floorDivisor,
+    },
     userId: actor.id,
     baseVersionId,
   });

@@ -247,6 +247,7 @@ const BY_SECTION: Record<string, Record<string, string>> = {
   },
   storeCatalogue: {
     categoryVocabulary: "Store category vocabulary",
+    floorDivisor: "Store floor divisor",
   },
   print: {
     paperSize: "Paper size",
