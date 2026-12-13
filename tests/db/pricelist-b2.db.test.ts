@@ -265,6 +265,23 @@ describe.skipIf(!hasDb)("pricelist B2 — AT-I4 / AT-I5 matching against real It
     expect(text).not.toMatch(/^=2\+5\+cmd/m);
     expect(text).toContain("'=2+5+cmd");
   });
+
+  it("a disclaimer-shaped single-cell row stages as a note row in the report, not a refusal", async () => {
+    const admin = await makeUser("costs");
+    const disclaimer = "D".repeat(280);
+    const report = await stageCsv(
+      admin,
+      HEADER + `NOTE-${tag()},Noted Widget,100,2027-01-05,2027-01-31,\n` + `${disclaimer},,,,\n`,
+      { dryRun: true },
+    );
+    expect(report.noteRows).toEqual([{ rowNumber: 3, chars: 280 }]);
+    const text = formatImportReport(report);
+    expect(text).toContain("Note rows skipped: 1");
+    expect(text).toContain("row 3 — 280 characters");
+    // Dry run: nothing staged, and the note row is not among the entries.
+    expect(report.batchId).toBeNull();
+    expect(report.entries).toHaveLength(1);
+  });
 });
 
 describe.skipIf(!hasDb)("pricelist B2 fix round — §3.1.1(c) under concurrency (hunt Major 2)", () => {

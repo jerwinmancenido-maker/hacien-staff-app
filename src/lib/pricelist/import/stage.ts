@@ -44,6 +44,13 @@
  * honesty at the refusal: it names the selection the first staging
  * used (from its create audit) and the working route for another
  * sheet — save that sheet as its own file and import that.
+ *
+ * Follow-up round (note rows): the parser hands over the note rows it
+ * skipped — single-cell disclaimer / footnote blocks too long to be
+ * section headers, which refused the Canon laser list outright at
+ * rehearsal. The report carries them with their row numbers, so an
+ * operator sees exactly what was left out and why. Note rows are
+ * never staged: the batch record and its rows are unchanged by them.
  */
 import { createHash } from "node:crypto";
 import { Prisma, type PricelistImportBatch } from "@prisma/client";
@@ -98,6 +105,9 @@ export interface ImportReport {
   sheetName: string | null;
   /** The header row the parse used (1-based). */
   headerRow: number;
+  /** Single-cell rows the parser skipped as notes (disclaimer /
+   * footnote blocks too long to be section headers). Never staged. */
+  noteRows: { rowNumber: number; chars: number }[];
   /** Batch counters (§3.1's six), as stored on the batch record. */
   batchCounts: {
     newCount: number;
@@ -328,6 +338,7 @@ export class PricelistImportStagingService {
       sourceFileHash,
       sheetName: parsed.sheetName,
       headerRow: parsed.headerRow,
+      noteRows: parsed.noteRows,
       batchCounts,
       counts,
       entries,
@@ -470,6 +481,14 @@ export function formatImportReport(report: ImportReport): string {
   lines.push("Counts by class:");
   for (const cls of ALL_CLASSES) {
     lines.push(`  ${CLASS_LABEL[cls]}: ${report.counts[cls]}`);
+  }
+  if (report.noteRows.length) {
+    lines.push(
+      `Note rows skipped: ${report.noteRows.length} (a single line of text too long to be a section header — e.g. a disclaimer; not staged)`,
+    );
+    for (const n of report.noteRows) {
+      lines.push(`  row ${n.rowNumber} — ${n.chars} characters`);
+    }
   }
   lines.push("Entries:");
   for (const e of report.entries) {

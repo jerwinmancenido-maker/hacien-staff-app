@@ -401,11 +401,83 @@ describe("fix round — parse-level caps and flags (hunt Minors 2 + 3)", () => {
     expect(out.rows[2]!.flags).not.toContain("dp-rounded");
   });
 
-  it("refuses a section header too long for the staged column (191 characters)", () => {
-    const longSection = "S".repeat(200);
-    const run = () => parseCsv(HEADER + `${longSection},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n");
-    expect(run).toThrow(PricelistRuleError);
-    expect(run).toThrow(/section/i);
+  it("a section header of exactly 191 characters still stages as a section header", () => {
+    const exact = "S".repeat(191);
+    const out = parseCsv(HEADER + `${exact},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n");
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.section).toBe(exact);
+    expect(out.noteRows).toHaveLength(0);
+  });
+});
+
+// --- Follow-up round: note rows ---------------------------------------
+//
+// The §7A.1 rehearsal re-run staged six of the seven real workbooks;
+// the Canon laser list was refused outright because its last row is a
+// 280-character single-cell DISCLAIMER tripping the 191-char section
+// cap. A lone cell that long is not a section header — it is a note.
+// These tests pin the note-row classification, the exact boundary, and
+// that nothing else about single-cell / section behaviour moved.
+
+describe("note rows — over-long single-cell rows (rehearsal follow-up)", () => {
+  const DISCLAIMER = "D".repeat(280);
+
+  it("stages the file and reports the disclaimer-shaped row as a note row, not a refusal", () => {
+    const out = parseCsv(
+      HEADER +
+        "C-EXV-280,Canon Toner 070,1600,2027-01-05,2027-01-31,\n" +
+        `${DISCLAIMER},,,,\n`,
+    );
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.distributorPartCode).toBe("C-EXV-280");
+    expect(out.noteRows).toEqual([{ rowNumber: 3, chars: 280 }]);
+  });
+
+  it("a note row does not set or move the current section", () => {
+    const out = parseCsv(
+      HEADER +
+        "Laser Consumables,,,,\n" +
+        "X-1,Widget,100,2027-01-05,2027-01-31,\n" +
+        `${DISCLAIMER},,,,\n` +
+        "X-2,Widget,200,2027-01-05,2027-01-31,\n",
+    );
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]!.section).toBe("Laser Consumables");
+    expect(out.rows[1]!.section).toBe("Laser Consumables");
+    expect(out.noteRows).toHaveLength(1);
+  });
+
+  it("a single-cell row of 192 characters is a note row (the cap is 191)", () => {
+    const out = parseCsv(
+      HEADER + `${"S".repeat(192)},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n",
+    );
+    expect(out.noteRows).toEqual([{ rowNumber: 2, chars: 192 }]);
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.section).toBeNull();
+  });
+
+  it("a multi-cell row with an over-long cell is NOT a note row and draws no section refusal", () => {
+    const longName = "N".repeat(250);
+    const out = parseCsv(HEADER + `X-1,${longName},100,2027-01-05,2027-01-31,\n`);
+    expect(out.noteRows).toHaveLength(0);
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.name).toBe(longName);
+  });
+
+  it("XLSX with a header-row offset: the disclaimer carries its sheet row number", () => {
+    const shared = [...SHARED_PLUS, DISCLAIMER]; // index 10
+    const sheet =
+      SHEET_OPEN +
+      `<row r="1"><c r="A1" t="s"><v>9</v></c></row>` +
+      `<row r="2"><c r="A2" t="s"><v>9</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>0</v></c><c r="B3" t="s"><v>1</v></c><c r="C3" t="s"><v>2</v></c><c r="D3" t="s"><v>3</v></c><c r="E3" t="s"><v>4</v></c><c r="F3" t="s"><v>5</v></c></row>` +
+      `<row r="4"><c r="A4" t="s"><v>6</v></c><c r="B4" t="s"><v>7</v></c><c r="C4"><v>1600</v></c><c r="D4" s="1"><v>46392</v></c><c r="E4" s="1"><v>46418</v></c><c r="F4" t="s"><v>8</v></c></row>` +
+      `<row r="6"><c r="A6" t="s"><v>10</v></c></row>` +
+      SHEET_CLOSE;
+    const out = parseXlsx(xlsxBytes(sheet, shared), { headerRow: 3 });
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.rowNumber).toBe(4);
+    expect(out.noteRows).toEqual([{ rowNumber: 6, chars: 280 }]);
   });
 });
 
