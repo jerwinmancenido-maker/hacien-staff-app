@@ -32,6 +32,7 @@ import { CatalogueRuleError, PublishRefusal } from "./errors";
 import { toAuditPlain } from "./record-plain";
 import { SellingPrice } from "./selling-price";
 import { checkItemPriceFloor, formatPesos } from "../pricelist/floor";
+import { computePriceValidUntil, selectGoverningRecords } from "../pricelist/freshness";
 import { loadSupplierNames, publicCopyFields, scrubFields } from "./scrub";
 import { generateProductSlug, isWellFormedSlug, slugHeldByAnother, stepToFreeSlug } from "./slug";
 import { isServed, lockCatalogueEntry, lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "./stamp";
@@ -207,6 +208,19 @@ async function resolveVocabulary(tx: Tx, supplied: readonly string[] | null | un
   const snap = await getSettingsSnapshot(prismaSettingsStore(tx));
   const vocab = snap.settings.storeCatalogue.categoryVocabulary;
   return vocab.length > 0 ? vocab : null;
+}
+
+/** Pricelist plan §5.1 (K5), B5: the price_valid_until horizon for a
+ * price set or re-confirmed by hand — the earliest of (set date + 15
+ * days), the next monthly refresh, and the governing supplier
+ * valid_until, over the Item's §5.1 governing set. */
+async function priceValidUntilFor(tx: Tx, itemId: string, setAt: Date): Promise<Date> {
+  const records = await tx.itemCostRecord.findMany({ where: { itemId } });
+  const batchIds = [...new Set(records.map((r) => r.batchId))];
+  const batches =
+    batchIds.length > 0 ? await tx.pricelistImportBatch.findMany({ where: { id: { in: batchIds } } }) : [];
+  const governing = selectGoverningRecords(records, batches, setAt);
+  return computePriceValidUntil(setAt, governing.map((r) => r.validUntil));
 }
 
 export class StoreCatalogueService {
@@ -682,6 +696,13 @@ export class StoreCatalogueService {
         action: input.auditAction ?? "create",
         after: toAuditPlain({ ...created }),
       });
+      // B5 (K5): a price set at creation carries its validity horizon.
+      if (created.itemId && created.sellingPrice != null && created.priceState !== "ON_QUOTATION") {
+        await tx.storeCatalogueItem.update({
+          where: { id: created.id },
+          data: { priceValidUntil: await priceValidUntilFor(tx, created.itemId, new Date()) },
+        });
+      }
       await stampCatalogueChange(tx, created.id);
       return tx.storeCatalogueItem.findUniqueOrThrow({ where: { id: created.id } });
     }
@@ -725,6 +746,15 @@ export class StoreCatalogueService {
       before: toAuditPlain({ ...existing }),
       after: toAuditPlain({ ...updated }),
     });
+    // B5 (K5): a save that sets or changes the price pair re-stamps
+    // the validity horizon — the save IS the price-set/re-confirm
+    // act §5.1's clock runs from. Copy-only saves never reach here
+    // (pricePairEstablished is false for them).
+    if (pricePairEstablished && updated.itemId && updated.sellingPrice != null && updated.priceState !== "ON_QUOTATION") {
+      const pvu = await priceValidUntilFor(tx, updated.itemId, new Date());
+      await tx.storeCatalogueItem.update({ where: { id: existing.id }, data: { priceValidUntil: pvu } });
+      updated = { ...updated, priceValidUntil: pvu };
+    }
     if (isUnhideEntry) {
       // Served-set entry (review round 1, fix 6): the deciding phase —
       // counter locked last, at stamp time — re-runs the FULL publishIssues

@@ -40,10 +40,14 @@
 // {itemId, name, brand, kind, unit} per row (B2), and the decisions a
 // person files are validated against exactly those suggestions.
 //
-// The full §5.1 freshness classifier is B5: the affected computation
-// here compares governing-set membership, governing DP, formula price
-// and the VAT/order-basis flag set — the §3.1.2 definition minus the
-// §5.1 state term, which lands with the classifier (AT-S1 re-pins it).
+// B5 completed the §3.1.2 definition here: the affected computation
+// now also compares the §5.1 Item state (the classifier lives in
+// ./freshness, AT-S1), a pure DATES_ONLY effect is never affected —
+// §3.1.2's fast path, reconciling the boundary the S3/S4 rounds
+// carried (a forward date move that crosses the governing screen
+// still leaves the published state untouched) — the apply/rollback
+// journals carry per-Item affectedDetail for the review-and-restore
+// screen, and the G-2 attach stamps price_valid_until (K5).
 // The §4.7 floor mechanism is B4 (lib/pricelist/floor.ts); the
 // attach below re-checks it before writing (AT-F7). The daily sweep
 // is B6 and does not live here.
@@ -82,6 +86,7 @@ import { duplicatePairKey, loadReviewedDuplicatePairs } from "../services/item-d
 import { lockCatalogueEntry, stampCatalogueChange } from "../store-catalogue/stamp";
 import type { PricelistActor } from "./designations";
 import { checkItemPriceFloor, highestGoverningDp } from "./floor";
+import { computePriceValidUntil, itemStateFor, selectGoverningRecords } from "./freshness";
 import { PricelistRuleError } from "./errors";
 import { writeIngestionNote } from "./ingestion-notes";
 import { normalizeMpn } from "./import/match";
@@ -153,8 +158,33 @@ type JournalEffect =
   | { type: "record-superseded"; recordId: string; itemId: string; priorStatus: string }
   | { type: "record-retired"; recordId: string; itemId: string; priorStatus: string }
   | { type: "record-dates"; recordId: string; itemId: string; priorQuoteDate: string | null; priorValidUntil: string | null }
-  | { type: "attach"; recordId: string; itemId: string; before: PriceTriple; after: PriceTriple }
+  | {
+      type: "attach";
+      recordId: string;
+      itemId: string;
+      before: PriceTriple;
+      after: PriceTriple;
+      /** B5: the price_valid_until the attach replaced / wrote
+       * (ISO, null = none). Absent on pre-B5 journals — the
+       * rollback then leaves the field as it stands. */
+      beforePvu?: string | null;
+      afterPvu?: string | null;
+    }
   | { type: "note"; itemId: string };
+
+/** One affected Item's before/after figures, journaled by apply and
+ * rollback (B5) for the §3.1.2 review-and-restore screen: the old/new
+ * governing DP and proposed formula price, and the public price that
+ * was set aside / landed. Absent on pre-B5 journals. */
+export type AffectedDetailEntry = {
+  itemId: string;
+  beforeGoverningDp: string | null;
+  afterGoverningDp: string | null;
+  beforeFormulaPrice: string | null;
+  afterFormulaPrice: string | null;
+  beforePrice: string | null;
+  afterPrice: string | null;
+};
 
 type ApplyJournal = {
   review?: {
@@ -173,8 +203,15 @@ type ApplyJournal = {
     effects: JournalEffect[];
     affectedItemIds: string[];
     demotedItemIds: string[];
+    affectedDetail?: AffectedDetailEntry[];
   };
-  rollback?: { rolledBackById: string; rolledBackAt: string; affectedItemIds: string[]; warnings: string[] };
+  rollback?: {
+    rolledBackById: string;
+    rolledBackAt: string;
+    affectedItemIds: string[];
+    warnings: string[];
+    affectedDetail?: AffectedDetailEntry[];
+  };
 };
 
 function requireAdmin(actor: PricelistActor): void {
@@ -316,6 +353,9 @@ type ItemSnapshot = {
   governingDp: string | null;
   formulaPrice: string | null;
   flagsKey: string;
+  /** The Item's §5.1 state (B5, ./freshness) — the §3.1.2 affected
+   * definition's fifth term. */
+  freshnessState: string;
 };
 
 /** The §3.1.2 governing view of one Item: its ACTIVE cost records, the
@@ -324,17 +364,24 @@ type ItemSnapshot = {
  * quote no older than 45 days), the §4.1 formula price on it, and the
  * VAT-unsure / order-basis flag set. */
 async function snapshotItem(tx: Tx, itemId: string, today: Date): Promise<ItemSnapshot> {
-  const records = await tx.itemCostRecord.findMany({ where: { itemId, status: "ACTIVE" } });
+  const allRecords = await tx.itemCostRecord.findMany({ where: { itemId } });
+  const records = allRecords.filter((r) => r.status === "ACTIVE");
   // The governing screen is the shared §5.1 record screen in
   // floor.ts (B4) — the same one the §4.7 floor reads — so the
   // affected computation and the floor can never drift apart.
   const governing = highestGoverningDp(records, today);
   const flags = [...new Set(records.map((r) => `${r.vatUnsure ? 1 : 0}/${r.orderBasis ? 1 : 0}`))].sort().join(",");
+  // The §5.1 state term reads ALL records (the classifier's empty-set
+  // rule counts retired history); the other terms read ACTIVE only.
+  const batchIds = [...new Set(allRecords.map((r) => r.batchId))];
+  const batches =
+    batchIds.length > 0 ? await tx.pricelistImportBatch.findMany({ where: { id: { in: batchIds } } }) : [];
   return {
     recordIds: records.map((r) => r.id).sort(),
     governingDp: governing?.toFixed(2) ?? null,
     formulaPrice: governing ? proposeFormulaPrice(governing)!.toFixed(2) : null,
     flagsKey: flags,
+    freshnessState: itemStateFor(allRecords, batches, today),
   };
 }
 
@@ -343,7 +390,8 @@ function snapshotsDiffer(a: ItemSnapshot, b: ItemSnapshot): boolean {
     a.recordIds.join(",") !== b.recordIds.join(",") ||
     a.governingDp !== b.governingDp ||
     a.formulaPrice !== b.formulaPrice ||
-    a.flagsKey !== b.flagsKey
+    a.flagsKey !== b.flagsKey ||
+    a.freshnessState !== b.freshnessState
   );
 }
 
@@ -906,16 +954,33 @@ export class PricelistApplyService {
     const demotedItemIds: string[] = [];
     const attachedItemIds: string[] = [];
     const notedItemIds: string[] = [];
+    const affectedDetail: AffectedDetailEntry[] = [];
     const stampIds: string[] = [];
+    // §3.1.2's dates-only fast path (B5 reconciliation): an Item whose
+    // only effects in this batch are in-place date moves (DATES_ONLY
+    // rows — DP and flags unchanged, dates forward only) is NOT
+    // affected, even when the move crosses the governing screen or a
+    // §5.1 state boundary: the dates update in place, the published
+    // state is untouched, and the act is logged. Any other effect on
+    // the Item restores the full computation for it.
+    const effectTypesByItem = new Map<string, Set<string>>();
+    for (const e of effects) {
+      const set = effectTypesByItem.get(e.itemId) ?? new Set<string>();
+      set.add(e.type);
+      effectTypesByItem.set(e.itemId, set);
+    }
     for (const itemId of touchedOrder) {
       const before = snapshots.get(itemId)!;
       const after = await snapshotItem(tx, itemId, today);
-      const affected = snapshotsDiffer(before, after);
+      const types = effectTypesByItem.get(itemId);
+      const datesOnly = !!types && types.size === 1 && types.has("record-dates");
+      const affected = snapshotsDiffer(before, after) && !datesOnly;
       if (affected) affectedItemIds.push(itemId);
       const item = await tx.item.findUnique({ where: { id: itemId } });
       if (!item || !item.active) continue; // G-2: catalogue acts are active-only
       const record = await tx.storeCatalogueItem.findUnique({ where: { itemId } });
       let demoted = false;
+      let afterPrice: string | null = record?.sellingPrice?.toFixed(2) ?? null;
       if (record && affected) {
         await lockCatalogueEntry(tx, record.id);
         await setReviewFlag(tx, record.id, batchId);
@@ -937,6 +1002,7 @@ export class PricelistApplyService {
           });
           demotedItemIds.push(itemId);
           demoted = true;
+          afterPrice = null;
         }
       }
       if (!demoted && receivedNewRecord.has(itemId)) {
@@ -957,13 +1023,26 @@ export class PricelistApplyService {
         if (record && isFreshRecord(record) && (floorCheck === null || floorCheck.ok)) {
           // G-2 attach: exactly the three price fields, under the lock,
           // on a fresh record only. Never Item.defaultUnitPrice.
+          // B5 adds the K5 horizon beside them: price_valid_until for
+          // the price being set (null when no price lands), computed
+          // from the post-apply governing set.
           await lockCatalogueEntry(tx, record.id);
+          const allRecords = await tx.itemCostRecord.findMany({ where: { itemId } });
+          const allBatchIds = [...new Set(allRecords.map((r) => r.batchId))];
+          const allBatches =
+            allBatchIds.length > 0
+              ? await tx.pricelistImportBatch.findMany({ where: { id: { in: allBatchIds } } })
+              : [];
+          const governingNow = selectGoverningRecords(allRecords, allBatches, today);
+          const attachPvu =
+            figure === null ? null : computePriceValidUntil(today, governingNow.map((r) => r.validUntil));
           const updated = await tx.storeCatalogueItem.update({
             where: { id: record.id },
             data: {
               sellingPrice: figure === null ? null : new Prisma.Decimal(figure),
               priceState: state,
               specSource,
+              priceValidUntil: attachPvu,
             },
           });
           await writeAudit(tx, {
@@ -974,7 +1053,16 @@ export class PricelistApplyService {
             before: tripleOf(record),
             after: tripleOf(updated),
           });
-          effects.push({ type: "attach", recordId: record.id, itemId, before: tripleOf(record), after: tripleOf(updated) });
+          effects.push({
+            type: "attach",
+            recordId: record.id,
+            itemId,
+            before: tripleOf(record),
+            after: tripleOf(updated),
+            beforePvu: record.priceValidUntil?.toISOString() ?? null,
+            afterPvu: attachPvu?.toISOString() ?? null,
+          });
+          afterPrice = updated.sellingPrice?.toFixed(2) ?? null;
           attachedItemIds.push(itemId);
           if (!stampIds.includes(record.id)) stampIds.push(record.id);
         } else {
@@ -990,6 +1078,17 @@ export class PricelistApplyService {
           notedItemIds.push(itemId);
         }
       }
+      if (affected && record) {
+        affectedDetail.push({
+          itemId,
+          beforeGoverningDp: before.governingDp,
+          afterGoverningDp: after.governingDp,
+          beforeFormulaPrice: before.formulaPrice,
+          afterFormulaPrice: after.formulaPrice,
+          beforePrice: record.sellingPrice?.toFixed(2) ?? null,
+          afterPrice,
+        });
+      }
     }
     // Stamps last — the counter lock closes the catalogue phase.
     for (const id of stampIds) await stampCatalogueChange(tx, id);
@@ -997,7 +1096,14 @@ export class PricelistApplyService {
     const appliedAt = new Date();
     const nextJournal: ApplyJournal = {
       ...journal,
-      apply: { appliedById: actor.id, appliedAt: appliedAt.toISOString(), effects, affectedItemIds, demotedItemIds },
+      apply: {
+        appliedById: actor.id,
+        appliedAt: appliedAt.toISOString(),
+        effects,
+        affectedItemIds,
+        demotedItemIds,
+        affectedDetail,
+      },
     };
     await tx.pricelistImportBatch.update({
       where: { id: batchId },
@@ -1065,6 +1171,18 @@ export class PricelistApplyService {
 
         const today = new Date();
         const effects = journal.apply.effects;
+        // The public prices as they stand BEFORE the reversal — the
+        // review queue's "price that was set aside" for rollback-
+        // flagged Items (B5 affectedDetail).
+        const priceBeforeRollback = new Map<string, string | null>();
+        for (const e of effects) {
+          if (!("itemId" in e) || priceBeforeRollback.has(e.itemId)) continue;
+          const rec = await tx.storeCatalogueItem.findUnique({
+            where: { itemId: e.itemId },
+            select: { sellingPrice: true },
+          });
+          priceBeforeRollback.set(e.itemId, rec?.sellingPrice?.toFixed(2) ?? null);
+        }
         const itemIds = [...new Set(effects.map((e) => ("itemId" in e ? e.itemId : null)).filter((v): v is string => !!v))];
         const snapshots = new Map<string, ItemSnapshot>();
         for (const itemId of itemIds) snapshots.set(itemId, await snapshotItem(tx, itemId, today));
@@ -1105,6 +1223,11 @@ export class PricelistApplyService {
                   sellingPrice: effect.before.sellingPrice === null ? null : new Prisma.Decimal(effect.before.sellingPrice),
                   priceState: effect.before.priceState as StorePriceState,
                   specSource: effect.before.specSource,
+                  // B5: the restored price carries its own horizon
+                  // back with it, when the journal recorded one.
+                  ...(effect.beforePvu !== undefined
+                    ? { priceValidUntil: effect.beforePvu ? new Date(effect.beforePvu) : null }
+                    : {}),
                 },
               });
               await writeAudit(tx, {
@@ -1150,6 +1273,7 @@ export class PricelistApplyService {
         // demote, in this same transaction.
         const affectedItemIds: string[] = [];
         const demotedItemIds = new Set<string>();
+        const affectedDetail: AffectedDetailEntry[] = [];
         const stampIds: string[] = [];
         for (const itemId of itemIds) {
           const after = await snapshotItem(tx, itemId, today);
@@ -1161,6 +1285,7 @@ export class PricelistApplyService {
           if (!record) continue;
           await lockCatalogueEntry(tx, record.id);
           await setReviewFlag(tx, record.id, batchId);
+          let rollbackDemoted = false;
           if (record.publishedAt && record.priceState !== "ON_QUOTATION") {
             const updated = await tx.storeCatalogueItem.update({
               where: { id: record.id },
@@ -1175,7 +1300,17 @@ export class PricelistApplyService {
               after: tripleOf(updated),
             });
             demotedItemIds.add(itemId);
+            rollbackDemoted = true;
           }
+          affectedDetail.push({
+            itemId,
+            beforeGoverningDp: snapshots.get(itemId)!.governingDp,
+            afterGoverningDp: after.governingDp,
+            beforeFormulaPrice: snapshots.get(itemId)!.formulaPrice,
+            afterFormulaPrice: after.formulaPrice,
+            beforePrice: priceBeforeRollback.get(itemId) ?? null,
+            afterPrice: rollbackDemoted ? null : (record.sellingPrice?.toFixed(2) ?? null),
+          });
           stampIds.push(record.id);
         }
         for (const id of stampIds) await stampCatalogueChange(tx, id);
@@ -1195,7 +1330,13 @@ export class PricelistApplyService {
         const rolledBackAt = new Date();
         const nextJournal: ApplyJournal = {
           ...journal,
-          rollback: { rolledBackById: actor.id, rolledBackAt: rolledBackAt.toISOString(), affectedItemIds, warnings },
+          rollback: {
+            rolledBackById: actor.id,
+            rolledBackAt: rolledBackAt.toISOString(),
+            affectedItemIds,
+            warnings,
+            affectedDetail,
+          },
         };
         await tx.pricelistImportBatch.update({
           where: { id: batchId },

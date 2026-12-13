@@ -38,6 +38,7 @@ const LATER: Item[] = [
   { href: "/billing", label: "Billing & Collections", icon: <CoinIcon /> },
   { href: "/store-orders", label: "Store Orders", icon: <ListIcon /> },
   { href: "/store-catalogue", label: "Store Catalogue", icon: <ListIcon /> },
+  { href: "/pricelist", label: "Pricelist", icon: <ListIcon /> },
   { href: "/leads", label: "Leads", icon: <ListIcon /> },
   { href: "/payables", label: "Payables", icon: <CoinIcon />, payablesOnly: true },
   { href: "/cash", label: "Cash", icon: <CoinIcon />, cashOnly: true },

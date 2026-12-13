@@ -7,10 +7,12 @@
 // the scope. It is revocable; revocation is recorded with its reason.
 // Until a designation exists for a batch, nothing sourced from it can
 // be FIRM — the catalogue's own write rules read the designation state
-// through this service from B5 on; this module owns the record and its
-// audit, nothing else. (The review-flag consequence of a revocation is
-// an event-demotion act — plan §5.3, build item B5 — not a side effect
-// buried in this write.)
+// through this service; this module owns the designation record and
+// its audit. The review-flag consequence of a revocation (§3.3 +
+// §5.3, AT-S4) landed with B5: revoke() runs the event demotion
+// (./demotion) inside the same transaction, so a revocation and its
+// consequence are never seen apart. The demotion writes no
+// designation state — the funnel holds.
 //
 // Every write is audited (acceptance AT-D2) and gated on
 // `manage_settings`: recording a designation is an admin act, never a
@@ -28,6 +30,7 @@ import { Prisma, type CommittedSourceDesignation } from "@prisma/client";
 import { writeAudit } from "../audit";
 import { db, type Tx } from "../db";
 import { can, type PermissionUser } from "../permissions";
+import { demoteBatchDependents } from "./demotion";
 import { PricelistRuleError } from "./errors";
 
 export type PricelistActor = PermissionUser & { id: string };
@@ -136,13 +139,22 @@ export class CommittedSourceDesignationService {
           where: { id: designationId },
           data: { revokedById: actor.id, revokedAt: new Date(), revokeReason: trimmed },
         });
+        // §3.3 + §5.3 (B5, AT-S4): the revocation's consequence lands
+        // in the SAME transaction — every Item depending on this
+        // batch is review-flagged, and published priced dependents
+        // demote, before the revocation can be seen by anyone.
+        const demotion = await demoteBatchDependents(tx, located.batchId, actor.id);
         await writeAudit(tx, {
           userId: actor.id,
           entityType: "CommittedSourceDesignation",
           entityId: updated.id,
           action: "update",
           before: toPlain(existing),
-          after: toPlain(updated),
+          after: {
+            ...toPlain(updated),
+            flaggedItems: demotion.flaggedItemIds.length,
+            demotedItems: demotion.demotedItemIds.length,
+          },
         });
         return updated;
       },
