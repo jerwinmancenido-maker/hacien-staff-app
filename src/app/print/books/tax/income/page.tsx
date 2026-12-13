@@ -98,7 +98,7 @@ export default async function PrintIncomeTaxPage({
       </div>
 
       <article className="print-doc books-register-doc">
-        <PrintHeaderRepeat header={<CompanyLetterhead company={printCompanyBlock(company, settings.wording)} />}>
+        <PrintHeaderRepeat header={<CompanyLetterhead company={printCompanyBlock(company, settings.wording, settings.taxYear)} />}>
           <div className="print-doc-title">
             <h1>{TAX_WORKSHEET_PAGES.income.title}</h1>
             <div className="small muted">{TAX_WORKSHEET_DISCLAIMER}</div>

@@ -6,9 +6,9 @@ export type PaperSize = "A4" | "Letter";
 
 export type PrintCompanyBlock = {
   registeredName: string;
-  /** Letterhead NON-VAT label from the settings wording section, when the
-   * builder had a snapshot; the letterhead falls back to the settled
-   * constant without one. */
+  /** Letterhead registration label, DERIVED from the tax category by
+   * printCompanyBlock (never free text). Empty or absent => no label
+   * renders — the letterhead never falls back to a stale category. */
   nonVatLabel?: string;
   tradeName: string;
   tin: string;

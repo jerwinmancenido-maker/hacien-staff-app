@@ -6,7 +6,6 @@
 
 import { BRAND_LETTERHEAD_LOGO } from "@/lib/print/company";
 import { LetterheadLogo } from "./LetterheadLogo";
-import { NON_VAT_LABEL } from "@/lib/print/tax-wording";
 import type { ProfessionalPrintModel } from "@/lib/print/types";
 
 export function CompanyLetterhead({ company }: { company: ProfessionalPrintModel["company"] }) {
@@ -18,6 +17,9 @@ export function CompanyLetterhead({ company }: { company: ProfessionalPrintModel
   // Settings upload overrides; otherwise brand kit logo-full.svg (SVG only — never retype HACIEN).
   const logoSrc = company.logoUrl?.trim() || BRAND_LETTERHEAD_LOGO;
   const isBrandLogo = logoSrc === BRAND_LETTERHEAD_LOGO || logoSrc.startsWith("/brand/");
+  // Derived label only (plan section 4.3): an empty/absent label
+  // renders NO span — never a constant fallback to a stale category.
+  const label = company.nonVatLabel ?? "";
   return (
     <div className="pp-letterhead">
       <div className="pp-letterhead-row">
@@ -29,7 +31,7 @@ export function CompanyLetterhead({ company }: { company: ProfessionalPrintModel
           {company.address ? <div className="pp-pre">{company.address}</div> : null}
           <div className="pp-tin-row">
             {company.tin ? <span>TIN {company.tin}</span> : null}
-            <span className="pp-nonvat">{company.nonVatLabel ?? NON_VAT_LABEL}</span>
+            {label ? <span className="pp-nonvat">{label}</span> : null}
           </div>
           {contactBits.length > 0 && <div className="pp-contact-bits">{contactBits.join(" · ")}</div>}
         </div>
