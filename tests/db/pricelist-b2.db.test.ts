@@ -344,6 +344,17 @@ describe.skipIf(!hasDb)("pricelist B2 fix round — field caps + matched-Item st
     expect(rows[0]!.section).toBeNull();
   });
 
+  it("a file of only note rows is refused as having no data rows — no batch is created, no hash burned", async () => {
+    const admin = await makeUser("costs");
+    const text = HEADER + `${"S".repeat(200)},,,,\n`;
+    const batchesBefore = await db.pricelistImportBatch.count();
+    await expect(stageCsv(admin, text, { salt: false })).rejects.toBeInstanceOf(PricelistRuleError);
+    // The identical bytes refuse the same way a second time: the first
+    // refusal recorded no batch, so the file hash was not burned.
+    await expect(stageCsv(admin, text, { salt: false })).rejects.toThrow(/no data rows/);
+    expect(await db.pricelistImportBatch.count()).toBe(batchesBefore);
+  });
+
   it("marks a staged row whose MPN match is an INACTIVE Item — on the row and in the report", async () => {
     const admin = await makeUser("costs");
     const t = tag();

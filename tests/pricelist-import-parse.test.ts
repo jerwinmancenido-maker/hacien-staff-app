@@ -479,6 +479,17 @@ describe("note rows — over-long single-cell rows (rehearsal follow-up)", () =>
     expect(out.rows[0]!.rowNumber).toBe(4);
     expect(out.noteRows).toEqual([{ rowNumber: 6, chars: 280 }]);
   });
+
+  it("a file whose only content under the header is a note row is refused as having no data rows", () => {
+    expect(() => parseCsv(HEADER + `${DISCLAIMER},,,,\n`)).toThrow(PricelistRuleError);
+    expect(() => parseCsv(HEADER + `${DISCLAIMER},,,,\n`)).toThrow(/no data rows/);
+  });
+
+  it("section headers with no products still parse — the empty shape that predates note rows", () => {
+    const out = parseCsv(HEADER + "Laser Consumables,,,,\n" + `${DISCLAIMER},,,,\n`);
+    expect(out.rows).toHaveLength(0);
+    expect(out.noteRows).toEqual([{ rowNumber: 3, chars: 280 }]);
+  });
 });
 
 // --- Rehearsal fix round (§7A.1): sheet selection + header-row offset --

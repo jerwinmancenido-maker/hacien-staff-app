@@ -457,5 +457,17 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       unpriced: rejected !== null || dpOutcome.checkPrice || vatUnsure || missingDates,
     });
   });
+  // A file whose only content under the header is note rows has no
+  // data rows. Before note rows existed that file was refused (the
+  // lone over-long cell tripped the section-header refusal); staging
+  // it would create an empty batch, burn the file hash against any
+  // re-stage of the same workbook (e.g. picking the priced sheet on
+  // the second attempt), and classify every previously applied row
+  // for the supplier + brand as REMOVED. A file carrying section
+  // headers but no products staged empty before this round too, so
+  // the refusal fires only when nothing but note rows was found.
+  if (rows.length === 0 && section === null && noteRows.length > 0) {
+    throw new PricelistRuleError("That file has no data rows under its header.");
+  }
   return { rows, noteRows, sheetName, headerRow };
 }
