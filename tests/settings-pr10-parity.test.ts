@@ -33,6 +33,15 @@
  *   (auto-fit height, floor 3) instead of the conventional fixed
  *   rows=3 box. Height is not a posted value; posted text is
  *   byte-identical.
+ * - Tax-category build (Release 31, NAMED DELIBERATE DELTA): the
+ *   wording card's nonVatLabel editor is retired — the letterhead
+ *   label is derived from the tax category setting. The spec renders
+ *   26 fields plus a read-only derived display; the card still POSTS
+ *   nonVatLabel, now via the host's hiddenFields preservation input
+ *   exactly as the settings page passes it (specWording below mirrors
+ *   the page: model + derived + hiddenFields), so the golden posted
+ *   map is unchanged. The Step 0 census is updated to match: 26 spec
+ *   fields + the retired leaf named against the schema's 27 keys.
  * - API keys (O3): the section intro help is trimmed to one line;
  *   the explanation lives only in the card (the spec's InlineNote
  *   text is the card's shipped paragraph, pinned below).
@@ -51,7 +60,7 @@ vi.mock("next/navigation", () => ({
 import { SettingsForm, type FieldSpec } from "@/app/(app)/settings/SettingsForm";
 import { NumberingForm } from "@/app/(app)/settings/NumberingForm";
 import { PaymentTermPresetsForm } from "@/app/(app)/settings/PaymentTermPresetsForm";
-import { wordingModel } from "@/app/(app)/settings/company-model";
+import { registrationLabelDisplay, wordingModel } from "@/app/(app)/settings/company-model";
 import { documentsModel } from "@/app/(app)/settings/documents-model";
 import { quotesModel } from "@/app/(app)/settings/quote-terms-model";
 import { collectionsModel } from "@/app/(app)/settings/booklet-model";
@@ -148,6 +157,10 @@ function conventionalWording(w: Settings["wording"]): string {
 }
 
 function specWording(w: Settings["wording"]): string {
+  // Mirrors the settings page exactly (tax-category build): the
+  // model gains the derived registration-label display, and the
+  // retired nonVatLabel leaf posts via the host hiddenFields
+  // preservation input.
   return renderToStaticMarkup(
     createElement(SettingsForm, {
       title: "Print wording (lawyer-governed)",
@@ -155,20 +168,27 @@ function specWording(w: Settings["wording"]): string {
       versionId: VERSION_ID,
       action: noopAction,
       spec: WORDING_TAB_SPEC,
-      model: wordingModel(w),
+      model: { ...wordingModel(w), derived: { registrationLabel: registrationLabelDisplay(false) } },
+      hiddenFields: [{ name: "nonVatLabel", value: w.nonVatLabel }],
     }),
   );
 }
 
 describe("print wording — the Step 0 delta check, pinned", () => {
-  it("the spec's field set equals the schema's wording keys — 27 fields", () => {
+  it("the spec's field set is the schema's wording keys minus the retired leaf — 26 fields + nonVatLabel", () => {
+    // Tax-category build (named deliberate delta, see the header):
+    // the schema keeps all 27 keys (the leaf is retained, ignored);
+    // the spec renders 26 — every key except the retired nonVatLabel,
+    // which posts via the host hiddenFields instead (parity legs
+    // below prove the posted map is unchanged).
     const specNames = WORDING_SPEC.components
       .map((c) => c.props?.name)
       .filter((n): n is string => typeof n === "string")
       .sort();
     const schemaKeys = Object.keys(settingsSections.wording.shape).sort();
     expect(schemaKeys).toHaveLength(27);
-    expect(specNames).toEqual(schemaKeys);
+    expect(specNames).toHaveLength(26);
+    expect(specNames).toEqual(schemaKeys.filter((k) => k !== "nonVatLabel"));
   });
 
   it("the spec's only action is the existing wording save (the §9.4 fence)", () => {
