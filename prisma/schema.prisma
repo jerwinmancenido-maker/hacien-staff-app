@@ -3000,3 +3000,33 @@ model PricelistImportRow {
   @@index([batchId, classification])
   @@index([normalizedMpn])
 }
+
+/// Pricelist plan §5.3 (build item B6): one row per daily freshness
+/// sweep run — the run log the failure safeguard reads (no SUCCESS
+/// row for today by 06:30 PHT alerts; by 08:00 it escalates) and
+/// the banner reports from. Status/trigger are validated strings,
+/// like ItemCostRecord.status: RUNNING | SUCCESS | FAILED and
+/// SCHEDULED | MANUAL. The JSON columns carry the run's demotion
+/// detail, its alerts and its errors (§5.3 audit: time, Items
+/// checked, demoted, errors) — the same journal pattern as the
+/// import batch's applyJournal. Private: never served.
+model PricelistSweepRun {
+  id            String    @id @default(cuid())
+  // The PHT (Asia/Manila) calendar day the run belongs to, YYYY-MM-DD.
+  runDate       String    @db.VarChar(10)
+  trigger       String    @db.VarChar(16)
+  status        String    @db.VarChar(16)
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  triggeredById String    @db.VarChar(64)
+  itemsChecked  Int       @default(0)
+  itemsDemoted  Int       @default(0)
+  listsChecked  Int       @default(0)
+  demotions     Json?
+  alerts        Json?
+  errors        Json?
+  createdAt     DateTime  @default(now())
+
+  @@index([runDate])
+  @@index([status, startedAt])
+}
