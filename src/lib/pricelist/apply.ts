@@ -388,7 +388,7 @@ function validateDecisions(rows: PricelistImportRow[], decisions: ApplyDecisions
 }
 
 class DryRunSentinel extends Error {
-  constructor() {
+  constructor(public report: ApplyReport) {
     super("dry run");
     this.name = "DryRunSentinel";
   }
@@ -466,20 +466,21 @@ export class PricelistApplyService {
   ): Promise<ApplyReport> {
     requireAdmin(actor);
     const today = opts.today ?? new Date();
-    let report: ApplyReport | null = null;
     try {
-      await db.$transaction(
+      return await db.$transaction(
         async (tx) => {
-          report = await this.applyInTx(tx, batchId, decisions, actor, today, opts);
-          if (opts.dryRun) throw new DryRunSentinel();
+          const report = await this.applyInTx(tx, batchId, decisions, actor, today, opts);
+          // A dry run throws its own report out of the transaction so
+          // the rollback discards every write it made.
+          if (opts.dryRun) throw new DryRunSentinel(report);
+          return report;
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 120_000, maxWait: 10_000 },
       );
     } catch (err) {
-      if (err instanceof DryRunSentinel && report) return { ...report, status: "DRY_RUN" };
+      if (err instanceof DryRunSentinel) return { ...err.report, status: "DRY_RUN" };
       throw err;
     }
-    return report!;
   }
 
   private async applyInTx(
@@ -922,14 +923,16 @@ export class PricelistApplyService {
         }
         // LIFO: a newer applied batch for the same supplier + brand
         // must be rolled back first (same list date → the later apply
-        // is the newer act).
+        // is the newer act). An APPLIED batch always carries appliedAt;
+        // the epoch fallback only satisfies the type checker.
+        const appliedAtFloor = batch.appliedAt ?? new Date(0);
         const newer = await tx.pricelistImportBatch.findFirst({
           where: {
             supplierCode: batch.supplierCode,
             vendorBrand: batch.vendorBrand,
             status: "APPLIED",
             id: { not: batchId },
-            OR: [{ listDate: { gt: batch.listDate } }, { listDate: batch.listDate, appliedAt: { gt: batch.appliedAt } }],
+            OR: [{ listDate: { gt: batch.listDate } }, { listDate: batch.listDate, appliedAt: { gt: appliedAtFloor } }],
           },
         });
         if (newer) {
