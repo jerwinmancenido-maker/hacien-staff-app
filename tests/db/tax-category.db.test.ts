@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const hasDb = vi.hoisted(() => {
   const url = process.env.TEST_DATABASE_URL;
-if (url) process.env.DATABASE_URL=<redacted>
+  if (url) process.env.DATABASE_URL = url;
   return !!url;
 });
 
