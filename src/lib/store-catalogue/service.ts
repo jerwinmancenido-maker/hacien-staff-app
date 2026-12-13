@@ -31,6 +31,7 @@ import { getSettingsSnapshot } from "../settings/service";
 import { CatalogueRuleError, PublishRefusal } from "./errors";
 import { toAuditPlain } from "./record-plain";
 import { SellingPrice } from "./selling-price";
+import { checkItemPriceFloor, formatPesos } from "../pricelist/floor";
 import { loadSupplierNames, publicCopyFields, scrubFields } from "./scrub";
 import { generateProductSlug, isWellFormedSlug, slugHeldByAnother, stepToFreeSlug } from "./slug";
 import { isServed, lockCatalogueEntry, lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "./stamp";
@@ -304,6 +305,27 @@ export class StoreCatalogueService {
       blocking.push({ code: "item_missing", message: "This record has no linked Item." });
       return { blocking, warnings };
     }
+    // The §4.7 store floor, publish half (pricelist plan B4, AT-F3):
+    // a stored public price under the CURRENT floor blocks publish.
+    // The floor can rise under a stored price (a pricier governing
+    // list lands, or the divisor setting drops), and no publish path
+    // — publish, explicit publish, unhide, the website toggle — may
+    // carry a below-floor price live. The save-time refusal lives in
+    // writeRecord; the remedy for a live below-floor price is the
+    // apply/sweep demotion, never a publish over the floor.
+    if (
+      (record.priceState === "FIRM" || record.priceState === "INDICATIVE") &&
+      record.sellingPrice != null
+    ) {
+      const floorCheck = await checkItemPriceFloor(tx, item.id, record.sellingPrice);
+      if (!floorCheck.ok) {
+        blocking.push({
+          code: "price_below_floor",
+          field: "sellingPrice",
+          message: `This price is below the store floor — the lowest public price for this product is ${formatPesos(floorCheck.floor.floorPrice)}. Raise the price to at least the floor before this can publish.`,
+        });
+      }
+    }
     if (!item.active) {
       blocking.push({ code: "item_inactive", message: "The product is deactivated — reactivate it before this can publish." });
     }
@@ -558,6 +580,34 @@ export class StoreCatalogueService {
     // The keep-firm rule: a FIRM result — set or merely kept — needs approve.
     if (priceState === "FIRM" && !can(actor, "approve")) {
       throw new CatalogueRuleError("Only an Approver can set or keep a firm price. Ask an Approver to save this record, or choose Indicative.", "priceState");
+    }
+    // The §4.7 store floor, save half (pricelist plan B4, AT-F1/F2/F4):
+    // a save that SETS the price or the price state — or creates the
+    // record — may not land a FIRM/INDICATIVE price under the floor,
+    // for any actor, Approvers included; there is no override. A save
+    // that RELINKS the record to a different Item establishes the pair
+    // too (fix round, scenario hunt on PR #569): the stored price is
+    // checked against the NEW Item's floor — §4.7 admits no exception,
+    // and a published record relinked to a higher-floor Item would
+    // otherwise carry a below-floor price live without ever re-facing
+    // the publish gate. A save touching none of these (an availability
+    // flip, a copy edit) does not re-litigate a stored price: the
+    // publish gate refuses (re)publish while below floor
+    // (computeIssues), and apply/sweep demotion is the remedy for a
+    // floor that rose under a live price.
+    // ON_QUOTATION carries no price and is never floor-checked, and
+    // an Item with no governing cost records has no floor (§4.7).
+    const itemRelinked = !!existing && itemId !== existing.itemId;
+    const pricePairEstablished =
+      !existing || input.sellingPrice !== undefined || input.priceState !== undefined || itemRelinked;
+    if (pricePairEstablished && merged.itemId && priceState !== "ON_QUOTATION" && priceText != null) {
+      const floorCheck = await checkItemPriceFloor(tx, merged.itemId, new Prisma.Decimal(priceText));
+      if (!floorCheck.ok) {
+        throw new CatalogueRuleError(
+          `That price is below the store floor — the lowest public price for this product is ${formatPesos(floorCheck.floor.floorPrice)}. Raise the price to at least the floor, or choose On quotation. Nothing was changed.`,
+          "sellingPrice",
+        );
+      }
     }
     // Slug uniqueness against live slugs and retired slugs (gate backstop
     // is the unique index; this is the friendly error at save time).
