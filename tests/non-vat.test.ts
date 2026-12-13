@@ -146,12 +146,23 @@ describe("sales milestone messages (Q13 S-46)", () => {
     ]);
     const meter = await getNonVatMeter(taxYear, new Date("2026-06-01T00:00:00Z"), source);
     expect(meter).toMatchObject({ used: 3_000_000, level: "over" });
-    expect(NON_VAT_MESSAGES[meter.level]).toBe(NON_VAT_MESSAGES.over);
+    expect(NON_VAT_MESSAGES[meter!.level]).toBe(NON_VAT_MESSAGES.over);
+  });
+
+  it("returns null under VAT-registered WITHOUT reading the sales source (plan section 4.8)", async () => {
+    const source = fakeBillings([{ at: "2026-06-01T00:00:00Z", amount: 3_000_000 }]);
+    const meter = await getNonVatMeter(
+      { ...taxYear, isVatRegistered: true },
+      new Date("2026-06-01T00:00:00Z"),
+      source,
+    );
+    expect(meter).toBeNull();
+    expect(source.calls).toHaveLength(0);
   });
 
   it("shows no milestone message for empty data", async () => {
     const meter = await getNonVatMeter(taxYear, new Date("2026-06-01T00:00:00Z"), fakeBillings([]));
     expect(meter).toMatchObject({ used: 0, level: "ok" });
-    expect(NON_VAT_MESSAGES[meter.level]).toBeNull();
+    expect(NON_VAT_MESSAGES[meter!.level]).toBeNull();
   });
 });

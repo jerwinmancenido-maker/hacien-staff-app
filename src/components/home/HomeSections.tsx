@@ -177,12 +177,14 @@ export function HomeKpiCards({ kpis }: { kpis: HomeKpis }) {
         </div>
         <div className="home-kv num"><CountUpPeso amount={Number(kpis.billedThisYear.amount)} /></div>
         <div className="home-kpi-sub">{kpis.billedThisYear.ofSalesLabel}</div>
-        <div className="home-ks home-ks-bar">
-          <span className="home-mini-bar home-desktop-only" aria-hidden>
-            <i style={{ width: `${Math.min(100, Math.max(0, kpis.billedThisYear.barPct))}%` }} />
-          </span>
-          <span className="num home-ks-goal">{kpis.billedThisYear.phoneLimitLabel}</span>
-        </div>
+        {kpis.billedThisYear.phoneLimitLabel ? (
+          <div className="home-ks home-ks-bar">
+            <span className="home-mini-bar home-desktop-only" aria-hidden>
+              <i style={{ width: `${Math.min(100, Math.max(0, kpis.billedThisYear.barPct))}%` }} />
+            </span>
+            <span className="num home-ks-goal">{kpis.billedThisYear.phoneLimitLabel}</span>
+          </div>
+        ) : null}
         {kpis.billedThisYear.unbilledLabel ? (
           <div className="home-ks muted small">{kpis.billedThisYear.unbilledLabel}</div>
         ) : null}
@@ -489,6 +491,8 @@ export function HomeRecentActivity({
 
 /** @deprecated Non-VAT lives in the year KPI + sidebar meter. */
 export function HomeNonVat({ meter }: { meter: HomeDashboard["nonVat"] }) {
+  // No meter under the VAT-registered category (plan section 4.8).
+  if (!meter) return null;
   return (
     <section className={`home-section home-nonvat level-${meter.level}`}>
       <div className="home-section-head">

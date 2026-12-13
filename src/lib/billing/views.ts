@@ -1152,10 +1152,15 @@ export async function getStatement(customerId: string, from?: Date | null, to?: 
   };
 }
 
-/** Gross billings YTD for the tax year (same source as the sidebar non-VAT meter). */
+/**
+ * Gross billings YTD for the tax year (same source as the sidebar
+ * non-VAT meter). Null under the VAT-registered category — the
+ * ₱3M ceiling no longer exists, so the card hides (plan section 4.8).
+ */
 export async function taxYearBillingMeter() {
   const snap = await getSettingsSnapshot();
   const meter = await getNonVatMeter(snap.settings.taxYear);
+  if (!meter) return null;
   return {
     year: meter.year,
     gross: fromScaled(toScaled(meter.used, 2), 2),

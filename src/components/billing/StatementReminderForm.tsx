@@ -14,11 +14,18 @@ export function StatementReminderForm({
   recipient,
   lastSentAt,
   action,
+  taxCategoryWarning,
 }: {
   configured: boolean;
   recipient: string | null;
   lastSentAt: string | null;
   action: (state: FormState, form: FormData) => Promise<FormState>;
+  /**
+   * The tax-category tripwire (plan section 4.7): shown on this
+   * sending screen before the send — it never enters the email
+   * body (the body is built in the statement-reminder service).
+   */
+  taxCategoryWarning?: string | null;
 }) {
   const { state, pending, onSubmit } = useFormAction(action);
   return (
@@ -28,7 +35,13 @@ export function StatementReminderForm({
       ) : !recipient ? (
         <p className="small faint">No email address on file for this customer — add one to a contact to send a statement reminder.</p>
       ) : (
-        <form onSubmit={onSubmit}>
+        <>
+          {taxCategoryWarning ? (
+            <div className="alert warn" role="status" style={{ marginBottom: 8 }}>
+              {taxCategoryWarning}
+            </div>
+          ) : null}
+          <form onSubmit={onSubmit}>
           <div className="form-actions">
             <button className="btn btn-secondary" type="submit" disabled={pending}>
               Email statement to {recipient}
@@ -42,7 +55,8 @@ export function StatementReminderForm({
               {state.message}
             </p>
           ) : null}
-        </form>
+          </form>
+        </>
       )}
     </div>
   );

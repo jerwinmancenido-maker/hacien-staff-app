@@ -51,6 +51,26 @@ function specErrorsModel(fieldErrors: Record<string, string>): Record<string, un
   return root;
 }
 
+/** The generic confirm body every settings save shows by default. */
+export const DEFAULT_CONFIRM_BODY =
+  "This saves a new settings version. Documents already made keep the old values.";
+
+/**
+ * The confirm body for a save (plan section 4.9): the section's
+ * fence body ONLY when the guarded field's posted value actually
+ * changed — read with the save action's own last-value getter
+ * semantics — and the generic body otherwise (no override, the
+ * field absent, or the value unchanged).
+ */
+export function resolveConfirmBody(
+  onChange: { field: string; from: string; body: string } | undefined,
+  posted: (name: string) => string | null,
+): string {
+  if (!onChange) return DEFAULT_CONFIRM_BODY;
+  const value = posted(onChange.field);
+  return value !== null && value !== onChange.from ? onChange.body : DEFAULT_CONFIRM_BODY;
+}
+
 type SettingsFormProps = {
   title: string;
   /** Used in the confirm question: "Change {label}?" */
@@ -60,6 +80,14 @@ type SettingsFormProps = {
   action: (state: FormState, form: FormData) => Promise<FormState>;
   /** Hide on Tax calendar (not document settings). Default true. */
   showDocumentsOnlyFooter?: boolean;
+  /**
+   * Opt-in per-section-instance confirm extension (plan section
+   * 4.9): when the posted value of `field` differs from `from`, the
+   * confirm dialog carries `body` instead of the generic text.
+   * Only the tax-year instance passes it; every other section's
+   * save is untouched by construction.
+   */
+  confirmBodyOnChange?: { field: string; from: string; body: string };
 } & (
   | {
       /** The conventional field array. */
@@ -100,12 +128,14 @@ export function SettingsForm({
   versionId,
   action,
   showDocumentsOnlyFooter = true,
+  confirmBodyOnChange,
   spec,
   model,
   hiddenFields,
 }: SettingsFormProps) {
   const { state, pending, submit, formRef: trackFormRef } = useFormAction(action);
   const [confirming, setConfirming] = useState(false);
+  const [confirmBody, setConfirmBody] = useState(DEFAULT_CONFIRM_BODY);
   const formRef = useRef<HTMLFormElement>(null);
   // #52: one element, two refs — this editor's own formRef plus the
   // unsaved-changes tracker returned by useFormAction.
@@ -151,6 +181,14 @@ export function SettingsForm({
         noValidate
         onSubmit={(ev) => {
           ev.preventDefault();
+          const fd = new FormData(ev.currentTarget);
+          setConfirmBody(
+            resolveConfirmBody(confirmBodyOnChange, (name) => {
+              const all = fd.getAll(name);
+              const last = all[all.length - 1];
+              return typeof last === "string" ? last : null;
+            }),
+          );
           setConfirming(true);
         }}
       >
@@ -250,7 +288,7 @@ export function SettingsForm({
       <ConfirmDialog
         open={confirming}
         title={`Change ${label}?`}
-        body="This saves a new settings version. Documents already made keep the old values."
+        body={confirmBody}
         confirmLabel="Save changes"
         onCancel={() => setConfirming(false)}
         onConfirm={() => {

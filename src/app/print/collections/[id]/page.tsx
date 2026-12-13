@@ -4,6 +4,7 @@ import { requirePagePermission } from "@/lib/auth/current-user";
 import { can, canSeeTin } from "@/lib/permissions";
 import { getCollectionPrintModel } from "@/lib/print/views";
 import { PrintShell } from "@/components/docs/PrintShell";
+import { currentTaxCategoryWarning } from "@/lib/print/tax-category";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export default async function PrintCollectionPage({ params }: { params: Promise<
       missing={result.missing}
       canManageSettings={can(user, "manage_settings")}
       hideCounterpartyTin={!canSeeTin(user)}
+      taxCategoryWarning={await currentTaxCategoryWarning()}
     />
   );
 }

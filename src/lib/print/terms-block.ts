@@ -536,7 +536,7 @@ export const QUOTE_SO_TERMS_POINT_7 =
 
 /** Fallback wording for snapshot-less callers, assembled from the settled
  * constants above (the settings seed copies them verbatim). */
-const FALLBACK_TERMS_WORDING: TermsWording = {
+export const FALLBACK_TERMS_WORDING: TermsWording = {
   termsHeading: TERMS_AND_CONDITIONS_HEADING,
   termsPoint1ValidityDefault:
     "This quotation is valid for 15 days unless the quote states otherwise.",

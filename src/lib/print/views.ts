@@ -132,7 +132,7 @@ async function letterhead(settingsVersionId?: string | null) {
   const effective = (pinned ?? latest).settings;
   const print = effective.print;
   return {
-    company: printCompanyBlock(company, effective.wording),
+    company: printCompanyBlock(company, effective.wording, effective.taxYear),
     print,
     quotes: effective.quotes,
     identity: effective.identity,

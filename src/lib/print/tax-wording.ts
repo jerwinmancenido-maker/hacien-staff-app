@@ -9,6 +9,21 @@
 export const NON_VAT_LABEL = "NON-VAT" as const;
 
 /**
+ * The letterhead registration label DERIVED from the company tax
+ * category (Settings -> Tax year -> isVatRegistered) — the one
+ * derivation every print path calls (tax-category-setting plan
+ * section 4.2). Non-VAT => the NON-VAT label. VAT-registered => NO
+ * label (the empty string), deliberately: the VAT print treatment
+ * (VAT lines, VAT sales breakdowns) is the gated CAS transition in
+ * BIR-WORDING.md and does not ship with the category setting.
+ * Adding this function is not a wording change — it changes where
+ * the label comes from, never the text of any existing constant.
+ */
+export function printTaxLabel(isVatRegistered: boolean): string {
+  return isVatRegistered ? "" : NON_VAT_LABEL;
+}
+
+/**
  * Exact input-tax footer. Billing and collection only (see BIR-WORDING.md).
  * Keep this phrase exact; do not invent variants elsewhere.
  */

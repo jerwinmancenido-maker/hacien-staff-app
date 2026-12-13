@@ -12,6 +12,7 @@
  */
 
 import { ALERT_EVENT_KEYS, type Settings } from "@/lib/settings/schema";
+import { printTaxLabel } from "@/lib/print/tax-wording";
 
 export function featuresModel(features: Settings["features"]): Record<string, unknown> {
   return { features: { ...features } };
@@ -40,10 +41,25 @@ export function identityModel(identity: Settings["identity"]): Record<string, un
 
 /**
  * Print wording (PR 10): the stored wording section, verbatim — the
- * spec binds each of the 27 fields by name under the /wording root.
+ * spec binds each of the 26 rendered fields by name under the
+ * /wording root (the retired nonVatLabel leaf rides the host's
+ * hidden preservation input, not the model).
  * The texts are lawyer-governed values; the model carries them, it
  * never edits them (§9.4 fence — shell consistency only).
  */
 export function wordingModel(wording: Settings["wording"]): Record<string, unknown> {
   return { wording: { ...wording } };
+}
+
+/**
+ * The wording card's read-only registration-label display (tax-
+ * category build): the label is DERIVED from the tax category — it
+ * is no longer typed on this card. The text names the derived value
+ * (or its absence) and the setting it comes from.
+ */
+export function registrationLabelDisplay(isVatRegistered: boolean): string {
+  const label = printTaxLabel(isVatRegistered);
+  return label
+    ? `${label} — derived from the tax category setting (Settings → Tax year). It is no longer typed here.`
+    : `No registration label — derived from the tax category setting (Settings → Tax year). It is no longer typed here.`;
 }
