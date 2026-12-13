@@ -6,6 +6,37 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 31 — Pricelist importer completion (sheet-by-sheet staging + lineages) and tax category as a Settings value (2026-12-14)
+
+Status: LIVE — deployed 2026-12-14 on Jerwin's go ("deploy", ERP chat, 2026-12-14 ~03:10 PHT).
+Deployed head: main b666416d543a5d6c4150c23607bc193b27126d2a (staging → main via PR #578; PR head 4bb51622186ec77a3b06ed748dd65b478cb1c67c — the merge tree is byte-identical to the gated PR head tree).
+Deploy completed: 2026-12-14 03:55 PHT (build completed; served proof immediately after).
+Hostinger build: 01a270f8-29d8-7428-8ef3-3805acca68ab (state completed; build script live:build, which runs prisma migrate deploy before the app build).
+Archive: hsa-b666416-20261214.zip (46,007,198 bytes, sha256 379ef2c3dafc8366963d53f80748b148a574cf222569f5af41039111c50dff79).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on three fresh fetches after the build completed. The archive's src/lib/release.ts reads APP_RELEASE = 31 (verified in the archive before upload).
+Backup: 27942937b0062bf22dc7849bccf350d2110f6b3c0d73ab617deb23a18402b14b — u981195404_7Yzwf-pre-r31-2026-12-14.sql.gz (103,564 bytes gzipped), the pre-Release-31 export of the live database taken before the deploy, proven before use (gzip integrity, 85 CREATE TABLEs — the full pre-deploy table set).
+Rollback: redeploy archive hsa-15c9464-20261213.zip (Release 30). This release carries ONE additive migration (two new tables, new columns, and the import-batch uniqueness widened from the file hash alone to the file + sheet + header-row selection key); no pricelist import has ever run on live, so no live batches exist for the wider uniqueness to affect, and the Release 30 code does not reference the new tables — an archive redeploy rolls the app back cleanly while the empty additive tables remain in place.
+PRs: #574 (importer sheet selection + header-row offset; db:import-pricelist runner fix), #576 (tax category as a Settings value), #575 (importer note-row treatment; db:apply-pricelist runner fix), #577 (hash-guard scope amendment build: selection-key uniqueness + the lineage layer) — all to staging — and #578 (release to main, carrying the APP_RELEASE → 31 bump with its companion test pins).
+Migration: YES — one additive migration (20261214120000_pricelist_b7_lineage) applied on live by the build's prisma migrate deploy step. Confirmed after the build with a fresh export of the live database: table count 85 → 87, with PricelistLineage and PricelistLineageRedirect both present.
+Review: every slice passed its own full panel before merging to staging (full gate at its exact head + a separate cold review + a scenario hunt; the hash-guard build's panel caught and fixed a cross-lineage rollback that could have resurrected a second active price record, a staging deadlock race, and a fence over-refusal). The release PR was gated in full at its exact head 4bb51622186ec77a3b06ed748dd65b478cb1c67c (lint 0, typecheck 0, build 0; tests 4,747 passed, 1 skipped, 0 failed of 4,748 — 492/493 files); Actions verify SUCCESS at that head (run 49153977128). Upload note: the single-shot TUS upload of the 46 MB archive returned 404 twice at the files host (a server behaviour change since Release 30; a HEAD probe proved the created resource alive and a from-archive check proved nothing had landed); the upload was completed over the same route in 8 MiB chunks — every chunk accepted with advancing offsets — and the landing was proven by the from-archive settings read (HTTP 200, showing this release's root directory and script list) before the build was started. NOT ACTIVATED by this release: no pricelist import or apply has run on live yet. Jerwin ruled on 2026-12-14 that the WSI file on hand is the WSI list and that the current (Nov/Dec 2026) lists are to be used without waiting for the January 2027 lists — so the next steps are: stage the current lists on live, Jerwin's pick-and-price sitting, then the first apply on his go. The daily sweep's live cron is NOT installed and no pricelist:sweep API key exists yet — both are cutover steps. PENDING FOLLOW-UP carried over: the armed quote-terms data migration has still NOT run on live — it is parked by Jerwin's 2026-12-12 decision (the live database password is not to be changed); quote terms keep working from their current home, and its completion will be recorded in a later release note.
+
+### Added
+- The pricelist importer now reads distributor workbooks as they are sent: the operator names the sheet and the header row (`--sheet`, `--header-row`), so cover sheets and title blocks no longer block an import; the defaults keep the original first-sheet, row-1 behaviour exactly (#574).
+- Sheet-by-sheet staging of one workbook: an import is now unique per file + sheet + header-row selection (the same selection twice still refuses, naming the earlier staging), and a supplier/brand's sheets group into a lineage — one list over time — so freshness, rollback and governing-price reads follow the list, not the file. Staff get audited acts to re-label, merge and retire lineages, a classification-validity check before any apply effect, and a designation-coverage display grouped by lineage and by file (#577).
+- Tax category as a Settings value: the customer-facing tax label on prints now derives from the one category setting (the existing VAT-registered toggle) instead of free text a person could type wrong — today it prints "NON-VAT"; if the category is ever flipped, staff get a standing warning on the Settings page and at every document issuance while any fenced wording still says Non-VAT, until the gated wording pass clears it (#576).
+
+### Changed
+- The sidebar release line now reads "Release 31" (APP_RELEASE → 31 in `src/lib/release.ts`, with its companion test pins) (#578).
+- A lone over-long single-cell row in a pricelist file (the distributor disclaimer shape) is now a skipped NOTE row — counted and reported with its row number and length — instead of refusing the whole file; a file with no product rows at all still refuses (#575).
+- The `db:import-pricelist` and `db:apply-pricelist` commands now run under the tsx runner, as documented (#574, #575).
+- The import-batch uniqueness rule widened from the file hash alone to the selection key (file hash + sheet + header row) (#577).
+
+### Fixed
+- The Release 30 importer could not stage any of the real distributor lists (every workbook opens with a cover or title sheet, and headers sit below row 1) — proven in the §7A.1 rehearsal on a live-database clone and fixed by this release; the rehearsal now stages all seven lists, 240 rows (#574, #575).
+
+### Removed
+- None. (The single-column unique index on import batches was replaced by the composite selection key inside the additive migration — no capability was removed.)
+
 ## Release 30 — Distributor pricelist system (W0 wave): import, apply/rollback, price floor, freshness, daily sweep (2026-12-13)
 
 Status: LIVE — deployed 2026-12-13 on Jerwin's go ("go for release", 2026-12-13 ~17:08 PHT).
