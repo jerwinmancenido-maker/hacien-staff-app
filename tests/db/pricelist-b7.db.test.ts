@@ -409,6 +409,25 @@ describe.skipIf(!hasDb)("pricelist B7 — the selection key", () => {
     expect(b.batchId).toBeTruthy();
     expect(a.batchId).not.toBe(b.batchId);
   });
+
+  it("concurrency: simultaneous stagings of the SAME selection land exactly one batch", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `DELL-${tag()}`;
+    const bytes = xlsxBook([{ name: "Servers", rows: SHEET_A_ROWS }], tag());
+    const results = await Promise.allSettled([
+      stageBook(admin, bytes, { supplierCode, sheet: "Servers" }),
+      stageBook(admin, bytes, { supplierCode, sheet: "Servers" }),
+    ]);
+    const landed = results.filter((r) => r.status === "fulfilled");
+    const refused = results.filter((r) => r.status === "rejected");
+    expect(landed).toHaveLength(1);
+    expect(refused).toHaveLength(1);
+    expect(String((refused[0] as PromiseRejectedResult).reason)).toMatch(/duplicate of batch/);
+    const count = await db.pricelistImportBatch.count({
+      where: { supplierCode, sheetIdentity: "Servers", headerRow: 1 },
+    });
+    expect(count).toBe(1);
+  });
 });
 
 describe.skipIf(!hasDb)("pricelist B7 — lineage formation and label discipline", () => {
@@ -681,6 +700,62 @@ describe.skipIf(!hasDb)("pricelist B7 — the five pins", () => {
     // And A still rolls back with B's history standing.
     const rolled = await pricelistApply.rollbackBatch(a.batchId!, admin);
     expect(rolled.status).toBe("ROLLED_BACK");
+  });
+
+  it("the rollback-restore fence: an earlier lineage's batch cannot roll back while a later cross-lineage supersede of its record stands — the unwind is sequential, and exactly one ACTIVE record survives it", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `DELL-${tag()}`;
+    const item = await makeItem({ sku: "RB-1", brand: "Dell" });
+    // Drive a batch through the limb-(iii) re-base path: stage,
+    // review, apply (refused stale), re-classify, review, apply.
+    async function applyViaRebase(batchId: string) {
+      const decisions = defaultDecisions(await rowsOf(batchId));
+      await pricelistApply.reviewBatch(batchId, decisions, admin);
+      await expect(pricelistApply.applyBatch(batchId, decisions, admin, { today: TODAY })).rejects.toThrow(
+        /classification is stale/,
+      );
+      await pricelistLineage.reclassify(batchId, admin);
+      return reviewAndApply(admin, batchId, defaultDecisions(await rowsOf(batchId)));
+    }
+    // B1 (Storage) applies → R1.
+    const b1 = await stageBook(
+      admin,
+      xlsxBook([{ name: "Storage", rows: [["RB-1", "Fence Widget", "1000", "2027-01-05", "2027-12-31", ""]] }], tag()),
+      { supplierCode, sheet: "Storage" },
+    );
+    await reviewAndApply(admin, b1.batchId!, defaultDecisions(await rowsOf(b1.batchId!)));
+    const r1 = await db.itemCostRecord.findFirstOrThrow({ where: { itemId: item.id, batchId: b1.batchId! } });
+    // A1 (Servers) supersedes R1 through the re-base → R2.
+    const a1 = await stageBook(
+      admin,
+      xlsxBook([{ name: "Servers", rows: [["RB-1", "Fence Widget", "1100", "2027-01-05", "2027-12-31", ""]] }], tag()),
+      { supplierCode, sheet: "Servers" },
+    );
+    await applyViaRebase(a1.batchId!);
+    const r2 = await db.itemCostRecord.findFirstOrThrow({ where: { itemId: item.id, batchId: a1.batchId! } });
+    expect((await db.itemCostRecord.findUniqueOrThrow({ where: { id: r1.id } })).status).toBe("SUPERSEDED");
+    // B2 (Storage successor) re-bases onto R2 and supersedes it → R3.
+    const b2 = await stageBook(
+      admin,
+      xlsxBook([{ name: "Storage", rows: [["RB-1", "Fence Widget", "1200", "2027-02-01", "2027-12-31", ""]] }], tag()),
+      { supplierCode, sheet: "Storage", listDate: new Date("2027-02-01T00:00:00Z") },
+    );
+    await applyViaRebase(b2.batchId!);
+    const r3 = await db.itemCostRecord.findFirstOrThrow({ where: { itemId: item.id, batchId: b2.batchId! } });
+    expect((await db.itemCostRecord.findUniqueOrThrow({ where: { id: r2.id } })).status).toBe("SUPERSEDED");
+    // Rolling A1 back now would re-activate R1 while R3 stands —
+    // two ACTIVE records for one Item. The fence refuses.
+    await expect(pricelistApply.rollbackBatch(a1.batchId!, admin)).rejects.toThrow(/still in force/);
+    expect((await batchOf(a1.batchId!)).status).toBe("APPLIED");
+    expect((await db.itemCostRecord.findUniqueOrThrow({ where: { id: r3.id } })).status).toBe("ACTIVE");
+    // The sequential unwind: B2 first (restores R2), then A1
+    // (restores R1) — and exactly one ACTIVE record survives.
+    await pricelistApply.rollbackBatch(b2.batchId!, admin);
+    await pricelistApply.rollbackBatch(a1.batchId!, admin);
+    const actives = await db.itemCostRecord.findMany({ where: { itemId: item.id, status: "ACTIVE" } });
+    expect(actives.map((r) => r.id)).toEqual([r1.id]);
+    const fresh = await loadItemFreshness(db as never, item.id, { today: TODAY });
+    expect(fresh.freshness.governingRecordIds).toEqual([r1.id]);
   });
 });
 
@@ -1127,6 +1202,33 @@ describe.skipIf(!hasDb)("pricelist B7 — lineage merge and the redirect lifecyc
       admin,
       xlsxBook([{ name: "Alpha", rows: [["T-10", "Trans Ten", "100", "2027-02-10", "2027-03-31", ""]] }], tag()),
       { supplierCode, sheet: "Alpha", listDate: new Date("2027-03-01T00:00:00Z"), dryRun: true },
+    );
+    expect(after.redirectOffer).toBeNull();
+  });
+
+  it("re-founding by the DEFAULT path also deletes the redirect: a re-issued sheet under the redirected name founds its lineage again, and later stagings are offered nothing", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `DELL-${tag()}`;
+    await appliedSheet(admin, supplierCode, "Servers", SHEET_A_ROWS);
+    await appliedSheet(admin, supplierCode, "Storage", SHEET_B_ROWS);
+    const m = await pricelistLineage.previewMerge({ supplierCode, vendorBrand: "Dell", sourceLabel: "Servers", targetLabel: "Storage" });
+    await pricelistLineage.merge({ supplierCode, vendorBrand: "Dell", sourceLabel: "Servers", targetLabel: "Storage", digest: m.digest }, admin);
+    // The supplier re-issues a sheet named Servers; the operator
+    // stages it with the default choice (declining the offer takes
+    // no act) — the staging founds the Servers lineage again, and
+    // that founding deletes the redirect.
+    const refounded = await stageBook(
+      admin,
+      xlsxBook([{ name: "Servers", rows: [["A-7", "Refounded Widget", "700", "2027-02-10", "2027-03-31", ""]] }], tag()),
+      { supplierCode, sheet: "Servers", listDate: new Date("2027-02-01T00:00:00Z") },
+    );
+    expect(refounded.redirectOffer?.toLabel).toBe("Storage");
+    expect(refounded.lineageLabel).toBe("Servers");
+    expect(refounded.lineageIsNew).toBe(true);
+    const after = await stageBook(
+      admin,
+      xlsxBook([{ name: "Servers", rows: [["A-8", "Refounded Eight", "800", "2027-02-10", "2027-03-31", ""]] }], tag()),
+      { supplierCode, sheet: "Servers", listDate: new Date("2027-02-01T00:00:00Z"), dryRun: true },
     );
     expect(after.redirectOffer).toBeNull();
   });

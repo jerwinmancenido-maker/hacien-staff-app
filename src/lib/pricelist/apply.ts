@@ -1334,6 +1334,74 @@ export class PricelistApplyService {
 
         const today = new Date();
         const effects = journal.apply.effects;
+        // The journal-restore fence. Reversing this batch
+        // re-activates the records it superseded or retired and
+        // restores the dates it re-dated; under the pair-wide
+        // supersede, a LATER batch of another lineage may since
+        // have installed the Item's standing record (or re-dated
+        // the same record again). Restoring over that state would
+        // put two ACTIVE records on one Item — the invariant every
+        // read in this pipeline assumes (freshness, the supersede
+        // path, the limbs) — or silently undo the later batch's
+        // live re-date while it stands applied. Refuse and name the
+        // standing state: the operator unwinds the later batch
+        // first, exactly as the shared-Item composition unwinds
+        // (§4's reconciliation). Pin 4's LIFO stays per lineage;
+        // this fence is per record state, the same shape as the
+        // rollback-while-retired refusal above. Records this same
+        // rollback retires (its own created records) are excluded —
+        // the reversed effect order retires them before the
+        // restore lands.
+        const ownCreatedIds = new Set(
+          effects.filter((e) => e.type === "record-created").map((e) => e.recordId),
+        );
+        for (const effect of effects) {
+          if (
+            (effect.type === "record-superseded" || effect.type === "record-retired") &&
+            effect.priorStatus === "ACTIVE"
+          ) {
+            const standing = await tx.itemCostRecord.findFirst({
+              where: {
+                itemId: effect.itemId,
+                status: "ACTIVE",
+                id: { notIn: [effect.recordId, ...ownCreatedIds] },
+                batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand },
+              },
+              select: { id: true, batchId: true },
+            });
+            if (standing) {
+              throw new PricelistRuleError(
+                "A newer list's price for one of this list's products is still in force — roll that list back before this one, so the record this rollback restores is the only live one for its product.",
+                "batchId",
+              );
+            }
+          }
+          if (effect.type === "record-dates") {
+            const record = await tx.itemCostRecord.findUnique({
+              where: { id: effect.recordId },
+              select: { status: true, quoteDate: true, validUntil: true },
+            });
+            if (record?.status === "ACTIVE") {
+              // The DATES_ONLY row's dates are the values this
+              // apply set; any other current value on the live
+              // record is a later act's re-date.
+              const row = await tx.pricelistImportRow.findFirst({
+                where: { batchId, matchedCostRecordId: effect.recordId, classification: "DATES_ONLY" },
+                orderBy: { rowNumber: "desc" },
+                select: { quoteDate: true, validUntil: true },
+              });
+              if (
+                row &&
+                (dayMs(record.quoteDate) !== dayMs(row.quoteDate) || dayMs(record.validUntil) !== dayMs(row.validUntil))
+              ) {
+                throw new PricelistRuleError(
+                  "One of this list's products was re-dated by a newer list that is still in force — roll that list back before this one, so the restored dates are the live ones.",
+                  "batchId",
+                );
+              }
+            }
+          }
+        }
         // The public prices as they stand BEFORE the reversal — the
         // review queue's "price that was set aside" for rollback-
         // flagged Items (B5 affectedDetail).

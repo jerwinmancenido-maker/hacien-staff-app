@@ -517,11 +517,15 @@ export class PricelistImportStagingService {
           })),
         });
         await ensureLineageRow(tx, supplierCode, vendorBrand, lineage.label);
-        // Re-founding a redirected label by a staging-side new
-        // label deletes the redirect (the label exists as a lineage
-        // again). A pick never re-founds — that lineage never went
-        // away.
-        if (lineage.how === "new") {
+        // Re-founding a redirected label deletes the redirect (the
+        // label exists as a lineage again). The deletion binds to
+        // ANY staging that creates the label — the explicit
+        // new-lineage confirmation, and equally a default staging
+        // whose sheet name founds it (the routine re-issue path:
+        // declining the redirect's offer takes no act, so the
+        // founding itself must clear it). A pick never re-founds —
+        // that lineage never went away.
+        if (lineage.isNew) {
           await voidRedirectForLabel(tx, supplierCode, vendorBrand, lineage.label);
         }
         await writeAudit(tx, {
@@ -555,8 +559,12 @@ export class PricelistImportStagingService {
       } catch (err) {
         // Deadlock (see above): retry against the winner's
         // committed state.
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2034" && attempt < 4) {
-          continue;
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2034") {
+          if (attempt < 4) continue;
+          throw new PricelistRuleError(
+            "Another staging of this supplier and brand kept winning the race to write — wait a moment and stage the file again.",
+            "sourceFileName",
+          );
         }
         // §3.1.1(c) backstop: the composite unique index on the
         // selection fired — a simultaneous staging of the same
@@ -570,6 +578,17 @@ export class PricelistImportStagingService {
           if (winner) {
             throw duplicateRefusal(winner);
           }
+          // No selection winner: the unique that fired is the
+          // lineage row's — two first stagings of this pair founded
+          // the same label at the same moment, and the pair lock
+          // (which locks batch rows) had nothing to serialise on
+          // yet. Retry: the re-read joins the now-existing lineage,
+          // so the joins resolve sequentially.
+          if (attempt < 4) continue;
+          throw new PricelistRuleError(
+            "Another staging founded the same lineage at the same moment — stage the file again and it will join that lineage.",
+            "lineage",
+          );
         }
         throw err;
       }
