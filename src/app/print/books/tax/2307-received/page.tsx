@@ -46,7 +46,7 @@ export default async function PrintCustomer2307Page({
         <b>{TAX_WORKSHEET_BANNER}</b>
       </div>
       <article className="print-doc books-register-doc">
-        <PrintHeaderRepeat header={<CompanyLetterhead company={printCompanyBlock(company, settings.wording)} />}>
+        <PrintHeaderRepeat header={<CompanyLetterhead company={printCompanyBlock(company, settings.wording, settings.taxYear)} />}>
           <div className="print-doc-title">
             <h1>{TAX_WORKSHEET_PAGES.received2307.title}</h1>
             <div className="small muted">{TAX_WORKSHEET_DISCLAIMER}</div>

@@ -241,27 +241,27 @@ describe.skipIf(!env.hasDb)("non-VAT gross sales from billings (MySQL)", () => {
   it("drives meter levels ok / first / second / over from real billings", async () => {
     const year = await freshYear();
     // Limit 1_000_000 → first at 700k, second at 900k, over at 1M.
-    const taxYear = { year, nonVatLimit: 1_000_000, warnFirstPct: 70, warnSecondPct: 90 };
+    const taxYear = { year, nonVatLimit: 1_000_000, warnFirstPct: 70, warnSecondPct: 90, isVatRegistered: false };
     const { so } = await openSo(year, "2000000.00");
     const now = new Date(Date.UTC(year, 9, 15));
 
     await bill(so.id, "500000.00", new Date(Date.UTC(year, 3, 1)));
-    let meter = await getNonVatMeter(taxYear, now, billingsGrossSales);
+    let meter = (await getNonVatMeter(taxYear, now, billingsGrossSales))!;
     expect(meter.level).toBe("ok");
     expect(meter.used).toBe(500_000);
 
     await bill(so.id, "200000.00", new Date(Date.UTC(year, 4, 1))); // 700k
-    meter = await getNonVatMeter(taxYear, now, billingsGrossSales);
+    meter = (await getNonVatMeter(taxYear, now, billingsGrossSales))!;
     expect(meter.level).toBe("first");
     expect(meter.used).toBe(700_000);
 
     await bill(so.id, "200000.00", new Date(Date.UTC(year, 5, 1))); // 900k
-    meter = await getNonVatMeter(taxYear, now, billingsGrossSales);
+    meter = (await getNonVatMeter(taxYear, now, billingsGrossSales))!;
     expect(meter.level).toBe("second");
     expect(meter.used).toBe(900_000);
 
     await bill(so.id, "100000.00", new Date(Date.UTC(year, 6, 1))); // 1M
-    meter = await getNonVatMeter(taxYear, now, billingsGrossSales);
+    meter = (await getNonVatMeter(taxYear, now, billingsGrossSales))!;
     expect(meter.level).toBe("over");
     expect(meter.used).toBe(1_000_000);
 

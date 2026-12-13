@@ -500,7 +500,7 @@ describe.skipIf(!env.hasDb)("home dashboard (MySQL)", () => {
 
   it("loads for a no-costs user without throwing", async () => {
     const dash = await loadHomeDashboard(staff);
-    expect(dash.nonVat.limit).toBeGreaterThan(0);
+    expect(dash.nonVat!.limit).toBeGreaterThan(0);
     expect(dash.withCosts).toBe(false);
     expect(isoDate(manilaToday()).length).toBe(10);
   });

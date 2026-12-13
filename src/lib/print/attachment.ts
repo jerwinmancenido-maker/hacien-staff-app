@@ -293,7 +293,7 @@ export async function getAttachmentSheetModel(deliveryId: string): Promise<Attac
       })),
     })),
     warrantyNotes,
-    company: printCompanyBlock(company, settings.wording),
+    company: printCompanyBlock(company, settings.wording, settings.taxYear),
     qrSvg: await qrSvg(settings.identity.policiesUrl),
     policiesUrl: settings.identity.policiesUrl,
     versionLine: settings.identity.policyVersionLine,

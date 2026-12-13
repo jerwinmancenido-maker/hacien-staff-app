@@ -106,6 +106,7 @@ describe("PrintCompanyForm — the rendered page payload", () => {
       versionId: "ver-payload",
       action: noopAction,
       revealAction: stubReveal,
+      isVatRegistered: false,
       maxMb: 10,
     }),
   );

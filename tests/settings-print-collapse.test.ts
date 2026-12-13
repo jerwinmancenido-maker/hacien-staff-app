@@ -63,6 +63,7 @@ const formProps = {
   versionId: "ver-print",
   action: noopAction,
   revealAction: stubReveal,
+  isVatRegistered: false,
   maxMb: 10,
 };
 

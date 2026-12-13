@@ -18,7 +18,12 @@ import { SettingsForm } from "./SettingsForm";
 import { featuresTabSpec } from "@/lib/settings/catalog/specs/features";
 import { ALERTS_TAB_SPEC } from "@/lib/settings/catalog/specs/alerts";
 import { IDENTITY_TAB_SPEC } from "@/lib/settings/catalog/specs/identity";
-import { alertsModel, featuresModel, identityModel, wordingModel } from "./company-model";
+import { alertsModel, featuresModel, identityModel, registrationLabelDisplay, wordingModel } from "./company-model";
+import {
+  TAX_CATEGORY_CONFIRM_BODY,
+  TAX_CATEGORY_TRIPWIRE_WARNING,
+  taxCategoryTripwireActive,
+} from "@/lib/print/tax-category";
 import { WORDING_TAB_SPEC } from "@/lib/settings/catalog/specs/wording";
 import { DOCUMENTS_TAB_SPEC } from "@/lib/settings/catalog/specs/documents";
 import { documentsModel } from "./documents-model";
@@ -127,6 +132,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   // preservation inputs (the conventional form computed the same list
   // inline three times).
   const taxMethodYears = incomeTaxMethodSelectYears(s.taxYear.year, s.taxYear.incomeTaxMethodsByYear ?? {});
+  // Tax-category tripwire (plan section 4.7): stands while the
+  // category is VAT-registered and any fenced prose still says
+  // Non-VAT. No dismiss control by design — it ends only when the
+  // gated wording pass lands (deployed) or the category flips back.
+  const tripwireActive = taxCategoryTripwireActive(s);
   // PR 2: the frame — shell, section nav, section intro — renders from
   // the settings.shell spec through the catalog renderer. The section
   // bodies stay host content under the shell's id until their own card
@@ -134,6 +144,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   // shell's actions slot.
   const body = (
     <>
+        {tripwireActive && (
+          <div className="alert warn" role="status">
+            {TAX_CATEGORY_TRIPWIRE_WARNING} The wording pass is Jerwin&apos;s — his approval plus
+            legal/CPA engagement — and it is tracked until this warning clears.
+          </div>
+        )}
+
         {section === "users" && <UsersTab />}
 
         {section === "quote-terms" && (
@@ -190,6 +207,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               },
               { name: "methodByYearYears", value: taxMethodYears.join(",") },
             ]}
+            confirmBodyOnChange={{
+              field: "isVatRegistered",
+              from: String(s.taxYear.isVatRegistered),
+              body: TAX_CATEGORY_CONFIRM_BODY,
+            }}
           />
         )}
 
@@ -274,6 +296,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             versionId={snap.versionId}
             action={savePrintCompanyAction}
             revealAction={revealAccountNumberAction}
+            isVatRegistered={s.taxYear.isVatRegistered}
             maxMb={uploadMaxMb()}
           />
         )}
@@ -301,7 +324,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               versionId={snap.versionId}
               action={save("wording")}
               spec={WORDING_TAB_SPEC}
-              model={wordingModel(s.wording)}
+              model={{
+                ...wordingModel(s.wording),
+                derived: { registrationLabel: registrationLabelDisplay(s.taxYear.isVatRegistered) },
+              }}
+              hiddenFields={[{ name: "nonVatLabel", value: s.wording.nonVatLabel }]}
             />
           </>
         )}

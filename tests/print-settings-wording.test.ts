@@ -169,8 +169,15 @@ describe("validity comparator seed equality", () => {
 });
 
 describe("printCompanyBlock wording", () => {
-  it("carries the NON-VAT label from wording when a snapshot is passed", () => {
-    expect(printCompanyBlock(company, DEFAULT_SETTINGS.wording).nonVatLabel).toBe("NON-VAT");
-    expect(printCompanyBlock(company).nonVatLabel).toBeUndefined();
+  it("derives the label from the tax category, never from the wording leaf", () => {
+    // Tax-category build: the retired wording.nonVatLabel leaf is
+    // ignored on the print path; the snapshot's taxYear decides.
+    expect(printCompanyBlock(company, DEFAULT_SETTINGS.wording, DEFAULT_SETTINGS.taxYear).nonVatLabel).toBe("NON-VAT");
+    expect(
+      printCompanyBlock(company, DEFAULT_SETTINGS.wording, { ...DEFAULT_SETTINGS.taxYear, isVatRegistered: true })
+        .nonVatLabel,
+    ).toBe("");
+    // No taxYear supplied => derive-or-nothing: no label.
+    expect(printCompanyBlock(company).nonVatLabel).toBe("");
   });
 });

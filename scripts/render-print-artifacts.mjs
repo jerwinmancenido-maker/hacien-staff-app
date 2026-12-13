@@ -54,6 +54,10 @@ function peso(n) {
   return `₱${Number(n).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+// The NON-VAT literal in the TIN row below is the non-VAT category's
+// DERIVED output (printTaxLabel(false)) — this script is a static
+// fixture renderer, not a print path, so it carries the rendered
+// result rather than calling the derivation.
 function letterhead() {
   return `<div class="pp-letterhead"><div class="pp-letterhead-row">
     <div class="pp-logo-clearspace"><img class="pp-logo" src="${logoSrc}" alt="HACIEN" data-brand-logo="full" /></div>
