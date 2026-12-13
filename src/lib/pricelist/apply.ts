@@ -530,7 +530,17 @@ export class PricelistApplyService {
     batchId: string,
     decisions: ApplyDecisions,
     actor: PricelistActor,
-    opts: { dryRun?: boolean } = {},
+    opts: {
+      dryRun?: boolean;
+      /** Extra writes that belong to the review act itself, run
+       * inside the review transaction (after the journal + review
+       * audit): they commit or roll back WITH the review, never
+       * after it. Bulk-confirm's per-match audit rows ride here
+       * (fix round, PR #570 Minor (c)) — written in a second
+       * transaction, a crash between the two would have left a
+       * REVIEWED batch whose per-match audits were unprovable. */
+      withinReviewTx?: (tx: Tx) => Promise<void>;
+    } = {},
   ): Promise<ReviewReport> {
     requireAdmin(actor);
     const batch = await db.pricelistImportBatch.findUnique({ where: { id: batchId } });
@@ -595,6 +605,7 @@ export class PricelistApplyService {
           before: { status: "STAGED" },
           after: { status: "REVIEWED", decisionsDigest: digest, rowsDigest: rowDigest },
         });
+        if (opts.withinReviewTx) await opts.withinReviewTx(tx);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -969,11 +980,36 @@ export class PricelistApplyService {
       set.add(e.type);
       effectTypesByItem.set(e.itemId, set);
     }
+    const recordDatesEffectsByItem = new Map<string, Extract<JournalEffect, { type: "record-dates" }>[]>();
+    for (const e of effects) {
+      if (e.type !== "record-dates") continue;
+      const list = recordDatesEffectsByItem.get(e.itemId) ?? [];
+      list.push(e);
+      recordDatesEffectsByItem.set(e.itemId, list);
+    }
     for (const itemId of touchedOrder) {
       const before = snapshots.get(itemId)!;
       const after = await snapshotItem(tx, itemId, today);
       const types = effectTypesByItem.get(itemId);
-      const datesOnly = !!types && types.size === 1 && types.has("record-dates");
+      let datesOnly = !!types && types.size === 1 && types.has("record-dates");
+      if (datesOnly) {
+        // The exemption's own precondition (fix round, PR #570 Major 1):
+        // a "dates-only" move means dates that EXIST moving forward.
+        // match.ts's strict datesForward already guarantees it for
+        // rows classified DATES_ONLY; the exemption re-checks it here
+        // so a date that disappeared — null before OR after — can
+        // never ride the fast path, whatever produced the effect.
+        const dateEffects = recordDatesEffectsByItem.get(itemId) ?? [];
+        if (dateEffects.some((e) => e.priorQuoteDate === null || e.priorValidUntil === null)) {
+          datesOnly = false;
+        } else {
+          const moved = await tx.itemCostRecord.findMany({
+            where: { id: { in: dateEffects.map((e) => e.recordId) } },
+            select: { quoteDate: true, validUntil: true },
+          });
+          if (moved.some((r) => r.quoteDate === null || r.validUntil === null)) datesOnly = false;
+        }
+      }
       const affected = snapshotsDiffer(before, after) && !datesOnly;
       if (affected) affectedItemIds.push(itemId);
       const item = await tx.item.findUnique({ where: { id: itemId } });

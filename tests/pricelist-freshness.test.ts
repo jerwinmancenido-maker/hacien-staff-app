@@ -70,6 +70,7 @@ function batch(overrides: Partial<FreshnessBatchInput> = {}): FreshnessBatchInpu
     listDate: d("2027-01-05"),
     appliedAt: d("2027-01-06"),
     createdAt: d("2027-01-06"),
+    status: "APPLIED",
     ...overrides,
   };
 }
@@ -302,5 +303,34 @@ describe("the governing-screen re-pin (conscious, B5)", () => {
     });
     expect(out.itemState).toBe("UNPRICED");
     expect(out.mappedPriceState).toBe("ON_QUOTATION");
+  });
+});
+
+describe("§5.1 governing set — fix round (PR #570 Major 2): a ROLLED_BACK list never governs", () => {
+  it("the restored previous list governs again after a rollback; the rolled-back list is invisible to the classifier", () => {
+    const oldBatch = batch({ id: "batch-rb-old", listDate: d("2027-01-05"), appliedAt: d("2027-01-06") });
+    const rolledBack = batch({
+      id: "batch-rb-new",
+      listDate: d("2027-02-01"),
+      appliedAt: d("2027-02-02"),
+      createdAt: d("2027-02-02"),
+      // A rolled-back batch keeps its appliedAt stamp (the journal
+      // reads it) — only its STATUS removes it from governing.
+      status: "ROLLED_BACK",
+    });
+    const oldRec = rec({ batchId: "batch-rb-old", dp: new Prisma.Decimal("2000.00"), quoteDate: d("2027-01-05"), validUntil: d("2027-02-20") });
+    const rbRec = rec({ batchId: "batch-rb-new", dp: new Prisma.Decimal("2400.00"), quoteDate: d("2027-02-01"), validUntil: d("2027-03-01") });
+    const out = classifyItemFreshness({
+      records: [oldRec, rbRec],
+      batches: [oldBatch, rolledBack],
+      committedBatchIds: new Set<string>(),
+      priceValidUntil: null,
+      reviewFlag: false,
+      today: TODAY,
+      holidayYmds: new Set<string>(),
+    });
+    expect(out.governingRecordIds).toEqual([oldRec.id]);
+    expect(out.governingDp?.toFixed(2)).toBe("2000.00");
+    expect(out.itemState).toBe("FRESH");
   });
 });

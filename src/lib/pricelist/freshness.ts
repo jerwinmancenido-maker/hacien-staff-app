@@ -107,6 +107,13 @@ export interface FreshnessBatchInput {
   listDate: Date;
   appliedAt: Date | null;
   createdAt: Date;
+  /** The batch lifecycle status (PricelistBatchStatus). A batch that
+   * was applied and later ROLLED_BACK keeps its appliedAt stamp — the
+   * apply journal reads it — so the stamp alone cannot say "this list
+   * is in force": only status APPLIED governs (fix round, PR #570
+   * Major 2). This matches the codebase convention: B3's guards read
+   * only APPLIED batches. */
+  status: string;
 }
 
 /** §5.1's record-level precedence — first match wins. Status-blind:
@@ -158,7 +165,12 @@ export function selectGoverningRecords(
   const batchById = new Map(batches.map((b) => [b.id, b]));
   const latestByGroup = new Map<string, FreshnessBatchInput>();
   for (const b of batches) {
-    if (b.appliedAt == null) continue; // only an applied list can govern
+    // Only a list IN FORCE governs: applied (appliedAt set) and not
+    // since rolled back (status APPLIED). A rolled-back batch keeps
+    // its appliedAt, so without the status limb it would win its
+    // group forever and the restored previous list would never
+    // govern again (PR #570 Major 2).
+    if (b.appliedAt == null || b.status !== "APPLIED") continue;
     const key = batchGroupKey(b.supplierCode, b.vendorBrand);
     const current = latestByGroup.get(key);
     if (!current) {

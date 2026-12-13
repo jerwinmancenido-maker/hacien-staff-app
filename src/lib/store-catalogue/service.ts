@@ -340,6 +340,25 @@ export class StoreCatalogueService {
         });
       }
     }
+    // §5.3 step 1 (pricelist plan B5, fix round PR #570 Major 3): a
+    // review-flagged record shows ON_QUOTATION until a person's review
+    // clears the flag — so it can never publish while flagged. This
+    // limb is what makes the step bind at publish time: demotion sets
+    // the flag and (for published records) sets the price aside, but
+    // an UNPUBLISHED flagged record keeps its stored price by design,
+    // and without this limb an ordinary publish carried that price
+    // live over a revoked committed source. Every publish path —
+    // publish, explicit publish, unhide, the website toggle — runs
+    // this gate, so every path inherits the limb. The pricelist
+    // restore act reads this gate for readiness and sets this one
+    // code aside: the restore IS the person's review.
+    if (record.reviewFlag) {
+      blocking.push({
+        code: "review_flag",
+        field: "reviewFlag",
+        message: "This listing is flagged for review — it stays on quotation and cannot publish until the review is finished in the pricelist review queue.",
+      });
+    }
     if (!item.active) {
       blocking.push({ code: "item_inactive", message: "The product is deactivated — reactivate it before this can publish." });
     }
@@ -754,6 +773,15 @@ export class StoreCatalogueService {
       const pvu = await priceValidUntilFor(tx, updated.itemId, new Date());
       await tx.storeCatalogueItem.update({ where: { id: existing.id }, data: { priceValidUntil: pvu } });
       updated = { ...updated, priceValidUntil: pvu };
+    } else if (pricePairEstablished && updated.priceValidUntil != null && (updated.sellingPrice == null || updated.priceState === "ON_QUOTATION")) {
+      // The mirror image (fix round, PR #570 Minor (e)): a save that
+      // CLEARS the price pair — to ON_QUOTATION, price nulled by the
+      // write-rule matrix — clears the horizon with it. A stale
+      // price_valid_until left on a price-less record is wrong data,
+      // and a later resurrected price must never be read against a
+      // horizon set for an earlier one.
+      await tx.storeCatalogueItem.update({ where: { id: existing.id }, data: { priceValidUntil: null } });
+      updated = { ...updated, priceValidUntil: null };
     }
     if (isUnhideEntry) {
       // Served-set entry (review round 1, fix 6): the deciding phase —

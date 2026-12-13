@@ -14,8 +14,13 @@
 // decision in the same review, stated plainly on the screen — the
 // review is a whole-batch act, so nothing rides along undecided.
 // MATCHED_UNCHANGED rows need no decision (nothing changed) and are
-// not counted as confirmations. After the review lands, one audit
-// row per confirmed row records who confirmed that match.
+// not counted as confirmations. One audit row per confirmed row
+// records who confirmed that match — written INSIDE the review
+// transaction (reviewBatch's withinReviewTx), so the audits commit
+// or roll back with the review itself (fix round, PR #570
+// Minor (c): in a second transaction after the review, a crash
+// between the two would have left a REVIEWED batch whose per-match
+// audits were unprovable).
 //
 // The surface data keeps the carried duties from S2/S3: a suggested
 // match shows its suggested Item's kind and unit (a name alone is
@@ -64,6 +69,16 @@ async function itemSummary(itemId: string | null): Promise<ConfirmSurfaceItem | 
   return item ? { id: item.id, name: item.name, sku: item.sku, kind: item.kind, unit: item.unit } : null;
 }
 
+/** The matched Item's active state AS IT STANDS NOW (fix round,
+ * Minor (d)): the staged row's matchedItemActive is a staging-time
+ * snapshot — an Item deactivated after staging must not still read
+ * active on the confirm surface. */
+async function liveMatchedItemActive(row: PricelistImportRow): Promise<boolean | null> {
+  if (!row.matchedItemId) return row.matchedItemActive;
+  const item = await db.item.findUnique({ where: { id: row.matchedItemId }, select: { active: true } });
+  return item ? item.active : row.matchedItemActive;
+}
+
 export class PricelistConfirmService {
   /** Every staged row of the batch, shaped for the confirm screen. */
   async listConfirmable(batchId: string): Promise<ConfirmSurfaceRow[]> {
@@ -85,7 +100,7 @@ export class PricelistConfirmService {
         classification: row.classification,
         exactMpn: EXACT_MPN_CLASSES.has(row.classification),
         matchedItem: await itemSummary(row.matchedItemId),
-        matchedItemActive: row.matchedItemActive,
+        matchedItemActive: await liveMatchedItemActive(row),
         suggestedItem: await itemSummary(suggestion?.itemId ?? null),
       });
     }
@@ -134,21 +149,23 @@ export class PricelistConfirmService {
           action: confirmedRowIds.includes(r.id) ? "apply" : "skip",
         })),
     };
-    await pricelistApply.reviewBatch(batchId, decisions, actor);
     // An audit row each — the confirmation of every single match is
-    // on record, not just the review as a whole.
-    await db.$transaction(async (tx) => {
-      for (const rowId of confirmedRowIds) {
-        const row = rowById.get(rowId)!;
-        await writeAudit(tx, {
-          userId: actor.id,
-          entityType: "PricelistImportRow",
-          entityId: rowId,
-          action: "update",
-          before: null,
-          after: { confirmed: true, via: "bulk-confirm", batchId, classification: row.classification },
-        });
-      }
+    // on record, not just the review as a whole — written inside the
+    // review transaction itself (Minor (c)).
+    await pricelistApply.reviewBatch(batchId, decisions, actor, {
+      withinReviewTx: async (tx) => {
+        for (const rowId of confirmedRowIds) {
+          const row = rowById.get(rowId)!;
+          await writeAudit(tx, {
+            userId: actor.id,
+            entityType: "PricelistImportRow",
+            entityId: rowId,
+            action: "update",
+            before: null,
+            after: { confirmed: true, via: "bulk-confirm", batchId, classification: row.classification },
+          });
+        }
+      },
     });
     return { batchId, confirmedRowIds };
   }

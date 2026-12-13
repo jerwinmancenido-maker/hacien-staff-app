@@ -10,7 +10,9 @@
 //     formula price, the floor result (B4's mechanism), committed-
 //     source status, and the Item's §5.1 state. Old figures come from
 //     the batch journal's affectedDetail (written by apply/rollback
-//     from B5 on); journals written before B5 have no detail and the
+//     from B5 on, and by a designation revocation's demotion — the
+//     demotion section of the revoked batch's journal, fix round
+//     Minor (a)); journals written before B5 have no detail and the
 //     old columns read null — the screen shows "—".
 //
 //   restore(batchId, decisions, actor) — a person restores many
@@ -35,6 +37,16 @@
 //     whole, naming each failing row — a bulk restore never lands
 //     half-way. Each landed restore writes its OWN audit row (§3.1.2)
 //     and stamps the sync change.
+//     The write phase RE-VALIDATES every price row under the
+//     catalogue entry lock (fix round, PR #570 Major 4): validation
+//     and writing are separate transactions, and a designation
+//     revocation landing in the gap used to leave a live FIRM price
+//     on a revoked source with the flag cleared — the revocation's
+//     demotion ran while the record was still price-less, and the
+//     restore then wrote over the settled revocation. The gates
+//     (Fresh state, floor, committed footing) are therefore re-run
+//     on state read inside the write transaction, and any failure
+//     refuses the whole act exactly as a phase-1 failure does.
 //
 // The standing ingestionPriceNote markers are NOT cleared here: the
 // note-clearing act belongs to Jerwin's pick-and-price pass (the
@@ -50,17 +62,13 @@ import { proposeFormulaPrice, type AffectedDetailEntry } from "./apply";
 import type { PricelistActor } from "./designations";
 import { PricelistRuleError } from "./errors";
 import { checkItemPriceFloor, formatPesos, governingCostRecords, highestGoverningDp, itemFloor } from "./floor";
-import {
-  computePriceValidUntil,
-  loadItemFreshness,
-  type FreshnessState,
-  type LoadedItemFreshness,
-} from "./freshness";
+import { computePriceValidUntil, loadItemFreshness, type FreshnessState } from "./freshness";
 import { clearReviewFlag } from "./review-flag";
 
 type JournalShape = {
   apply?: { affectedDetail?: AffectedDetailEntry[] };
   rollback?: { affectedItemIds?: string[]; affectedDetail?: AffectedDetailEntry[] };
+  demotion?: { affectedDetail?: AffectedDetailEntry[] };
 };
 
 export interface ReviewQueueRow {
@@ -116,6 +124,10 @@ function detailMapFor(journal: JournalShape | null): Map<string, AffectedDetailE
   for (const e of journal?.rollback?.affectedDetail ?? []) {
     if (rolled.has(e.itemId)) map.set(e.itemId, e);
   }
+  // A revocation's demotion detail overlays last: for a row the
+  // revocation flagged, ITS set-aside price is the current baseline
+  // (the apply-era entry describes an earlier act on the same batch).
+  for (const e of journal?.demotion?.affectedDetail ?? []) map.set(e.itemId, e);
   return map;
 }
 
@@ -185,7 +197,7 @@ export class PricelistRestoreService {
 
     interface Plan {
       record: StoreCatalogueItem;
-      loaded: LoadedItemFreshness;
+      label: string;
       mode: "price" | "clear-only";
       price: Prisma.Decimal | null;
       priceState: "FIRM" | "INDICATIVE" | null;
@@ -208,7 +220,7 @@ export class PricelistRestoreService {
         }
         const loaded = await loadItemFreshness(tx, record.itemId, { today });
         if (decision.price === null) {
-          out.push({ record, loaded, mode: "clear-only", price: null, priceState: null, specSource: null });
+          out.push({ record, label, mode: "clear-only", price: null, priceState: null, specSource: null });
           continue;
         }
         // Resolve the target price: the person's figure, else the
@@ -285,7 +297,7 @@ export class PricelistRestoreService {
           const topBatch = loaded.batches.find((b) => b.id === top.batchId);
           if (topBatch) specSource = `pricelist:${topBatch.supplierCode}:${topBatch.id}`;
         }
-        out.push({ record, loaded, mode: "price", price, priceState, specSource });
+        out.push({ record, label, mode: "price", price, priceState, specSource });
       }
       return out;
     });
@@ -296,8 +308,13 @@ export class PricelistRestoreService {
     for (const plan of plans) {
       if (plan.mode !== "price" || !plan.record.publishedAt) continue;
       const issues = await storeCatalogueService.publishIssues(plan.record.id);
-      if (issues.blocking.length > 0) {
-        failures.push(`Item ${plan.record.itemId} is not ready to publish — ${issues.blocking[0]!.message}`);
+      // The review_flag blocking code (§5.3 step 1's publish limb) is
+      // set aside here: every row of this queue is flagged BY
+      // DEFINITION, and this act is the person's review the step
+      // waits for. What remains is exactly the readiness set.
+      const readiness = issues.blocking.filter((i) => i.code !== "review_flag");
+      if (readiness.length > 0) {
+        failures.push(`Item ${plan.record.itemId} is not ready to publish — ${readiness[0]!.message}`);
       }
     }
     if (failures.length > 0) {
@@ -320,8 +337,48 @@ export class PricelistRestoreService {
             );
           }
           if (plan.mode === "price" && plan.price && plan.priceState) {
-            const governingValidUntils = plan.loaded.records
-              .filter((r) => plan.loaded.freshness.governingRecordIds.includes(r.id))
+            // Major 4 re-validation (see the header): the phase-1
+            // gates re-run HERE, on state read inside this write
+            // transaction under the entry lock — Fresh state, the
+            // floor, and the committed footing (a FIRM restore, and
+            // an increase over the set-aside price, both need every
+            // governing record committed). A revocation that landed
+            // between the phases is seen now, and the whole act
+            // refuses rather than writing over it.
+            const loadedNow = await loadItemFreshness(tx, record.itemId!, { today });
+            const fresh2 = loadedNow.freshness;
+            if (fresh2.itemState !== "FRESH") {
+              throw new PricelistRuleError(
+                `Nothing was restored. ${plan.label}: its supplier data is ${fresh2.itemState.toLowerCase()} now — the price stays on quotation until a fresh list lands. Reload the queue and try again.`,
+                "decisions",
+              );
+            }
+            if (plan.priceState === "FIRM" && !fresh2.firmEligible) {
+              throw new PricelistRuleError(
+                `Nothing was restored. ${plan.label}: a FIRM price needs every governing record on a committed source — that footing changed while this restore was being prepared. Reload the queue and try again.`,
+                "decisions",
+              );
+            }
+            const beforePriceNow = details.get(record.itemId!)?.beforePrice ?? null;
+            if (
+              beforePriceNow !== null &&
+              plan.price.greaterThan(new Prisma.Decimal(beforePriceNow)) &&
+              !fresh2.firmEligible
+            ) {
+              throw new PricelistRuleError(
+                `Nothing was restored. ${plan.label}: restoring at ${formatPesos(plan.price)} raises the price that was set aside (${formatPesos(new Prisma.Decimal(beforePriceNow))}) — a price increase needs the governing list to be a committed source. Reload the queue and try again.`,
+                "decisions",
+              );
+            }
+            const floorNow = await checkItemPriceFloor(tx, record.itemId!, plan.price, { today });
+            if (!floorNow.ok) {
+              throw new PricelistRuleError(
+                `Nothing was restored. ${plan.label}: ${formatPesos(plan.price)} is below the store floor now — the lowest public price is ${formatPesos(floorNow.floor.floorPrice)}. Reload the queue and try again.`,
+                "decisions",
+              );
+            }
+            const governingValidUntils = loadedNow.records
+              .filter((r) => fresh2.governingRecordIds.includes(r.id))
               .map((r) => r.validUntil);
             const updated = await tx.storeCatalogueItem.update({
               where: { id: record.id },

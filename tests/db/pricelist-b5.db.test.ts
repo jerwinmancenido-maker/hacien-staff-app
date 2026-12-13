@@ -601,3 +601,406 @@ describe.skipIf(!hasDb)("pricelist B5 — a manual catalogue price save stamps p
     expect(saved.priceValidUntil?.toISOString().slice(0, 10)).toBe(expected.toISOString().slice(0, 10));
   });
 });
+
+describe.skipIf(!hasDb)("pricelist B5 fix round — Major 1: a date disappearance is fully affected, never dates-only", () => {
+  it("a row that drops its valid-until (no batch fallback) while moving its quote date forward flags and demotes the published price", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const supplierCode = `CANON-${tag()}`;
+    await svc.createRecord({ itemId: item.id }, admin);
+    const batch1 = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      supplierCode,
+    });
+    let cat = await catOf(item.id);
+    expect(pesos(cat.sellingPrice)).toBe("2570.00");
+    // Clear the first-apply flag (the queue act) and publish, mirroring
+    // the dates-only boundary test's setup.
+    await pricelistRestore.restore(batch1.id, [{ itemId: item.id, price: null }], admin, { today: TODAY });
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(false);
+    await db.storeCatalogueItem.update({ where: { id: cat.id }, data: { publishedAt: new Date("2027-01-10T00:00:00Z") } });
+
+    // The new list carries the same DP and flags and a LATER quote
+    // date — and DROPS its valid-until entirely (the batch supplies
+    // no fallback valid-until, so the staged row's date is null).
+    // A vanished date is not a date that moved forward: §5.1 rule 1
+    // makes the record Unpriced. (The mirror shape — a dropped quote
+    // date — cannot arise through the file pipeline, whose parser
+    // falls back to the batch list date; it is pinned at the
+    // classifier unit level in pricelist-import-match.test.ts.)
+    const staged = await stageCsv(admin, HEADER + `${item.sku!},Widget,2000,2027-01-08,,In stock\n`, {
+      listDate: new Date("2027-01-08T00:00:00Z"),
+      validUntil: null,
+      supplierCode,
+      today: TODAY,
+    });
+    const rows = await rowsOf(staged.batchId!);
+    expect(rows[0]!.classification).toBe("MATCHED_CHANGED");
+    await reviewAndApply(admin, staged.batchId!, defaultDecisions(rows), TODAY);
+
+    const record = await db.itemCostRecord.findFirstOrThrow({ where: { itemId: item.id, status: "ACTIVE" } });
+    expect(record.validUntil).toBeNull();
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.reviewFlagBatchId).toBe(staged.batchId);
+    expect(cat.sellingPrice).toBeNull();
+    expect(cat.priceState).toBe("ON_QUOTATION");
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B5 fix round — Major 2: the restored list governs again after a rollback", () => {
+  it("classifier, floor and the restore queue agree after rollback; a price restore lands through the queue", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const supplierCode = `CANON-${tag()}`;
+    const created = await svc.createRecord({ itemId: item.id }, admin);
+    await makeReady(admin, created.id, item);
+    await applyListFor(admin, item, { dp: "2000", quoteDate: "2027-01-05", validUntil: "2027-01-31", supplierCode });
+    let cat = await catOf(item.id);
+    await db.storeCatalogueItem.update({ where: { id: cat.id }, data: { publishedAt: new Date("2027-01-10T00:00:00Z") } });
+    const batch2 = await applyListFor(admin, item, {
+      dp: "2400",
+      quoteDate: "2027-01-08",
+      validUntil: "2027-02-28",
+      listDate: "2027-01-08",
+      supplierCode,
+    });
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.sellingPrice).toBeNull();
+
+    const at = { today: new Date("2027-01-12T00:00:00Z") };
+    const before = await pricelistFreshness.classifyItem(item.id, at);
+    expect(before.governingDp?.toFixed(2)).toBe("2400.00");
+
+    await pricelistApply.rollbackBatch(batch2.id, admin);
+
+    // The rolled-back batch keeps its appliedAt stamp but must never
+    // govern again: batch1's restored record is the governing set.
+    const after = await pricelistFreshness.classifyItem(item.id, at);
+    expect(after.governingDp?.toFixed(2)).toBe("2000.00");
+    expect(after.itemState).toBe("FRESH");
+    const { itemFloor } = await import("@/lib/pricelist/floor");
+    const floor = await db.$transaction((tx) => itemFloor(tx, item.id, at));
+    expect(floor?.governingDp.toFixed(2)).toBe("2000.00");
+
+    // The rollback third of the queue is alive: the queue reads FRESH
+    // and a price restore lands.
+    const queue = await pricelistRestore.listReviewQueue(batch2.id, at);
+    expect(queue).toHaveLength(1);
+    expect(queue[0]!.freshnessState).toBe("FRESH");
+    const result = await pricelistRestore.restore(batch2.id, [{ itemId: item.id, price: "2570.00" }], admin, at);
+    expect(result.restored).toHaveLength(1);
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(false);
+    expect(pesos(cat.sellingPrice)).toBe("2570.00");
+    expect(cat.priceState).toBe("INDICATIVE");
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B5 fix round — Major 3: the publish gate sees the review flag (§5.3 step 1)", () => {
+  it("a flagged unpublished record cannot publish by any path; clearing the flag restores publishability", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const created = await svc.createRecord({ itemId: item.id }, admin);
+    await makeReady(admin, created.id, item);
+    const batch = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      designate: true,
+      firm: true,
+    });
+    let cat = await catOf(item.id);
+    expect(cat.priceState).toBe("FIRM");
+    expect(pesos(cat.sellingPrice)).toBe("2570.00");
+    expect(cat.publishedAt).toBeNull();
+
+    // Revoke: demotion flags the record; by design the unpublished
+    // record's stored FIRM price stays in place. §5.3 step 1 must
+    // still keep it off the store until a person reviews it.
+    const designation = await committedSourceDesignations.activeForBatch(batch.id);
+    await committedSourceDesignations.revoke(designation!.id, admin, "Major 3 pin revocation");
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(pesos(cat.sellingPrice)).toBe("2570.00");
+
+    const issues = await svc.publishIssues(cat.id);
+    expect(issues.blocking.map((i) => i.code)).toContain("review_flag");
+    const explicit = await svc.explicitPublish(cat.id, admin);
+    expect(explicit.published).toBe(false);
+    const plain = await svc.publish(cat.id, admin);
+    expect(plain.published).toBe(false);
+    cat = await catOf(item.id);
+    expect(cat.publishedAt).toBeNull();
+
+    // The person's review (clear-only) restores publishability.
+    await pricelistRestore.restore(batch.id, [{ itemId: item.id, price: null }], admin, {
+      today: new Date("2027-01-12T00:00:00Z"),
+    });
+    const landed = await svc.explicitPublish(cat.id, admin);
+    expect(landed.published).toBe(true);
+  });
+
+  it("a flagged published record cannot unhide until the review is done", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const supplierCode = `CANON-${tag()}`;
+    const created = await svc.createRecord({ itemId: item.id }, admin);
+    await makeReady(admin, created.id, item);
+    const batch1 = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      supplierCode,
+    });
+    await pricelistRestore.restore(batch1.id, [{ itemId: item.id, price: null }], admin, { today: TODAY });
+    let cat = await catOf(item.id);
+    const published = await svc.explicitPublish(cat.id, admin);
+    expect(published.published).toBe(true);
+
+    const batch2 = await applyListFor(admin, item, {
+      dp: "3000",
+      quoteDate: "2027-01-08",
+      validUntil: "2027-02-28",
+      listDate: "2027-01-08",
+      supplierCode,
+    });
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.publishedAt).not.toBeNull();
+
+    await svc.updateRecord(cat.id, { availability: "HIDDEN" }, admin);
+    await expect(svc.updateRecord(cat.id, { availability: "ORDERABLE" }, admin)).rejects.toThrow(/stays hidden/i);
+    cat = await catOf(item.id);
+    expect(cat.availability).toBe("HIDDEN");
+
+    await pricelistRestore.restore(batch2.id, [{ itemId: item.id, price: null }], admin, {
+      today: new Date("2027-01-12T00:00:00Z"),
+    });
+    const unhidden = await svc.updateRecord(cat.id, { availability: "ORDERABLE" }, admin);
+    expect(unhidden.availability).toBe("ORDERABLE");
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B5 fix round — Major 4: restore re-validates under the write lock", () => {
+  it("a revocation landing between validation and write refuses the FIRM restore — never FIRM-live-unflagged on a revoked source", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const supplierCode = `CANON-${tag()}`;
+    const created = await svc.createRecord({ itemId: item.id }, admin);
+    await makeReady(admin, created.id, item);
+    await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      designate: true,
+      firm: true,
+      supplierCode,
+    });
+    let cat = await catOf(item.id);
+    await db.storeCatalogueItem.update({ where: { id: cat.id }, data: { publishedAt: new Date("2027-01-10T00:00:00Z") } });
+    const batch2 = await applyListFor(admin, item, {
+      dp: "2400",
+      quoteDate: "2027-01-08",
+      validUntil: "2027-02-28",
+      listDate: "2027-01-08",
+      supplierCode,
+    });
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.sellingPrice).toBeNull();
+    await committedSourceDesignations.designate(
+      { batchId: batch2.id, evidenceRef: "Major 4 pin — designation on record", scope: "all rows" },
+      admin,
+    );
+    const designation2 = await committedSourceDesignations.activeForBatch(batch2.id);
+    expect(designation2).not.toBeNull();
+
+    // Deterministic interleave: restore reads publishIssues between
+    // its validation phase and its write phase (published rows only) —
+    // land the revocation exactly in that gap.
+    const original = svc.publishIssues.bind(svc);
+    let revoked = false;
+    const spy = vi.spyOn(svc, "publishIssues").mockImplementation(async (id, opts) => {
+      if (!revoked) {
+        revoked = true;
+        await committedSourceDesignations.revoke(designation2!.id, admin, "Major 4 interleave revocation");
+      }
+      return original(id, opts);
+    });
+    try {
+      await expect(
+        pricelistRestore.restore(batch2.id, [{ itemId: item.id, firm: true }], admin, {
+          today: new Date("2027-01-12T00:00:00Z"),
+        }),
+      ).rejects.toBeInstanceOf(PricelistRuleError);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(revoked).toBe(true);
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.sellingPrice).toBeNull();
+    expect(cat.priceState).toBe("ON_QUOTATION");
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B5 fix round — Minor (a): a revoke-flagged row carries its set-aside price", () => {
+  it("the queue shows the price demotion set aside, and the increase gate binds on it", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const created = await svc.createRecord({ itemId: item.id }, admin);
+    await makeReady(admin, created.id, item);
+    const batch = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      designate: true,
+      firm: true,
+    });
+    let cat = await catOf(item.id);
+    expect(pesos(cat.sellingPrice)).toBe("2570.00");
+    await db.storeCatalogueItem.update({ where: { id: cat.id }, data: { publishedAt: new Date("2027-01-10T00:00:00Z") } });
+
+    const designation = await committedSourceDesignations.activeForBatch(batch.id);
+    await committedSourceDesignations.revoke(designation!.id, admin, "Minor (a) pin revocation");
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.sellingPrice).toBeNull();
+
+    const at = { today: new Date("2027-01-12T00:00:00Z") };
+    const queue = await pricelistRestore.listReviewQueue(batch.id, at);
+    expect(queue).toHaveLength(1);
+    expect(queue[0]!.beforePrice).toBe("2570.00");
+
+    // An increase over the set-aside price on a now-uncommitted list
+    // is refused — the gate has its baseline.
+    await expect(
+      pricelistRestore.restore(batch.id, [{ itemId: item.id, price: "2600.00" }], admin, at),
+    ).rejects.toThrow(/committed/i);
+    // Restoring AT the set-aside price lands (INDICATIVE — the list
+    // is no longer committed, so FIRM is not on offer).
+    const result = await pricelistRestore.restore(batch.id, [{ itemId: item.id, price: "2570.00" }], admin, at);
+    expect(result.restored).toHaveLength(1);
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(false);
+    expect(pesos(cat.sellingPrice)).toBe("2570.00");
+    expect(cat.priceState).toBe("INDICATIVE");
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B5 fix round — Minor (b): demotion audit and coverage gaps", () => {
+  it("re-pointing an already-flagged dependent's flag writes its own audit row", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    await svc.createRecord({ itemId: item.id }, admin);
+    const batch = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      designate: true,
+    });
+    let cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true); // flagged by the first apply
+    expect(pesos(cat.sellingPrice)).toBe("2570.00"); // unpublished: price stands
+
+    const designation = await committedSourceDesignations.activeForBatch(batch.id);
+    const auditsBefore = await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: cat.id } });
+    await committedSourceDesignations.revoke(designation!.id, admin, "Minor (b) pin revocation");
+    const auditsAfter = await db.auditLog.count({ where: { entityType: "StoreCatalogueItem", entityId: cat.id } });
+    expect(auditsAfter).toBe(auditsBefore + 1);
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.reviewFlagBatchId).toBe(batch.id);
+  });
+
+  it("dependents on inactive Items are flagged too (§3.3: every Item that depends on it)", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    await svc.createRecord({ itemId: item.id }, admin);
+    const batch = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      designate: true,
+    });
+    await db.item.update({ where: { id: item.id }, data: { active: false } });
+    let cat = await catOf(item.id);
+    // A person's review had already cleared the apply's flag.
+    await db.storeCatalogueItem.update({
+      where: { id: cat.id },
+      data: { reviewFlag: false, reviewFlagBatchId: null, reviewFlaggedAt: null },
+    });
+    const designation = await committedSourceDesignations.activeForBatch(batch.id);
+    await committedSourceDesignations.revoke(designation!.id, admin, "Minor (b) inactive pin revocation");
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.reviewFlagBatchId).toBe(batch.id);
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B5 fix round — Minor (d): the confirm surface reads live Item state", () => {
+  it("listConfirmable reports matchedItemActive from the Item as it stands now, not the staging snapshot", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const staged = await stageCsv(admin, HEADER + `${item.sku!},Widget A,2000,2027-01-05,2027-01-31,In stock\n`);
+    const rows = await rowsOf(staged.batchId!);
+    const row = rows.find((r) => r.distributorPartCode === item.sku)!;
+    const before = await pricelistConfirm.listConfirmable(staged.batchId!);
+    expect(before.find((r) => r.rowId === row.id)!.matchedItemActive).toBe(true);
+    await db.item.update({ where: { id: item.id }, data: { active: false } });
+    const after = await pricelistConfirm.listConfirmable(staged.batchId!);
+    expect(after.find((r) => r.rowId === row.id)!.matchedItemActive).toBe(false);
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist B5 fix round — Minor (e): clearing the price pair clears its horizon", () => {
+  it("a save to ON_QUOTATION clears a stale price_valid_until (the sentinel horizon is gone)", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const batch = await db.pricelistImportBatch.create({
+      data: {
+        supplierCode: `CANON-${tag()}`,
+        vendorBrand: "Canon",
+        sourceFileName: `list-${tag()}.csv`,
+        sourceFileHash: `hash-${tag()}-${tag()}`,
+        listDate: new Date(),
+        status: "APPLIED",
+        appliedAt: new Date(),
+        createdById: admin.id,
+      },
+    });
+    const now = new Date();
+    const vu = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 20));
+    const qd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 5));
+    await db.itemCostRecord.create({
+      data: {
+        itemId: item.id,
+        batchId: batch.id,
+        supplierCode: batch.supplierCode,
+        normalizedMpn: `MPN-${tag()}`,
+        dp: "1600.00",
+        quoteDate: qd,
+        validUntil: vu,
+        status: "ACTIVE",
+        createdById: admin.id,
+      },
+    });
+    const cat = await svc.createRecord({ itemId: item.id }, admin);
+    const priced = await svc.updateRecord(cat.id, { sellingPrice: "1700.00", priceState: "INDICATIVE" }, admin);
+    expect(priced.priceValidUntil).not.toBeNull();
+    await db.storeCatalogueItem.update({
+      where: { id: cat.id },
+      data: { priceValidUntil: new Date("2020-06-15T00:00:00Z") },
+    });
+    const cleared = await svc.updateRecord(cat.id, { priceState: "ON_QUOTATION" }, admin);
+    expect(cleared.sellingPrice).toBeNull();
+    expect(cleared.priceValidUntil).toBeNull();
+    const reread = await svc.getRecord(cat.id);
+    expect(reread!.priceValidUntil).toBeNull();
+  });
+});
