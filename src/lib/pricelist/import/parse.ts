@@ -33,10 +33,13 @@ export type PricelistField =
 export type ColumnMapping = Partial<Record<PricelistField, string>>;
 
 export interface ParsedRow {
-  /** Data-row ordinal counted from the header: the first data row is
-   * headerRow + 1 (with the default header row 1, data starts at 2).
-   * Blank separator rows are filtered before numbering, so on a real
-   * sheet this can sit a few rows off the sheet's own row number. */
+  /** The row's number. Under the default header row (and for every
+   * CSV) this is a data-row ordinal counted from the header: the
+   * first data row is headerRow + 1, and blank separator rows are
+   * filtered before numbering, so it can sit a few rows off the
+   * sheet's own row number. When the operator names a header row
+   * below the first on an XLSX, the reader aligns the grid to sheet
+   * rows and this IS the sheet's own row number, blanks included. */
   rowNumber: number;
   section: string | null;
   name: string | null;
@@ -244,6 +247,11 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   const lower = input.fileName.toLowerCase();
   let grid: string[][];
   let sheetName: string | null = null;
+  // True only for an XLSX read with an explicit header row below the
+  // first: the reader then aligns the grid to sheet rows, and row
+  // numbers below are the sheet's own. Every other read keeps the
+  // original ordinal numbering.
+  let aligned = false;
   if (lower.endsWith(".csv")) {
     if (input.sheet !== undefined) {
       throw new PricelistRuleError("That file is a CSV — it has a single sheet, so a sheet choice does not apply.");
@@ -252,8 +260,10 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     const parsed = Papa.parse<string[]>(text, { header: false, skipEmptyLines: "greedy" });
     grid = parsed.data.map((r) => r.map((c) => (c ?? "").toString()));
   } else if (lower.endsWith(".xlsx")) {
+    aligned = headerRow > 1;
     const sheet = readSheet(Buffer.from(input.bytes), limits, {
       sheet: input.sheet,
+      alignToSheetRows: aligned,
       extraRowSlack: headerRow - 1,
     });
     grid = sheet.rows;
@@ -264,14 +274,17 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   if (!grid.length) throw new PricelistRuleError("That file is empty.");
   if (headerRow > grid.length) {
     throw new PricelistRuleError(
-      `That file has no row ${headerRow} to use as the header — it has ${grid.length} row(s).`,
+      `That file has no row ${headerRow} to use as the header — its rows end at ${grid.length}.`,
     );
   }
   // The rows above the header (titles, letterhead, cover lines) are
   // skipped entirely: the structural checks below run on the header +
   // data only, because the skipped rows are never read as data and
-  // never stored. The XLSX reader's own address guards have already
-  // bounded the whole sheet before this point.
+  // never stored. Their cells are not content-checked either (a title
+  // line with an over-long cell parses fine) — the XLSX reader's own
+  // address guards have already bounded the whole sheet before this
+  // point, so a skipped row can neither materialise nor store
+  // anything.
   const working = grid.slice(headerRow - 1);
 
   const headers = working[0]!;
@@ -285,9 +298,16 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       throw new PricelistRuleError(`That file has a row with ${row.length} columns — over the import limit of ${limits.maxColumns}.`);
     }
   }
-  const dataGrid = working.slice(1).filter((r) => r.some((c) => c.trim() !== ""));
-  if (dataGrid.length > limits.maxRows) {
-    throw new PricelistRuleError(`That file has ${dataGrid.length} rows — over the import limit of ${limits.maxRows} rows.`);
+  // Each data row keeps its position in the working grid: on an
+  // aligned read that position IS the sheet row (headerRow + w), so
+  // staged rows carry the sheet's own numbers; on any other read the
+  // ordinal below is used instead.
+  const dataEntries = working
+    .slice(1)
+    .map((raw, w) => ({ raw, sheetRow: headerRow + 1 + w }))
+    .filter((e) => e.raw.some((c) => c.trim() !== ""));
+  if (dataEntries.length > limits.maxRows) {
+    throw new PricelistRuleError(`That file has ${dataEntries.length} rows — over the import limit of ${limits.maxRows} rows.`);
   }
   for (const row of working) {
     for (const cell of row) {
@@ -298,7 +318,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       }
     }
   }
-  if (!dataGrid.length) throw new PricelistRuleError("That file has no data rows under its header.");
+  if (!dataEntries.length) throw new PricelistRuleError("That file has no data rows under its header.");
 
   const columns = resolveColumns(headers, input.mapping);
   const cell = (row: string[], field: PricelistField): string | null => {
@@ -310,8 +330,8 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
 
   const rows: ParsedRow[] = [];
   let section: string | null = null;
-  dataGrid.forEach((raw, i) => {
-    const rowNumber = i + headerRow + 1;
+  dataEntries.forEach(({ raw, sheetRow }, i) => {
+    const rowNumber = aligned ? sheetRow : i + headerRow + 1;
     // A row carrying exactly one text cell is a section header
     // (Canon-style section splits inside one sheet), not a product row.
     const filled = raw.filter((c) => c.trim() !== "");

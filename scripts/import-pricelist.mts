@@ -10,9 +10,17 @@
 //
 // Real distributor workbooks open with cover/title sheets and carry
 // title rows above the header: --sheet picks the sheet to read (its
-// exact name, or its 1-based position in the workbook; XLSX only) and
-// --header-row names the row the column headers sit on (default 1).
-// Defaults read the first sheet with the header on row 1, as before.
+// exact name, case-sensitive, or its 1-based position in the
+// workbook; XLSX only) and --header-row names the row the column
+// headers sit on (default 1). Defaults read the first sheet with the
+// header on row 1, as before. Two things to know: an all-digits
+// --sheet value is read as the position, so a sheet whose name is
+// all digits is picked by its position; and for a CSV the header row
+// counts the rows the CSV reader returns (blank lines are skipped),
+// while for an XLSX it counts the sheet's own rows. A workbook file
+// is staged ONCE, whatever sheet a later run names — to import
+// another sheet of the same file, save that sheet as its own file
+// and import that.
 //
 // STAGING ONLY (plan §3.1, §7A.2 B2): the run parses the file in the
 // sandbox, classifies every row against the ERP's Items and the

@@ -599,3 +599,92 @@ describe("rehearsal fix round — header-row offset", () => {
     );
   });
 });
+
+describe("panel fix round — escaped names, lazy sheet resolution, defaults preserved, slack bounded", () => {
+  it("selects a sheet by its real name when the workbook stores it XML-escaped", () => {
+    const book = xlsxBookBytes(
+      [
+        { name: "Cover", xml: COVER_SHEET },
+        { name: "Fish &amp; Chips", xml: SHEET_OPEN + HEADER_ROW + DATA_ROW_R2 + SHEET_CLOSE },
+      ],
+      SHARED_PLUS,
+    );
+    const out = parseXlsx(book, { sheet: "Fish & Chips" });
+    expect(out.sheetName).toBe("Fish & Chips");
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.distributorPartCode).toBe("C-EXV-280");
+    // The unknown-name refusal lists the sheets by their real names too.
+    expect(() => parseXlsx(book, { sheet: "Nope" })).toThrow(/Fish & Chips/);
+  });
+
+  it("a broken relationship on an UNSELECTED sheet does not refuse the import; selecting it does", () => {
+    const workbook =
+      `<?xml version="1.0"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+      `<sheet name="List" sheetId="1" r:id="rId1"/><sheet name="Broken" sheetId="2" r:id="rId99"/>` +
+      `</sheets></workbook>`;
+    const sst =
+      `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${SHARED.length}" uniqueCount="${SHARED.length}">` +
+      SHARED.map((s) => `<si><t>${s}</t></si>`).join("") +
+      `</sst>`;
+    const bytes = buildZip([
+      { name: "xl/workbook.xml", data: Buffer.from(workbook) },
+      { name: "xl/_rels/workbook.xml.rels", data: Buffer.from(RELS) },
+      { name: "xl/sharedStrings.xml", data: Buffer.from(sst) },
+      { name: "xl/styles.xml", data: Buffer.from(STYLES) },
+      { name: "xl/worksheets/sheet1.xml", data: Buffer.from(SHEET_OPEN + HEADER_ROW + DATA_ROW_R2 + SHEET_CLOSE) },
+    ]);
+    const out = parseXlsx(bytes);
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.distributorPartCode).toBe("C-EXV-280");
+    expect(() => parseXlsx(bytes, { sheet: "Broken" })).toThrow(/cannot be located/i);
+    expect(() => parseXlsx(bytes, { sheet: 2 })).toThrow(/cannot be located/i);
+  });
+
+  it("a sheet whose first row element sits at r=2 parses under defaults exactly as before", () => {
+    const sheet =
+      SHEET_OPEN +
+      `<row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2" t="s"><v>1</v></c><c r="C2" t="s"><v>2</v></c><c r="D2" t="s"><v>3</v></c><c r="E2" t="s"><v>4</v></c><c r="F2" t="s"><v>5</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>6</v></c><c r="B3" t="s"><v>7</v></c><c r="C3"><v>1600</v></c><c r="D3" s="1"><v>46392</v></c><c r="E3" s="1"><v>46418</v></c><c r="F3" t="s"><v>8</v></c></row>` +
+      SHEET_CLOSE;
+    // Defaults: document order, the first row element is the header —
+    // the original reader's behaviour, unchanged by this round.
+    const out = parseXlsx(xlsxBytes(sheet, SHARED));
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.rowNumber).toBe(2);
+    // With the header row named, the same sheet reports true sheet rows.
+    const aligned = parseXlsx(xlsxBytes(sheet, SHARED), { headerRow: 2 });
+    expect(aligned.rows).toHaveLength(1);
+    expect(aligned.rows[0]!.rowNumber).toBe(3);
+  });
+
+  it("row-address slack: a header deep in a sheet at the widened bound parses; one row past it refuses", () => {
+    const limits = resolveImportLimits({ maxRows: 5 });
+    const dataRow = (n: number) =>
+      `<row r="${n}"><c r="A${n}" t="s"><v>6</v></c><c r="B${n}" t="s"><v>7</v></c><c r="C${n}"><v>1600</v></c><c r="D${n}" s="1"><v>46392</v></c><c r="E${n}" s="1"><v>46418</v></c><c r="F${n}" t="s"><v>8</v></c></row>`;
+    const head =
+      SHEET_OPEN +
+      `<row r="1"><c r="A1" t="s"><v>9</v></c></row>` +
+      `<row r="2"><c r="A2" t="s"><v>9</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>0</v></c><c r="B3" t="s"><v>1</v></c><c r="C3" t="s"><v>2</v></c><c r="D3" t="s"><v>3</v></c><c r="E3" t="s"><v>4</v></c><c r="F3" t="s"><v>5</v></c></row>`;
+    const body = [4, 5, 6, 7, 8].map(dataRow).join("");
+    // Bound: maxRows 5 + header 1 + slack 2 = address 8 — the last data row sits exactly on it.
+    const out = parseXlsx(xlsxBytes(head + body + SHEET_CLOSE, SHARED_PLUS), { headerRow: 3, limits });
+    expect(out.rows).toHaveLength(5);
+    expect(out.rows[4]!.rowNumber).toBe(8);
+    const past = head + body + `<row r="9"></row>` + SHEET_CLOSE;
+    expect(() => parseXlsx(xlsxBytes(past, SHARED_PLUS), { headerRow: 3, limits })).toThrow(/row/i);
+  });
+
+  it("aligned row numbers are the sheet's own: a skipped row keeps later data at its real row", () => {
+    const sheet =
+      SHEET_OPEN +
+      `<row r="1"><c r="A1" t="s"><v>9</v></c></row>` +
+      `<row r="2"><c r="A2" t="s"><v>9</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>0</v></c><c r="B3" t="s"><v>1</v></c><c r="C3" t="s"><v>2</v></c><c r="D3" t="s"><v>3</v></c><c r="E3" t="s"><v>4</v></c><c r="F3" t="s"><v>5</v></c></row>` +
+      `<row r="5"><c r="A5" t="s"><v>6</v></c><c r="B5" t="s"><v>7</v></c><c r="C5"><v>1600</v></c><c r="D5" s="1"><v>46392</v></c><c r="E5" s="1"><v>46418</v></c><c r="F5" t="s"><v>8</v></c></row>` +
+      SHEET_CLOSE;
+    const out = parseXlsx(xlsxBytes(sheet, SHARED_PLUS), { headerRow: 3 });
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.rowNumber).toBe(5);
+  });
+});
