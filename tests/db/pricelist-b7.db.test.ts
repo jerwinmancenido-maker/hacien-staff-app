@@ -774,7 +774,11 @@ describe.skipIf(!hasDb)("pricelist B7 — the five pins", () => {
     const bRecords = await db.itemCostRecord.findMany({ where: { itemId: item.id, batchId: b.batchId! } });
     expect(bRecords).toHaveLength(2);
     // Batch C (the pair's successor) supersedes Rb → Rc stands.
-    const c = await stageCsv(admin, HEADER + `SF-1,${name},1200,2027-02-10,2027-03-31,\n`, {
+    // (Its row carries Rb's own part number, SF-2 — carrying SF-1
+    // instead would also generate a REMOVED row for Rb's part,
+    // which would retire the just-created Rc in the same apply:
+    // a different composition than the one under test.)
+    const c = await stageCsv(admin, HEADER + `SF-2,${name},1200,2027-02-10,2027-03-31,\n`, {
       supplierCode,
       listDate: new Date("2027-02-01T00:00:00Z"),
       validUntil: new Date("2027-03-31T00:00:00Z"),
