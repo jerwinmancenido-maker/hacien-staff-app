@@ -265,6 +265,23 @@ describe.skipIf(!hasDb)("pricelist B2 — AT-I4 / AT-I5 matching against real It
     expect(text).not.toMatch(/^=2\+5\+cmd/m);
     expect(text).toContain("'=2+5+cmd");
   });
+
+  it("a disclaimer-shaped single-cell row stages as a note row in the report, not a refusal", async () => {
+    const admin = await makeUser("costs");
+    const disclaimer = "D".repeat(280);
+    const report = await stageCsv(
+      admin,
+      HEADER + `NOTE-${tag()},Noted Widget,100,2027-01-05,2027-01-31,\n` + `${disclaimer},,,,\n`,
+      { dryRun: true },
+    );
+    expect(report.noteRows).toEqual([{ rowNumber: 3, chars: 280 }]);
+    const text = formatImportReport(report);
+    expect(text).toContain("Note rows skipped: 1");
+    expect(text).toContain("row 3 — 280 characters");
+    // Dry run: nothing staged, and the note row is not among the entries.
+    expect(report.batchId).toBeNull();
+    expect(report.entries).toHaveLength(1);
+  });
 });
 
 describe.skipIf(!hasDb)("pricelist B2 fix round — §3.1.1(c) under concurrency (hunt Major 2)", () => {
@@ -310,12 +327,32 @@ describe.skipIf(!hasDb)("pricelist B2 fix round — field caps + matched-Item st
     ).rejects.toBeInstanceOf(PricelistRuleError);
   });
 
-  it("refuses a section header too long to store, as a rule error — not a raw database error", async () => {
+  it("stages a single-cell row too long for the section column as a note row — in the report, never staged, not a refusal", async () => {
     const admin = await makeUser("costs");
-    const longSection = "S".repeat(200);
-    await expect(
-      stageCsv(admin, HEADER + `${longSection},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n"),
-    ).rejects.toBeInstanceOf(PricelistRuleError);
+    const longNote = "S".repeat(200);
+    const report = await stageCsv(
+      admin,
+      HEADER + `${longNote},,,,\n` + "X-1,Widget,100,2027-01-05,2027-01-31,\n",
+    );
+    // The note row is in the report, with its row number…
+    expect(report.noteRows).toEqual([{ rowNumber: 2, chars: 200 }]);
+    // …and it is NOT among the staged rows: only the product row lands,
+    // with no section taken from the note.
+    const rows = await db.pricelistImportRow.findMany({ where: { batchId: report.batchId! } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.name).toBe("Widget");
+    expect(rows[0]!.section).toBeNull();
+  });
+
+  it("a file of only note rows is refused as having no data rows — no batch is created, no hash burned", async () => {
+    const admin = await makeUser("costs");
+    const text = HEADER + `${"S".repeat(200)},,,,\n`;
+    const batchesBefore = await db.pricelistImportBatch.count();
+    await expect(stageCsv(admin, text, { salt: false })).rejects.toBeInstanceOf(PricelistRuleError);
+    // The identical bytes refuse the same way a second time: the first
+    // refusal recorded no batch, so the file hash was not burned.
+    await expect(stageCsv(admin, text, { salt: false })).rejects.toThrow(/no data rows/);
+    expect(await db.pricelistImportBatch.count()).toBe(batchesBefore);
   });
 
   it("marks a staged row whose MPN match is an INACTIVE Item — on the row and in the report", async () => {

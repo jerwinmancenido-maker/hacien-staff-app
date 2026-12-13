@@ -7,7 +7,10 @@
  * REFUSE the whole import with a plain-words error and write nothing;
  * row-level violations (§3.1.1(d) date and DP rules) mark the row
  * rejected with its reason, so the staging report shows the full
- * picture instead of silently dropping rows.
+ * picture instead of silently dropping rows. A third class sits
+ * between the two: a single-cell row too long to be a section header
+ * is a NOTE row (a disclaimer / footnote block) — skipped, counted,
+ * and surfaced in the report, never a refusal.
  *
  * Imported text is untrusted data. It is stored verbatim at staging;
  * neutralisation (formula-leading characters, HTML) happens in the
@@ -62,8 +65,19 @@ export interface ParsedRow {
   unpriced: boolean;
 }
 
+export interface NoteRow {
+  /** The row's number, on the same numbering as ParsedRow.rowNumber. */
+  rowNumber: number;
+  /** The note text's length in characters. */
+  chars: number;
+}
+
 export interface ParsedPricelist {
   rows: ParsedRow[];
+  /** Single-cell rows too long to be section headers — disclaimer /
+   * footnote blocks, skipped at parse and surfaced in the report.
+   * Never staged; never move the current section. */
+  noteRows: NoteRow[];
   /** XLSX: the name of the sheet that was read. CSV: null. */
   sheetName: string | null;
   /** The header row the parse used (1-based). */
@@ -329,6 +343,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   };
 
   const rows: ParsedRow[] = [];
+  const noteRows: NoteRow[] = [];
   let section: string | null = null;
   dataEntries.forEach(({ raw, sheetRow }, i) => {
     const rowNumber = aligned ? sheetRow : i + headerRow + 1;
@@ -337,13 +352,20 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     const filled = raw.filter((c) => c.trim() !== "");
     if (filled.length === 1) {
       const text = filled[0]!.trim();
-      // The staged row stores the section in a VarChar(191) column:
-      // refuse the file here, in plain words, instead of letting the
-      // staging write die on a raw database error (hunt Minor 2).
+      // The staged row stores the section in a VarChar(191) column, so
+      // a lone cell longer than that cannot be a section header. It is
+      // not a product either: real lists carry disclaimer / footnote
+      // blocks as one long single-cell row (the Canon laser list ends
+      // with a 280-character one), and refusing the whole file for it
+      // blocked the §7A.1 rehearsal. Such a row is a NOTE row —
+      // skipped, counted, surfaced in the report — and it does not
+      // move the current section. (The file was refused here before
+      // this round, in plain words, instead of letting the staging
+      // write die on a raw database error — hunt Minor 2; every other
+      // over-limit shape keeps its refusal.)
       if (text.length > 191) {
-        throw new PricelistRuleError(
-          `That file has a section header of ${text.length} characters — too long to store (the limit is 191). Shorten the section header and import again.`,
-        );
+        noteRows.push({ rowNumber, chars: text.length });
+        return;
       }
       section = text;
       return;
@@ -435,5 +457,17 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       unpriced: rejected !== null || dpOutcome.checkPrice || vatUnsure || missingDates,
     });
   });
-  return { rows, sheetName, headerRow };
+  // A file whose only content under the header is note rows has no
+  // data rows. Before note rows existed that file was refused (the
+  // lone over-long cell tripped the section-header refusal); staging
+  // it would create an empty batch, burn the file hash against any
+  // re-stage of the same workbook (e.g. picking the priced sheet on
+  // the second attempt), and classify every previously applied row
+  // for the supplier + brand as REMOVED. A file carrying section
+  // headers but no products staged empty before this round too, so
+  // the refusal fires only when nothing but note rows was found.
+  if (rows.length === 0 && section === null && noteRows.length > 0) {
+    throw new PricelistRuleError("That file has no data rows under its header.");
+  }
+  return { rows, noteRows, sheetName, headerRow };
 }
