@@ -47,6 +47,7 @@ export type AuditEntityType =
   | "EmailSuppression"
   | "PricelistImportBatch"
   | "PricelistImportRow"
+  | "PricelistLineage"
   | "CommittedSourceDesignation";
 
 type Plain = Record<string, unknown>;

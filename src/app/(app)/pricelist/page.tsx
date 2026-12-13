@@ -13,6 +13,7 @@ import { db } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { pricelistSweep } from "@/lib/pricelist/sweep";
+import { pricelistLineage } from "@/lib/pricelist/lineage";
 import { runSweepNowAction } from "./actions";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { ListIcon } from "@/components/Icons";
@@ -57,6 +58,13 @@ export default async function PricelistPage({
   ]);
   const flaggedByBatch = new Map(flagged.map((f) => [f.reviewFlagBatchId, f._count._all]));
   const committed = new Set(designations.map((d) => d.batchId));
+  // Designation coverage (hash-guard amendment §4/§5 item 7): a
+  // designation act lands per batch, and a workbook's sheets now
+  // stage as separate batches — so coverage is shown in both
+  // groupings (by source file, and by lineage, which survives the
+  // monthly rename) with partial coverage visible before anyone
+  // designates.
+  const coverage = await pricelistLineage.designationCoverage();
 
   return (
     <>
@@ -148,6 +156,43 @@ export default async function PricelistPage({
           </tbody>
         </table>
       )}
+      {coverage.byLineage.length > 0 ? (
+        <section className="card" aria-label="Designation coverage">
+          <h2>Designation coverage</h2>
+          <p>
+            A committed-source designation lands per batch. A workbook&apos;s sheets stage as separate batches, so
+            check both views before designating — a group is covered only when every batch in it is designated.
+          </p>
+          <h3>By lineage</h3>
+          <ul>
+            {coverage.byLineage.map((g) => (
+              <li key={`lin-${g.supplierCode}-${g.vendorBrand}-${g.groupLabel}`}>
+                {g.supplierCode} / {g.vendorBrand} — {g.groupLabel}
+                {g.retired ? " (retired)" : ""}: {g.designatedCount}/{g.batches.length} designated{" "}
+                {g.designatedCount < g.batches.length ? <Chip tone="amber">partial</Chip> : <Chip tone="green">covered</Chip>}
+              </li>
+            ))}
+          </ul>
+          <h3>By source file</h3>
+          <ul>
+            {coverage.byFile.map((g) => (
+              <li key={`file-${g.supplierCode}-${g.vendorBrand}-${g.groupLabel}`}>
+                {g.supplierCode} / {g.vendorBrand} — {g.groupLabel}: {g.designatedCount}/{g.batches.length}{" "}
+                designated{" "}
+                {g.designatedCount < g.batches.length ? <Chip tone="amber">partial</Chip> : <Chip tone="green">covered</Chip>}
+                <ul>
+                  {g.batches.map((b) => (
+                    <li key={b.batchId}>
+                      sheet &quot;{b.sheetIdentity}&quot;, header row {b.headerRow} — file hash{" "}
+                      {b.sourceFileHash.slice(0, 12)}… — {b.designated ? "designated" : "not designated"}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </>
   );
 }

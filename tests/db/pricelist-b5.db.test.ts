@@ -40,6 +40,7 @@ import { pricelistApply, type ApplyDecisions, type RowDecision } from "@/lib/pri
 import { committedSourceDesignations } from "@/lib/pricelist/designations";
 import { pricelistFreshness, computePriceValidUntil } from "@/lib/pricelist/freshness";
 import { pricelistRestore } from "@/lib/pricelist/restore";
+import { pricelistLineage } from "@/lib/pricelist/lineage";
 import { pricelistConfirm } from "@/lib/pricelist/confirm";
 import { PricelistRuleError } from "@/lib/pricelist/errors";
 import { makeUser, tag } from "./fixtures";
@@ -497,6 +498,14 @@ describe.skipIf(!hasDb)("pricelist B5 — the dates-only boundary, reconciled (c
     expect(record.validUntil?.toISOString()).toBe("2027-03-31T00:00:00.000Z");
 
     // Control: a DP change in the same shape DOES flag and demote.
+    // Hash-guard amendment: the dates-only carry above left the
+    // record standing in batch1, so this batch — classified against
+    // batch2, which carries no record — holds an untouched
+    // record-added row over a standing record: limb (iii) refuses
+    // the first apply as stale (the older-batch standing-record
+    // case), the batch re-classifies (the row re-bases on the
+    // standing record), and the re-reviewed apply then flags and
+    // demotes exactly as before.
     const staged3 = await stageCsv(
       admin,
       HEADER + `${item.sku!},Widget,2100,2027-02-01,2027-03-31,In stock\n`,
@@ -508,7 +517,19 @@ describe.skipIf(!hasDb)("pricelist B5 — the dates-only boundary, reconciled (c
       },
     );
     const rows3 = await rowsOf(staged3.batchId!);
-    await reviewAndApply(admin, staged3.batchId!, defaultDecisions(rows3), new Date("2027-02-05T00:00:00Z"));
+    const decisions3 = defaultDecisions(rows3);
+    await pricelistApply.reviewBatch(staged3.batchId!, decisions3, admin);
+    await expect(
+      pricelistApply.applyBatch(staged3.batchId!, decisions3, admin, { today: new Date("2027-02-05T00:00:00Z") }),
+    ).rejects.toBeInstanceOf(PricelistRuleError);
+    const stale3 = await db.pricelistImportBatch.findUniqueOrThrow({ where: { id: staged3.batchId! } });
+    expect(stale3.classificationStale).toBe(true);
+    expect(stale3.status).toBe("STAGED");
+    await pricelistLineage.reclassify(staged3.batchId!, admin);
+    const rows3b = await rowsOf(staged3.batchId!);
+    expect(rows3b[0]!.classification).toBe("MATCHED_CHANGED");
+    expect(rows3b[0]!.matchedCostRecordId).toBe(record.id);
+    await reviewAndApply(admin, staged3.batchId!, defaultDecisions(rows3b), new Date("2027-02-05T00:00:00Z"));
     cat = await catOf(item.id);
     expect(cat.reviewFlag).toBe(true);
     expect(cat.sellingPrice).toBeNull();

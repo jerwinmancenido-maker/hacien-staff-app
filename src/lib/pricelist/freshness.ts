@@ -114,6 +114,10 @@ export interface FreshnessBatchInput {
    * Major 2). This matches the codebase convention: B3's guards read
    * only APPLIED batches. */
   status: string;
+  /** The batch's selection lineage (hash-guard amendment §4 pin 3).
+   * Absent on pre-amendment callers' literals — read as the legacy
+   * pool "" — because the governing groups are per lineage. */
+  lineageLabel?: string;
 }
 
 /** §5.1's record-level precedence — first match wins. Status-blind:
@@ -135,8 +139,8 @@ export function classifyCostRecord(record: FreshnessRecordInput, today: Date): F
 // Item layer
 // ---------------------------------------------------------------------------
 
-function batchGroupKey(supplierCode: string, vendorBrand: string): string {
-  return `${supplierCode}\n${vendorBrand}`;
+function batchGroupKey(supplierCode: string, vendorBrand: string, lineageLabel?: string): string {
+  return `${supplierCode}\n${vendorBrand}\n${lineageLabel ?? ""}`;
 }
 
 /** Latest-list ordering: list date, then apply time, then creation
@@ -156,22 +160,42 @@ function isLaterBatch(a: FreshnessBatchInput, b: FreshnessBatchInput): boolean {
 }
 
 /** The §5.1 governing set: ACTIVE records from the latest applied
- * list per (supplier, vendor/brand) whose record state is not Stale. */
+ * list per (supplier, vendor/brand) whose record state is not Stale.
+ *
+ * Hash-guard amendment §4 pin 3 restates "latest applied list" PER
+ * LINEAGE, PER ITEM: the governing groups are (supplier, brand,
+ * lineage), and a group contributes the records of its latest
+ * applied batch THAT CARRIES AN ACTIVE RECORD in the input set —
+ * every caller feeds exactly one Item's records, so "carries an
+ * ACTIVE record" here is "carries one for this Item". The per-Item
+ * reading is load-bearing in ordinary flow: a successor batch's
+ * dates-only carry updates the existing record IN PLACE in its
+ * original batch, an unchanged row is a no-op, and a skipped REMOVED
+ * row leaves its record ACTIVE in the older batch — so the
+ * surviving ACTIVE record routinely sits in an older batch than the
+ * group's latest applied one, and a plain latest-batch reading
+ * would eject it. The Item's governing set is the union across
+ * lineages (and across suppliers, as before). */
 export function selectGoverningRecords(
   records: readonly FreshnessRecordInput[],
   batches: readonly FreshnessBatchInput[],
   today: Date,
 ): FreshnessRecordInput[] {
   const batchById = new Map(batches.map((b) => [b.id, b]));
+  // Only a list IN FORCE can be a group's latest: applied (appliedAt
+  // set) and not since rolled back (status APPLIED). A rolled-back
+  // batch keeps its appliedAt, so without the status limb it would
+  // win its group forever and the restored previous list would
+  // never govern again (PR #570 Major 2).
+  const carryingBatchIds = new Set<string>();
+  for (const r of records) {
+    if (r.status === "ACTIVE") carryingBatchIds.add(r.batchId);
+  }
   const latestByGroup = new Map<string, FreshnessBatchInput>();
   for (const b of batches) {
-    // Only a list IN FORCE governs: applied (appliedAt set) and not
-    // since rolled back (status APPLIED). A rolled-back batch keeps
-    // its appliedAt, so without the status limb it would win its
-    // group forever and the restored previous list would never
-    // govern again (PR #570 Major 2).
     if (b.appliedAt == null || b.status !== "APPLIED") continue;
-    const key = batchGroupKey(b.supplierCode, b.vendorBrand);
+    if (!carryingBatchIds.has(b.id)) continue;
+    const key = batchGroupKey(b.supplierCode, b.vendorBrand, b.lineageLabel);
     const current = latestByGroup.get(key);
     if (!current) {
       latestByGroup.set(key, b);
@@ -185,7 +209,7 @@ export function selectGoverningRecords(
     if (r.status !== "ACTIVE") return false;
     const batch = batchById.get(r.batchId);
     if (batch) {
-      const latest = latestByGroup.get(batchGroupKey(batch.supplierCode, batch.vendorBrand));
+      const latest = latestByGroup.get(batchGroupKey(batch.supplierCode, batch.vendorBrand, batch.lineageLabel));
       // A record whose batch never applied (no applied list in its
       // group) cannot occur through the apply pipeline; if one is
       // handed in, its own batch is treated as its list.

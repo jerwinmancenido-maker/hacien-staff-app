@@ -33,6 +33,7 @@ vi.mock("next/navigation", () => ({ redirect: () => {} }));
 import { db } from "@/lib/db";
 import { pricelistImportStaging } from "@/lib/pricelist/import/stage";
 import { committedSourceDesignations } from "@/lib/pricelist/designations";
+import { pricelistLineage } from "@/lib/pricelist/lineage";
 import {
   pricelistApply,
   type ApplyDecisions,
@@ -626,7 +627,19 @@ describe.skipIf(!hasDb)("pricelist B3 — AT-A1 atomicity, AT-A3 ordering, AT-A4
       PricelistRuleError,
     );
     await pricelistApply.rollbackBatch(newer.batchId!, admin);
-    const applied = await pricelistApply.applyBatch(older.batchId!, olderDecisions, admin, { today: TODAY });
+    // Hash-guard amendment: the rollback stranded the older batch's
+    // classification (its snapshot predecessor no longer stands), so
+    // the marking returned it to STAGED as classification-stale — it
+    // re-classifies and is re-reviewed before it can apply. The
+    // ordering point of AT-A3 stands: with the newer list gone, the
+    // older list applies.
+    const staleOlder = await batchOf(older.batchId!);
+    expect(staleOlder.status).toBe("STAGED");
+    expect(staleOlder.classificationStale).toBe(true);
+    await pricelistLineage.reclassify(older.batchId!, admin);
+    const freshDecisions = defaultDecisions(await rowsOf(older.batchId!));
+    await pricelistApply.reviewBatch(older.batchId!, freshDecisions, admin);
+    const applied = await pricelistApply.applyBatch(older.batchId!, freshDecisions, admin, { today: TODAY });
     expect(applied.status).toBe("APPLIED");
     expect(item.id).toBeTruthy();
   });
