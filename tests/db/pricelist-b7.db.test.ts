@@ -757,6 +757,85 @@ describe.skipIf(!hasDb)("pricelist B7 — the five pins", () => {
     const fresh = await loadItemFreshness(db as never, item.id, { today: TODAY });
     expect(fresh.freshness.governingRecordIds).toEqual([r1.id]);
   });
+
+  it("the fence's self-created exclusion: a batch that superseded its OWN created record (the pinned intra-batch composition) rolls back freely while a later batch's record stands", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `CANON-${tag()}`;
+    const name = `Self Widget ${tag()}`;
+    // Batch B: two CANDIDATE rows resolving through G-2 to one
+    // Item — created Ra, superseded Ra (own record), created Rb.
+    const b = await stageCsv(
+      admin,
+      HEADER + `SF-1,${name},1000,2027-01-05,2027-01-31,\n` + `SF-2,${name},1100,2027-01-05,2027-01-31,\n`,
+      { supplierCode },
+    );
+    await reviewAndApply(admin, b.batchId!, defaultDecisions(await rowsOf(b.batchId!)));
+    const item = await db.item.findFirstOrThrow({ where: { name } });
+    const bRecords = await db.itemCostRecord.findMany({ where: { itemId: item.id, batchId: b.batchId! } });
+    expect(bRecords).toHaveLength(2);
+    // Batch C (the pair's successor) supersedes Rb → Rc stands.
+    const c = await stageCsv(admin, HEADER + `SF-1,${name},1200,2027-02-10,2027-03-31,\n`, {
+      supplierCode,
+      listDate: new Date("2027-02-01T00:00:00Z"),
+      validUntil: new Date("2027-03-31T00:00:00Z"),
+    });
+    await reviewAndApply(admin, c.batchId!, defaultDecisions(await rowsOf(c.batchId!)));
+    const rc = await db.itemCostRecord.findFirstOrThrow({ where: { itemId: item.id, batchId: c.batchId! } });
+    expect(rc.status).toBe("ACTIVE");
+    // B's rollback is record-net-nil for the Item (its restore of
+    // Ra is undone by its own create-reversal) — the fence must
+    // not refuse it, and Rc stays solely ACTIVE.
+    const rolled = await pricelistApply.rollbackBatch(b.batchId!, admin);
+    expect(rolled.status).toBe("ROLLED_BACK");
+    const actives = await db.itemCostRecord.findMany({ where: { itemId: item.id, status: "ACTIVE" } });
+    expect(actives.map((r) => r.id)).toEqual([rc.id]);
+  });
+
+  it("the fence's re-date arm: rolling back the FIRST of two cross-lineage re-dates refuses; the sequential unwind restores each step's dates", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `DELL-${tag()}`;
+    const item = await makeItem({ sku: "RD-1", brand: "Dell" });
+    async function applyViaRebase(batchId: string) {
+      const decisions = defaultDecisions(await rowsOf(batchId));
+      await pricelistApply.reviewBatch(batchId, decisions, admin);
+      await expect(pricelistApply.applyBatch(batchId, decisions, admin, { today: TODAY })).rejects.toThrow(
+        /classification is stale/,
+      );
+      await pricelistLineage.reclassify(batchId, admin);
+      return reviewAndApply(admin, batchId, defaultDecisions(await rowsOf(batchId)));
+    }
+    const p = await stageBook(
+      admin,
+      xlsxBook([{ name: "Servers", rows: [["RD-1", "Redate Widget", "1000", "2027-01-05", "2027-12-31", ""]] }], tag()),
+      { supplierCode, sheet: "Servers" },
+    );
+    await reviewAndApply(admin, p.batchId!, defaultDecisions(await rowsOf(p.batchId!)));
+    const rec = await db.itemCostRecord.findFirstOrThrow({ where: { itemId: item.id, batchId: p.batchId! } });
+    // A2 (Servers successor) re-dates the record in place: Jan 6.
+    const a2 = await stageBook(
+      admin,
+      xlsxBook([{ name: "Servers", rows: [["RD-1", "Redate Widget", "1000", "2027-01-06", "2027-12-31", ""]] }], tag()),
+      { supplierCode, sheet: "Servers", listDate: new Date("2027-02-01T00:00:00Z") },
+    );
+    const a2Rows = await rowsOf(a2.batchId!);
+    expect(a2Rows.find((r) => r.distributorPartCode === "RD-1")!.classification).toBe("DATES_ONLY");
+    await reviewAndApply(admin, a2.batchId!, defaultDecisions(a2Rows));
+    // B1 (Storage) re-dates it again through the re-base: Jan 7.
+    const b1 = await stageBook(
+      admin,
+      xlsxBook([{ name: "Storage", rows: [["RD-1", "Redate Widget", "1000", "2027-01-07", "2027-12-31", ""]] }], tag()),
+      { supplierCode, sheet: "Storage", listDate: new Date("2027-02-01T00:00:00Z") },
+    );
+    await applyViaRebase(b1.batchId!);
+    expect((await db.itemCostRecord.findUniqueOrThrow({ where: { id: rec.id } })).quoteDate?.toISOString().slice(0, 10)).toBe("2027-01-07");
+    // Rolling A2 back now would silently undo B1's live re-date.
+    await expect(pricelistApply.rollbackBatch(a2.batchId!, admin)).rejects.toThrow(/re-dated by a newer list/);
+    // Unwind in order: B1 restores Jan 6, then A2 restores Jan 5.
+    await pricelistApply.rollbackBatch(b1.batchId!, admin);
+    expect((await db.itemCostRecord.findUniqueOrThrow({ where: { id: rec.id } })).quoteDate?.toISOString().slice(0, 10)).toBe("2027-01-06");
+    await pricelistApply.rollbackBatch(a2.batchId!, admin);
+    expect((await db.itemCostRecord.findUniqueOrThrow({ where: { id: rec.id } })).quoteDate?.toISOString().slice(0, 10)).toBe("2027-01-05");
+  });
 });
 
 describe.skipIf(!hasDb)("pricelist B7 — classification validity", () => {

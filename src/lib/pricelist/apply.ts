@@ -1348,17 +1348,26 @@ export class PricelistApplyService {
         // first, exactly as the shared-Item composition unwinds
         // (§4's reconciliation). Pin 4's LIFO stays per lineage;
         // this fence is per record state, the same shape as the
-        // rollback-while-retired refusal above. Records this same
-        // rollback retires (its own created records) are excluded —
-        // the reversed effect order retires them before the
-        // restore lands.
+        // rollback-while-retired refusal above.
+        //
+        // Two exclusions, both because the reversal itself undoes
+        // them: records this same rollback retires (its own created
+        // records) never count as the standing record; and effects
+        // over the batch's OWN created records never trigger the
+        // fence — the pinned intra-batch compositions (create then
+        // supersede, create then REMOVED-retire) journal exactly
+        // those effects, and their restore is self-cancelling: the
+        // reversed effect order restores the record, then the
+        // record-created reversal retires it, so the committed
+        // result can never hold it ACTIVE alongside anything.
         const ownCreatedIds = new Set(
           effects.filter((e) => e.type === "record-created").map((e) => e.recordId),
         );
         for (const effect of effects) {
           if (
             (effect.type === "record-superseded" || effect.type === "record-retired") &&
-            effect.priorStatus === "ACTIVE"
+            effect.priorStatus === "ACTIVE" &&
+            !ownCreatedIds.has(effect.recordId)
           ) {
             const standing = await tx.itemCostRecord.findFirst({
               where: {
@@ -1384,7 +1393,13 @@ export class PricelistApplyService {
             if (record?.status === "ACTIVE") {
               // The DATES_ONLY row's dates are the values this
               // apply set; any other current value on the live
-              // record is a later act's re-date.
+              // record is a later act's re-date. (One blind spot,
+              // benign: a DATES_ONLY row that re-dated a record
+              // this same batch created intra-batch carries the
+              // PREDECESSOR record in matchedCostRecordId, so the
+              // lookup finds no row and this arm passes — that
+              // rollback retires the created record in the same
+              // reversal, so its dates never govern again.)
               const row = await tx.pricelistImportRow.findFirst({
                 where: { batchId, matchedCostRecordId: effect.recordId, classification: "DATES_ONLY" },
                 orderBy: { rowNumber: "desc" },
