@@ -44,7 +44,10 @@ export type AuditEntityType =
   | "StoreCatalogueItem"
   | "WarrantyClaim"
   | "PeriodLock"
-  | "EmailSuppression";
+  | "EmailSuppression"
+  | "PricelistImportBatch"
+  | "PricelistImportRow"
+  | "CommittedSourceDesignation";
 
 type Plain = Record<string, unknown>;
 

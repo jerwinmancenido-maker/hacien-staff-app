@@ -344,6 +344,10 @@ model Supplier {
   expenses           Expense[]
 
   @@index([name])
+  // Pricelist plan §3.1 / K9: this distributor holds stock without
+  // payment, for this many days (settable at supplier level).
+  holdsStockWithoutPayment Boolean @default(false)
+  stockHoldDays            Int?
 }
 
 // A contact belongs to exactly one customer OR one supplier.
@@ -988,6 +992,8 @@ model Item {
   @@index([name])
   @@index([importBatchId])
   @@index([sku])
+  costRecords      ItemCostRecord[]
+  importRows       PricelistImportRow[]
 }
 
 // Items are never deleted: a line removed in the editor gets `removedAt`.
@@ -2699,6 +2705,19 @@ model StoreCatalogueItem {
 
   @@index([shelf])
   @@index([publishedAt])
+  // Pricelist plan §5.1: the HACIEN price-validity horizon for this
+  // record's public price (private; never served).
+  priceValidUntil DateTime?
+  // Pricelist plan §3.1.2 + §11 item 4: the private review flag — a
+  // separate flag, never a priceState. Set by apply/rollback (B3) on
+  // affected Items; cleared only by a person's review.
+  reviewFlag        Boolean               @default(false)
+  reviewFlaggedAt   DateTime?
+  reviewFlagBatchId String?
+  reviewFlagBatch   PricelistImportBatch? @relation("ReviewFlagBatch", fields: [reviewFlagBatchId], references: [id], onDelete: SetNull)
+  // Pricelist plan K8: staff-set maximum order quantity (private;
+  // a line above it is Mode A ineligible and goes to a quote).
+  maxOrderQuantity Int?
 }
 
 model StoreCatalogueSpec {
@@ -2787,4 +2806,227 @@ model StoreCatalogueChange {
   @@unique([catalogueItemId, syncSeq])
   @@index([catalogueItemId])
   @@index([syncSeq])
+}
+
+// ---------------------------------------------------------------------------
+// Pricelist plan S1 (B1) — the private pricelist data model (§3.1, §3.3).
+// Everything in this section is ERP-private: no public DTO, feed or print
+// reads these tables, and the sync feed's allowlist never touches them.
+// ---------------------------------------------------------------------------
+
+enum PricelistBatchStatus {
+  STAGED
+  REVIEWED
+  APPLIED
+  REJECTED
+  ROLLED_BACK
+}
+
+enum CostRecordStatus {
+  ACTIVE
+  RETIRED
+  SUPERSEDED
+}
+
+/// The staging classification of one imported row (plan §3.1 diff report,
+/// §3.1.1(a)). Exactly one class per staged row; REMOVED rows are diff
+/// entries synthesised from the previous applied list, not file rows.
+enum PricelistRowClass {
+  MATCHED_UNCHANGED
+  MATCHED_CHANGED
+  DATES_ONLY
+  SUGGESTED_MATCH
+  NEAR_MATCH
+  CANDIDATE
+  CONFLICT
+  REJECTED
+  REMOVED
+}
+
+/// One imported distributor pricelist (plan §3.1, import batch record).
+model PricelistImportBatch {
+  id             String               @id @default(cuid())
+  // The internal supplier code as recorded at import. A plain string, no
+  // FK: several distributors are not ERP Supplier rows.
+  supplierCode   String               @db.VarChar(60)
+  vendorBrand    String               @db.VarChar(120)
+  sourceFileName String               @db.VarChar(191)
+  // SHA-256 of the source file (§11 item 8: batch records carry the hash).
+  // UNIQUE is the §3.1.1(c) same-hash backstop: the staging service's
+  // findFirst is the friendly refusal, this index is the guarantee —
+  // 3 simultaneous stagings of one file all landed before it existed
+  // (S2 hunt Major 2). The plan states the refusal with no status
+  // carve-out, so the constraint is unconditional.
+  sourceFileHash String               @unique @db.VarChar(64)
+  listDate       DateTime             @db.Date
+  validUntil     DateTime?            @db.Date
+  newCount       Int                  @default(0)
+  changedCount   Int                  @default(0)
+  datesOnlyCount Int                  @default(0)
+  removedCount   Int                  @default(0)
+  conflictCount  Int                  @default(0)
+  nearMatchCount Int                  @default(0)
+  status         PricelistBatchStatus @default(STAGED)
+  createdById    String               @db.VarChar(64)
+  appliedById    String?              @db.VarChar(64)
+  appliedAt      DateTime?
+  rolledBackById String?              @db.VarChar(64)
+  rolledBackAt   DateTime?
+  // Pricelist S3 (B3): the review/apply/rollback journal — the reviewed
+  // decisions + digest, the apply effect list, the rollback record.
+  // Written atomically inside each act's transaction (§3.1.1(b));
+  // rollback reverses exactly what the apply slice lists.
+  applyJournal   Json?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  costRecords   ItemCostRecord[]
+  importRows    PricelistImportRow[]
+  designations  CommittedSourceDesignation[]
+  reviewFlagged StoreCatalogueItem[]       @relation("ReviewFlagBatch")
+
+  @@index([supplierCode, listDate])
+  @@index([status])
+}
+
+/// One Item x one list: the private cost/source record (plan §3.1).
+/// DP is the dealer price, VAT-inclusive unless vatUnsure says the row's
+/// VAT treatment is unconfirmed — such a row can never price firmly.
+model ItemCostRecord {
+  id                  String           @id @default(cuid())
+  itemId              String
+  item                Item             @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  batchId             String
+  batch               PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  supplierCode        String           @db.VarChar(60)
+  distributorPartCode String?          @db.VarChar(120)
+  normalizedMpn       String           @db.VarChar(120)
+  dp                  Decimal          @db.Decimal(15, 2)
+  vatIncluded         Boolean          @default(true)
+  vatUnsure           Boolean          @default(false)
+  stockRemark         String?          @db.VarChar(300)
+  orderBasis          Boolean          @default(false)
+  leadTimeDays        Int?
+  quoteDate           DateTime?        @db.Date
+  validUntil          DateTime?        @db.Date
+  status              CostRecordStatus @default(ACTIVE)
+  createdById         String           @db.VarChar(64)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  @@index([itemId, status])
+  @@index([batchId])
+  @@index([normalizedMpn])
+}
+
+/// Jerwin's committed-source designation of one import batch (plan §3.3).
+/// A batch carries at most one ACTIVE designation at a time (revokedAt
+/// null), enforced by the designation service; revoked rows stay as the
+/// record of the act.
+model CommittedSourceDesignation {
+  id             String               @id @default(cuid())
+  batchId        String
+  batch          PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  designatedById String               @db.VarChar(64)
+  designatedAt   DateTime             @default(now())
+  // Where Jerwin's word is on record (chat + date/time).
+  evidenceRef    String               @db.VarChar(300)
+  // "all rows", or the named sections covered.
+  scope          String               @db.VarChar(300)
+  revokedById    String?              @db.VarChar(64)
+  revokedAt      DateTime?
+  revokeReason   String?              @db.VarChar(300)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@index([batchId, revokedAt])
+}
+
+/// One staged row of an import batch (plan §3.1, build item B2). Staging
+/// is parse + classify ONLY: a staged row never creates an Item and never
+/// writes a cost record — apply (B3) reads these rows after a person
+/// resolves them. File-derived text is stored verbatim as untrusted data;
+/// escaping happens at the report/render surface, never in storage.
+model PricelistImportRow {
+  id                  String            @id @default(cuid())
+  batchId             String
+  batch               PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  // 1-based row number in the source sheet; null for REMOVED diff entries.
+  rowNumber           Int?
+  section             String?           @db.VarChar(191)
+  name                String?           @db.VarChar(2000)
+  distributorPartCode String?           @db.VarChar(120)
+  normalizedMpn       String?           @db.VarChar(120)
+  dp                  Decimal?          @db.Decimal(15, 2)
+  dpRaw               String?           @db.VarChar(100)
+  checkPrice          Boolean           @default(false)
+  vatIncluded         Boolean           @default(true)
+  vatUnsure           Boolean           @default(false)
+  stockRemark         String?           @db.VarChar(300)
+  orderBasis          Boolean           @default(false)
+  leadTimeDays        Int?
+  quoteDate           DateTime?         @db.Date
+  validUntil          DateTime?         @db.Date
+  // §5.1 rule 1 at staging time: missing dates, a check_price row,
+  // VAT-unsure, or a §3.1.1(d) rejection all land the row Unpriced.
+  unpriced            Boolean           @default(false)
+  classification      PricelistRowClass
+  // For matched rows: which facts moved ("price" | "dates" | "stock" |
+  // "flags" | "record-added"). Json, small and staging-private.
+  changeKinds         Json?
+  // Staging flags for a human ("valid-until-far-future", "missing-dates", "dp-rounded").
+  flags               Json?
+  matchedItemId       String?
+  matchedItem         Item?             @relation(fields: [matchedItemId], references: [id], onDelete: Restrict)
+  // The matched Item's active state at staging time (null = no match).
+  // Matching runs against ALL Items (§3.1.1(a)(4)); this keeps an
+  // inactive match visible as inactive instead of reading as live.
+  matchedItemActive   Boolean?
+  // The previous applied record this row was diffed against, when any.
+  matchedCostRecordId String?           @db.VarChar(64)
+  // G-1 name suggestions (active Items only): [{itemId, name, kind, unit}].
+  suggestions         Json?
+  // §3.1.1(a)(3) near-matches: [{itemId, name, reason}].
+  nearMatches         Json?
+  // {kind: "in-batch" | "cross-source", ...} when classification = CONFLICT.
+  conflict            Json?
+  rejectReason        String?           @db.VarChar(300)
+  // §3.1.1(a)(6): a category SUGGESTION from the caller's section map.
+  // The importer never invents vocabulary; a person assigns at readiness.
+  suggestedCategory   String?           @db.VarChar(120)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@index([batchId, classification])
+  @@index([normalizedMpn])
+}
+
+/// Pricelist plan §5.3 (build item B6): one row per daily freshness
+/// sweep run — the run log the failure safeguard reads (no SUCCESS
+/// row for today by 06:30 PHT alerts; by 08:00 it escalates) and
+/// the banner reports from. Status/trigger are validated strings,
+/// like ItemCostRecord.status: RUNNING | SUCCESS | FAILED and
+/// SCHEDULED | MANUAL. The JSON columns carry the run's demotion
+/// detail, its alerts and its errors (§5.3 audit: time, Items
+/// checked, demoted, errors) — the same journal pattern as the
+/// import batch's applyJournal. Private: never served.
+model PricelistSweepRun {
+  id            String    @id @default(cuid())
+  // The PHT (Asia/Manila) calendar day the run belongs to, YYYY-MM-DD.
+  runDate       String    @db.VarChar(10)
+  trigger       String    @db.VarChar(16)
+  status        String    @db.VarChar(16)
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  triggeredById String    @db.VarChar(64)
+  itemsChecked  Int       @default(0)
+  itemsDemoted  Int       @default(0)
+  listsChecked  Int       @default(0)
+  demotions     Json?
+  alerts        Json?
+  errors        Json?
+  createdAt     DateTime  @default(now())
+
+  @@index([runDate])
+  @@index([status, startedAt])
 }

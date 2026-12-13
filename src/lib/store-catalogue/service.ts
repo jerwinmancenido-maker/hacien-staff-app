@@ -31,6 +31,8 @@ import { getSettingsSnapshot } from "../settings/service";
 import { CatalogueRuleError, PublishRefusal } from "./errors";
 import { toAuditPlain } from "./record-plain";
 import { SellingPrice } from "./selling-price";
+import { checkItemPriceFloor, formatPesos } from "../pricelist/floor";
+import { computePriceValidUntil, selectGoverningRecords } from "../pricelist/freshness";
 import { loadSupplierNames, publicCopyFields, scrubFields } from "./scrub";
 import { generateProductSlug, isWellFormedSlug, slugHeldByAnother, stepToFreeSlug } from "./slug";
 import { isServed, lockCatalogueEntry, lockSyncCounter, servedSkuHolderIdLocked, stampCatalogueChange } from "./stamp";
@@ -208,6 +210,19 @@ async function resolveVocabulary(tx: Tx, supplied: readonly string[] | null | un
   return vocab.length > 0 ? vocab : null;
 }
 
+/** Pricelist plan §5.1 (K5), B5: the price_valid_until horizon for a
+ * price set or re-confirmed by hand — the earliest of (set date + 15
+ * days), the next monthly refresh, and the governing supplier
+ * valid_until, over the Item's §5.1 governing set. */
+async function priceValidUntilFor(tx: Tx, itemId: string, setAt: Date): Promise<Date> {
+  const records = await tx.itemCostRecord.findMany({ where: { itemId } });
+  const batchIds = [...new Set(records.map((r) => r.batchId))];
+  const batches =
+    batchIds.length > 0 ? await tx.pricelistImportBatch.findMany({ where: { id: { in: batchIds } } }) : [];
+  const governing = selectGoverningRecords(records, batches, setAt);
+  return computePriceValidUntil(setAt, governing.map((r) => r.validUntil));
+}
+
 export class StoreCatalogueService {
   // ---------------------------------------------------------------------
   // Reads
@@ -303,6 +318,46 @@ export class StoreCatalogueService {
     if (!item) {
       blocking.push({ code: "item_missing", message: "This record has no linked Item." });
       return { blocking, warnings };
+    }
+    // The §4.7 store floor, publish half (pricelist plan B4, AT-F3):
+    // a stored public price under the CURRENT floor blocks publish.
+    // The floor can rise under a stored price (a pricier governing
+    // list lands, or the divisor setting drops), and no publish path
+    // — publish, explicit publish, unhide, the website toggle — may
+    // carry a below-floor price live. The save-time refusal lives in
+    // writeRecord; the remedy for a live below-floor price is the
+    // apply/sweep demotion, never a publish over the floor.
+    if (
+      (record.priceState === "FIRM" || record.priceState === "INDICATIVE") &&
+      record.sellingPrice != null
+    ) {
+      const floorCheck = await checkItemPriceFloor(tx, item.id, record.sellingPrice);
+      if (!floorCheck.ok) {
+        blocking.push({
+          code: "price_below_floor",
+          field: "sellingPrice",
+          message: `This price is below the store floor — the lowest public price for this product is ${formatPesos(floorCheck.floor.floorPrice)}. Raise the price to at least the floor before this can publish.`,
+        });
+      }
+    }
+    // §5.3 step 1 (pricelist plan B5, fix round PR #570 Major 3): a
+    // review-flagged record shows ON_QUOTATION until a person's review
+    // clears the flag — so it can never publish while flagged. This
+    // limb is what makes the step bind at publish time: demotion sets
+    // the flag and (for published records) sets the price aside, but
+    // an UNPUBLISHED flagged record keeps its stored price by design,
+    // and without this limb an ordinary publish carried that price
+    // live over a revoked committed source. Every publish path —
+    // publish, explicit publish, unhide, the website toggle — runs
+    // this gate, so every path inherits the limb. The pricelist
+    // restore act reads this gate for readiness and sets this one
+    // code aside: the restore IS the person's review.
+    if (record.reviewFlag) {
+      blocking.push({
+        code: "review_flag",
+        field: "reviewFlag",
+        message: "This listing is flagged for review — it stays on quotation and cannot publish until the review is finished in the pricelist review queue.",
+      });
     }
     if (!item.active) {
       blocking.push({ code: "item_inactive", message: "The product is deactivated — reactivate it before this can publish." });
@@ -559,6 +614,34 @@ export class StoreCatalogueService {
     if (priceState === "FIRM" && !can(actor, "approve")) {
       throw new CatalogueRuleError("Only an Approver can set or keep a firm price. Ask an Approver to save this record, or choose Indicative.", "priceState");
     }
+    // The §4.7 store floor, save half (pricelist plan B4, AT-F1/F2/F4):
+    // a save that SETS the price or the price state — or creates the
+    // record — may not land a FIRM/INDICATIVE price under the floor,
+    // for any actor, Approvers included; there is no override. A save
+    // that RELINKS the record to a different Item establishes the pair
+    // too (fix round, scenario hunt on PR #569): the stored price is
+    // checked against the NEW Item's floor — §4.7 admits no exception,
+    // and a published record relinked to a higher-floor Item would
+    // otherwise carry a below-floor price live without ever re-facing
+    // the publish gate. A save touching none of these (an availability
+    // flip, a copy edit) does not re-litigate a stored price: the
+    // publish gate refuses (re)publish while below floor
+    // (computeIssues), and apply/sweep demotion is the remedy for a
+    // floor that rose under a live price.
+    // ON_QUOTATION carries no price and is never floor-checked, and
+    // an Item with no governing cost records has no floor (§4.7).
+    const itemRelinked = !!existing && itemId !== existing.itemId;
+    const pricePairEstablished =
+      !existing || input.sellingPrice !== undefined || input.priceState !== undefined || itemRelinked;
+    if (pricePairEstablished && merged.itemId && priceState !== "ON_QUOTATION" && priceText != null) {
+      const floorCheck = await checkItemPriceFloor(tx, merged.itemId, new Prisma.Decimal(priceText));
+      if (!floorCheck.ok) {
+        throw new CatalogueRuleError(
+          `That price is below the store floor — the lowest public price for this product is ${formatPesos(floorCheck.floor.floorPrice)}. Raise the price to at least the floor, or choose On quotation. Nothing was changed.`,
+          "sellingPrice",
+        );
+      }
+    }
     // Slug uniqueness against live slugs and retired slugs (gate backstop
     // is the unique index; this is the friendly error at save time).
     if (merged.productSlug) {
@@ -632,6 +715,13 @@ export class StoreCatalogueService {
         action: input.auditAction ?? "create",
         after: toAuditPlain({ ...created }),
       });
+      // B5 (K5): a price set at creation carries its validity horizon.
+      if (created.itemId && created.sellingPrice != null && created.priceState !== "ON_QUOTATION") {
+        await tx.storeCatalogueItem.update({
+          where: { id: created.id },
+          data: { priceValidUntil: await priceValidUntilFor(tx, created.itemId, new Date()) },
+        });
+      }
       await stampCatalogueChange(tx, created.id);
       return tx.storeCatalogueItem.findUniqueOrThrow({ where: { id: created.id } });
     }
@@ -675,6 +765,24 @@ export class StoreCatalogueService {
       before: toAuditPlain({ ...existing }),
       after: toAuditPlain({ ...updated }),
     });
+    // B5 (K5): a save that sets or changes the price pair re-stamps
+    // the validity horizon — the save IS the price-set/re-confirm
+    // act §5.1's clock runs from. Copy-only saves never reach here
+    // (pricePairEstablished is false for them).
+    if (pricePairEstablished && updated.itemId && updated.sellingPrice != null && updated.priceState !== "ON_QUOTATION") {
+      const pvu = await priceValidUntilFor(tx, updated.itemId, new Date());
+      await tx.storeCatalogueItem.update({ where: { id: existing.id }, data: { priceValidUntil: pvu } });
+      updated = { ...updated, priceValidUntil: pvu };
+    } else if (pricePairEstablished && updated.priceValidUntil != null && (updated.sellingPrice == null || updated.priceState === "ON_QUOTATION")) {
+      // The mirror image (fix round, PR #570 Minor (e)): a save that
+      // CLEARS the price pair — to ON_QUOTATION, price nulled by the
+      // write-rule matrix — clears the horizon with it. A stale
+      // price_valid_until left on a price-less record is wrong data,
+      // and a later resurrected price must never be read against a
+      // horizon set for an earlier one.
+      await tx.storeCatalogueItem.update({ where: { id: existing.id }, data: { priceValidUntil: null } });
+      updated = { ...updated, priceValidUntil: null };
+    }
     if (isUnhideEntry) {
       // Served-set entry (review round 1, fix 6): the deciding phase —
       // counter locked last, at stamp time — re-runs the FULL publishIssues
