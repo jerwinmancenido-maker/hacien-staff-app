@@ -2872,6 +2872,11 @@ model PricelistImportBatch {
   appliedAt      DateTime?
   rolledBackById String?              @db.VarChar(64)
   rolledBackAt   DateTime?
+  // Pricelist S3 (B3): the review/apply/rollback journal — the reviewed
+  // decisions + digest, the apply effect list, the rollback record.
+  // Written atomically inside each act's transaction (§3.1.1(b));
+  // rollback reverses exactly what the apply slice lists.
+  applyJournal   Json?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 

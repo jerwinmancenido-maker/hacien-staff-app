@@ -19,5 +19,24 @@ export {
   type StageImportInput,
 } from "./import/stage";
 export { parsePricelistFile, type ColumnMapping, type ParsedRow } from "./import/parse";
+export {
+  pricelistApply,
+  PricelistApplyService,
+  canonicalDecisions,
+  decisionsDigest,
+  proposeFormulaPrice,
+  type ApplyDecisions,
+  type ApplyOptions,
+  type ApplyReport,
+  type ReviewReport,
+  type RollbackReport,
+  type RowDecision,
+} from "./apply";
+export {
+  listIngestionNotes,
+  writeIngestionNote,
+  type IngestionPriceNote,
+  type StandingIngestionNote,
+} from "./ingestion-notes";
 export { classifyRows, normalizeMpn, type ClassifiedRow } from "./import/match";
 
