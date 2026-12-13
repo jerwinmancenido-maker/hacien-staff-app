@@ -249,11 +249,21 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
         const v0 = dayMs(prev.validUntil);
         const v1 = dayMs(row.validUntil);
         const datesDiffer = q0 !== q1 || v0 !== v1;
+        // "Forward" is strict (fix round, PR #570 Major 1): BOTH dates
+        // present on both sides, neither moving backward, at least one
+        // strictly later. A date that DISAPPEARS — on the row side or
+        // the record side — is not a date that moved forward: a
+        // dateless record is Unpriced under §5.1 rule 1, so losing a
+        // date is a full change (MATCHED_CHANGED), never dates-only.
         const datesForward =
           datesDiffer &&
-          (q1 === null || q0 === null || q1 >= q0) &&
-          (v1 === null || v0 === null || v1 >= v0) &&
-          ((q1 !== null && q0 !== null && q1 > q0) || (v1 !== null && v0 !== null && v1 > v0));
+          q0 !== null &&
+          q1 !== null &&
+          v0 !== null &&
+          v1 !== null &&
+          q1 >= q0 &&
+          v1 >= v0 &&
+          (q1 > q0 || v1 > v0);
         if (datesDiffer && !datesForward) kinds.push("dates");
         if (kinds.length) {
           base.classification = "MATCHED_CHANGED";

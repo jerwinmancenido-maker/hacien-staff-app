@@ -295,3 +295,62 @@ describe("classifyRows — diff against the previous applied list", () => {
     expect(out.find((r) => r.classification === "REMOVED")).toBeUndefined();
   });
 });
+
+describe("classifyRows — fix round (PR #570 Major 1): a date DISAPPEARANCE is never dates-only", () => {
+  it("a row that drops its quote date while extending valid-until is MATCHED_CHANGED, not DATES_ONLY", () => {
+    const it1 = item({ sku: "PART-1" });
+    const prev = record({
+      itemId: it1.id,
+      dp: "100.00",
+      quoteDate: new Date("2027-01-05T00:00:00Z"),
+      validUntil: new Date("2027-01-31T00:00:00Z"),
+    });
+    const out = classifyRows({
+      ...BASE,
+      items: [it1],
+      previousRecords: [prev],
+      otherRecords: [],
+      rows: [row({ distributorPartCode: "PART-1", dpRaw: "100", quoteDate: null, validUntil: new Date("2027-03-31T00:00:00Z") })],
+    });
+    expect(out[0]!.classification).toBe("MATCHED_CHANGED");
+    expect(out[0]!.changeKinds).toContain("dates");
+  });
+
+  it("a row that drops its valid-until while moving the quote date forward is MATCHED_CHANGED, not DATES_ONLY", () => {
+    const it1 = item({ sku: "PART-1" });
+    const prev = record({
+      itemId: it1.id,
+      dp: "100.00",
+      quoteDate: new Date("2027-01-05T00:00:00Z"),
+      validUntil: new Date("2027-01-31T00:00:00Z"),
+    });
+    const out = classifyRows({
+      ...BASE,
+      items: [it1],
+      previousRecords: [prev],
+      otherRecords: [],
+      rows: [row({ distributorPartCode: "PART-1", dpRaw: "100", quoteDate: new Date("2027-01-20T00:00:00Z"), validUntil: null })],
+    });
+    expect(out[0]!.classification).toBe("MATCHED_CHANGED");
+    expect(out[0]!.changeKinds).toContain("dates");
+  });
+
+  it("a date moving BACKWARD is MATCHED_CHANGED (confirming the pre-fix reading still holds)", () => {
+    const it1 = item({ sku: "PART-1" });
+    const prev = record({
+      itemId: it1.id,
+      dp: "100.00",
+      quoteDate: new Date("2027-01-05T00:00:00Z"),
+      validUntil: new Date("2027-01-31T00:00:00Z"),
+    });
+    const out = classifyRows({
+      ...BASE,
+      items: [it1],
+      previousRecords: [prev],
+      otherRecords: [],
+      rows: [row({ distributorPartCode: "PART-1", dpRaw: "100", quoteDate: new Date("2026-12-20T00:00:00Z") })],
+    });
+    expect(out[0]!.classification).toBe("MATCHED_CHANGED");
+    expect(out[0]!.changeKinds).toContain("dates");
+  });
+});

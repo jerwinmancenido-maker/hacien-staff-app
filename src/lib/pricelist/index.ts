@@ -1,5 +1,40 @@
 export { PricelistRuleError } from "./errors";
 export {
+  classifyCostRecord,
+  classifyItemFreshness,
+  computePriceValidUntil,
+  isBusinessDay,
+  itemStateFor,
+  k6Deadline,
+  loadItemFreshness,
+  nextMonthlyRefreshDate,
+  pricelistFreshness,
+  readHolidayYmds,
+  selectGoverningRecords,
+  subtractBusinessDays,
+  type FreshnessBatchInput,
+  type FreshnessRecordInput,
+  type FreshnessState,
+  type ItemFreshness,
+  type ItemFreshnessInput,
+  type LoadedItemFreshness,
+  type MappedPriceState,
+} from "./freshness";
+export { demoteBatchDependents, type BatchDemotionResult } from "./demotion";
+export {
+  pricelistRestore,
+  PricelistRestoreService,
+  type RestoreDecision,
+  type RestoredItem,
+  type ReviewQueueRow,
+} from "./restore";
+export {
+  pricelistConfirm,
+  PricelistConfirmService,
+  type ConfirmSurfaceItem,
+  type ConfirmSurfaceRow,
+} from "./confirm";
+export {
   committedSourceDesignations,
   CommittedSourceDesignationService,
   type DesignationInput,
@@ -25,6 +60,7 @@ export {
   canonicalDecisions,
   decisionsDigest,
   proposeFormulaPrice,
+  type AffectedDetailEntry,
   type ApplyDecisions,
   type ApplyOptions,
   type ApplyReport,
