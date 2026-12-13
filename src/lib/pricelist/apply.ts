@@ -1,0 +1,1080 @@
+// Pricelist plan S3 (build item B3) — apply + rollback of a staged batch.
+//
+// B2 stages a distributor list (parse / classify / diff only). B3 is the
+// write half, and it is person-confirmed end to end (§2, §3.1.1(b)):
+//
+//   reviewBatch   — an admin records the per-row decisions for a STAGED
+//                   batch. The decisions are stored in the batch's apply
+//                   journal under a sha256 digest; §3.1.1(c): two batches
+//                   for the same supplier + brand cannot be REVIEWED at
+//                   once. Review writes no Items, no cost records, no
+//                   catalogue fields.
+//   applyBatch    — runs EXACTLY the reviewed decision set (the digest
+//                   must match) in ONE transaction per batch: Item
+//                   creation for confirmed candidates, ItemCostRecord
+//                   writes with supersede/retire per §3.1.1, the G-2
+//                   catalogue attach under its fences (typed-product
+//                   plan §11), and the §3.1.2 affected computation with
+//                   same-transaction flag + demotion of affected
+//                   published Items (AT-A6). Guards: ordering (AT-A3),
+//                   same-hash / double-apply (AT-A4), designation-read
+//                   for FIRM (§3.3 — READ ONLY: designations are written
+//                   only through ./designations, the S1 funnel).
+//   rollbackBatch — a data-preserving status act (§3.1.1(b)): reverses
+//                   the journal's effects in reverse order — created
+//                   records retire, superseded/retired records return to
+//                   ACTIVE, dates restore, a fresh-record attach reverses
+//                   only if nobody has touched the price since — then
+//                   re-runs the affected computation (rollback-affected
+//                   Items flag, published ones demote). Items a person
+//                   created are NOT deleted; notes stand (audit history).
+//                   LIFO: a newer applied batch for the same list must
+//                   be rolled back first.
+//
+// Service + CLI only (scripts/apply-pricelist.mts). The bulk-confirm
+// screen and the §3.1.2 review-and-restore screen are later UI work;
+// the decision API + the affected-Items report are the surface they
+// will use. The carried B3 confirm-surface duty (the suggested Item's
+// kind/unit stays visible to the confirming person) is carried by the
+// staged rows themselves: `suggestions` already stores
+// {itemId, name, brand, kind, unit} per row (B2), and the decisions a
+// person files are validated against exactly those suggestions.
+//
+// The full §5.1 freshness classifier is B5: the affected computation
+// here compares governing-set membership, governing DP, formula price
+// and the VAT/order-basis flag set — the §3.1.2 definition minus the
+// §5.1 state term, which lands with the classifier (AT-S1 re-pins it).
+// The §4.7 floor is B4; the daily sweep is B6. Neither lives here.
+
+import { createHash } from "node:crypto";
+import {
+  Prisma,
+  type Item,
+  type PricelistImportRow,
+  type StoreCatalogueItem,
+  type StorePriceState,
+} from "@prisma/client";
+import { writeAudit } from "../audit";
+import { db, type Tx } from "../db";
+import { findDuplicateNames } from "../duplicates";
+import { can } from "../permissions";
+import { catalogMatchKey, normalizeCatalogText } from "../quotes/catalog-resolution";
+import { duplicatePairKey, loadReviewedDuplicatePairs } from "../services/item-duplicates";
+import { lockCatalogueEntry, stampCatalogueChange } from "../store-catalogue/stamp";
+import type { PricelistActor } from "./designations";
+import { PricelistRuleError } from "./errors";
+import { writeIngestionNote } from "./ingestion-notes";
+import { normalizeMpn } from "./import/match";
+import { setReviewFlag } from "./review-flag";
+
+/** One row's person decision. Every actionable staged row needs exactly
+ * one; the set is reviewed as a whole and applied as a whole. */
+export type RowDecision = {
+  rowId: string;
+  action: "apply" | "skip";
+  /** SUGGESTED_MATCH (and NEAR_MATCH, alternatively to createItem): the
+   * suggested Item to attach to — must be one of the row's suggestions. */
+  attachToItemId?: string;
+  /** CANDIDATE (and NEAR_MATCH / unresolved-conflict winners): create
+   * the Item with these facts. `unit` is required; name defaults to the
+   * row's name, kind to GOODS, brand to the batch's vendor brand. */
+  createItem?: { name?: string; unit: string; kind?: "GOODS" | "SERVICES"; brand?: string };
+  /** A person's explicit firm decision for this row's Item (§3.3):
+   * lands only when the batch carries an ACTIVE committed-source
+   * designation at apply time and the applier holds `approve`. */
+  firm?: boolean;
+};
+
+export type ApplyDecisions = { rows: RowDecision[] };
+
+export type ReviewReport = {
+  batchId: string;
+  status: "REVIEWED" | "DRY_RUN";
+  digest: string;
+  decidedRows: number;
+};
+
+export type ApplyReport = {
+  batchId: string;
+  status: "APPLIED" | "DRY_RUN";
+  recordsCreated: number;
+  recordsSuperseded: number;
+  recordsRetired: number;
+  itemsCreated: number;
+  affectedItemIds: string[];
+  demotedItemIds: string[];
+  attachedItemIds: string[];
+  notedItemIds: string[];
+};
+
+export type RollbackReport = {
+  batchId: string;
+  status: "ROLLED_BACK";
+  affectedItemIds: string[];
+  warnings: string[];
+};
+
+export type ApplyOptions = {
+  /** The §5.1 date screen's "today" (date-only). Injectable for tests. */
+  today?: Date;
+  /** Run the whole apply inside the transaction, then roll it back:
+   * the report is real, nothing persists. */
+  dryRun?: boolean;
+  /** AT-A1 fault-injection seam (tests only): throw after this many
+   * processed apply-rows, mid-transaction. */
+  failAfterEffects?: number;
+};
+
+type PriceTriple = { sellingPrice: string | null; priceState: string; specSource: string | null };
+
+type JournalEffect =
+  | { type: "item-created"; itemId: string }
+  | { type: "record-created"; recordId: string; itemId: string }
+  | { type: "record-superseded"; recordId: string; itemId: string; priorStatus: string }
+  | { type: "record-retired"; recordId: string; itemId: string; priorStatus: string }
+  | { type: "record-dates"; recordId: string; itemId: string; priorQuoteDate: string | null; priorValidUntil: string | null }
+  | { type: "attach"; recordId: string; itemId: string; before: PriceTriple; after: PriceTriple }
+  | { type: "note"; itemId: string };
+
+type ApplyJournal = {
+  review?: { digest: string; decisions: RowDecision[]; reviewedById: string; reviewedAt: string };
+  apply?: {
+    appliedById: string;
+    appliedAt: string;
+    effects: JournalEffect[];
+    affectedItemIds: string[];
+    demotedItemIds: string[];
+  };
+  rollback?: { rolledBackById: string; rolledBackAt: string; affectedItemIds: string[]; warnings: string[] };
+};
+
+function requireAdmin(actor: PricelistActor): void {
+  if (!can(actor, "manage_settings")) {
+    throw new PricelistRuleError("Only an admin can review, apply or roll back a pricelist batch.");
+  }
+}
+
+/** Lock the batch row itself (FOR UPDATE) — the serialisation point for
+ * every apply-side write on that batch. Mirrors the designation
+ * service's lock (B1 code is not touched). */
+async function lockBatchRow(tx: Tx, batchId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT \`id\` FROM \`PricelistImportBatch\` WHERE \`id\` = ${batchId} FOR UPDATE`;
+  return rows.length > 0;
+}
+
+function dayMs(d: Date | null): number | null {
+  return d === null ? null : Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/** §4.1: selling price = DP ÷ 0.78, rounded UP to the next ₱10. */
+export function proposeFormulaPrice(dp: Prisma.Decimal | null): Prisma.Decimal | null {
+  if (dp === null) return null;
+  return dp.div("0.78").div(10).ceil().mul(10);
+}
+
+/** The canonical form of a decision set: fixed key order, rows sorted
+ * by row id — so the digest binds the CONTENT of the reviewed set,
+ * never its presentation. */
+export function canonicalDecisions(decisions: ApplyDecisions): string {
+  const rows = decisions.rows
+    .map((d) => ({
+      rowId: d.rowId,
+      action: d.action,
+      attachToItemId: d.attachToItemId ?? null,
+      createItem: d.createItem
+        ? {
+            name: d.createItem.name ?? null,
+            unit: d.createItem.unit,
+            kind: d.createItem.kind ?? null,
+            brand: d.createItem.brand ?? null,
+          }
+        : null,
+      firm: d.firm === true,
+    }))
+    .sort((a, b) => a.rowId.localeCompare(b.rowId));
+  return JSON.stringify(rows);
+}
+
+export function decisionsDigest(decisions: ApplyDecisions): string {
+  return createHash("sha256").update(canonicalDecisions(decisions)).digest("hex");
+}
+
+function tripleOf(record: StoreCatalogueItem): PriceTriple {
+  return {
+    sellingPrice: record.sellingPrice?.toFixed(2) ?? null,
+    priceState: record.priceState,
+    specSource: record.specSource,
+  };
+}
+
+/** The G-2 fresh-attach predicate (typed-product plan §11): a catalogue
+ * record is fresh exactly when all three price fields are untouched. */
+function isFreshRecord(record: StoreCatalogueItem): boolean {
+  return record.sellingPrice === null && record.priceState === "ON_QUOTATION" && record.specSource === null;
+}
+
+/** match.ts's brand scope, mirrored (it is not exported there): an Item
+ * with no brand is in scope for every list; otherwise the normalised
+ * brands must agree. */
+function brandInScope(itemBrand: string | null, batchBrand: string): boolean {
+  if (!itemBrand || !batchBrand) return true;
+  return normalizeCatalogText(itemBrand) === normalizeCatalogText(batchBrand);
+}
+
+function byCreation(a: Item, b: Item): number {
+  return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+}
+
+type ItemSnapshot = {
+  recordIds: string[];
+  governingDp: string | null;
+  formulaPrice: string | null;
+  flagsKey: string;
+};
+
+/** The §3.1.2 governing view of one Item: its ACTIVE cost records, the
+ * governing DP (the highest DP among records passing the §5.1
+ * record-level date screen — both dates present, not past valid-until,
+ * quote no older than 45 days), the §4.1 formula price on it, and the
+ * VAT-unsure / order-basis flag set. */
+async function snapshotItem(tx: Tx, itemId: string, today: Date): Promise<ItemSnapshot> {
+  const records = await tx.itemCostRecord.findMany({ where: { itemId, status: "ACTIVE" } });
+  const todayMs = dayMs(today)!;
+  let governing: Prisma.Decimal | null = null;
+  for (const r of records) {
+    if (!r.quoteDate || !r.validUntil) continue;
+    if (dayMs(r.validUntil)! < todayMs) continue;
+    const age = todayMs - dayMs(r.quoteDate)!;
+    if (age < 0 || age > 45 * 86_400_000) continue;
+    if (!governing || r.dp.greaterThan(governing)) governing = r.dp;
+  }
+  const flags = [...new Set(records.map((r) => `${r.vatUnsure ? 1 : 0}/${r.orderBasis ? 1 : 0}`))].sort().join(",");
+  return {
+    recordIds: records.map((r) => r.id).sort(),
+    governingDp: governing?.toFixed(2) ?? null,
+    formulaPrice: governing ? proposeFormulaPrice(governing)!.toFixed(2) : null,
+    flagsKey: flags,
+  };
+}
+
+function snapshotsDiffer(a: ItemSnapshot, b: ItemSnapshot): boolean {
+  return (
+    a.recordIds.join(",") !== b.recordIds.join(",") ||
+    a.governingDp !== b.governingDp ||
+    a.formulaPrice !== b.formulaPrice ||
+    a.flagsKey !== b.flagsKey
+  );
+}
+
+function validateCreateItem(decision: RowDecision, row: PricelistImportRow): void {
+  const create = decision.createItem;
+  if (!create) {
+    throw new PricelistRuleError(
+      `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) creates a product — the decision must say how (createItem with a unit).`,
+      "decisions",
+    );
+  }
+  if (!create.unit?.trim()) {
+    throw new PricelistRuleError("A created product needs a unit (pc, box, lot…).", "decisions");
+  }
+  if (create.unit.trim().length > 30) {
+    throw new PricelistRuleError("That unit is too long to store (over 30 characters).", "decisions");
+  }
+  const name = (create.name ?? row.name ?? "").trim();
+  if (!name) {
+    throw new PricelistRuleError("A created product needs a name — the row has none and the decision gives none.", "decisions");
+  }
+  if (name.length > 191) {
+    throw new PricelistRuleError(
+      `The product name "${name.slice(0, 40)}…" is over 191 characters — give a shorter name in the decision.`,
+      "decisions",
+    );
+  }
+}
+
+/** Validate a decision set against the staged rows. Returns the
+ * decisions by row id. Conflicts are NEVER auto-picked (§2): an
+ * in-batch conflict pair may not both be applied — the person's winner
+ * declaration is the apply on the conflict row itself. */
+function validateDecisions(rows: PricelistImportRow[], decisions: ApplyDecisions): Map<string, RowDecision> {
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const byRow = new Map<string, RowDecision>();
+  for (const d of decisions.rows) {
+    if (!rowById.has(d.rowId)) {
+      throw new PricelistRuleError("A decision names a row that is not in this batch — reload the staged list.", "decisions");
+    }
+    if (byRow.has(d.rowId)) {
+      throw new PricelistRuleError("One row carries two decisions — give each row exactly one.", "decisions");
+    }
+    byRow.set(d.rowId, d);
+  }
+  for (const row of rows) {
+    const decision = byRow.get(row.id);
+    if (row.classification === "MATCHED_UNCHANGED") continue; // nothing to decide; apply is a no-op
+    if (!decision) {
+      throw new PricelistRuleError(
+        `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) has no decision — every row must be decided before review.`,
+        "decisions",
+      );
+    }
+    if (row.classification === "REJECTED") {
+      if (decision.action !== "skip") {
+        throw new PricelistRuleError(
+          `Row ${row.rowNumber ?? "?"} was rejected at staging (${row.rejectReason ?? "not usable"}) — it can only be skipped.`,
+          "decisions",
+        );
+      }
+      continue;
+    }
+    if (decision.action !== "apply") continue;
+    switch (row.classification) {
+      case "CANDIDATE":
+        validateCreateItem(decision, row);
+        break;
+      case "SUGGESTED_MATCH": {
+        const allowed = ((row.suggestions as { itemId: string }[] | null) ?? []).map((s) => s.itemId);
+        if (!decision.attachToItemId || !allowed.includes(decision.attachToItemId)) {
+          throw new PricelistRuleError(
+            `Row ${row.rowNumber ?? "?"} is a suggested match — the decision must attach it to one of the suggested products.`,
+            "decisions",
+          );
+        }
+        break;
+      }
+      case "NEAR_MATCH": {
+        const allowed = ((row.nearMatches as { itemId: string }[] | null) ?? []).map((s) => s.itemId);
+        if (decision.attachToItemId) {
+          if (!allowed.includes(decision.attachToItemId)) {
+            throw new PricelistRuleError(
+              `Row ${row.rowNumber ?? "?"} is a near-match — the decision must attach it to one of the listed near-matches, or create the product.`,
+              "decisions",
+            );
+          }
+        } else {
+          validateCreateItem(decision, row);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  // In-batch conflict groups: the first row and its conflict row may
+  // not both apply — one winner, declared by the person (§2).
+  for (const row of rows) {
+    if (row.classification !== "CONFLICT") continue;
+    const conflict = row.conflict as { kind?: string; firstRowNumber?: number } | null;
+    if (conflict?.kind !== "in-batch" || conflict.firstRowNumber === undefined) continue;
+    const first = rows.find((r) => r.rowNumber === conflict.firstRowNumber);
+    if (!first) {
+      throw new PricelistRuleError("A conflict row names a first row that is not in this batch — re-stage the list.", "decisions");
+    }
+    const firstDecision = byRow.get(first.id);
+    const conflictDecision = byRow.get(row.id);
+    if (firstDecision?.action === "apply" && conflictDecision?.action === "apply") {
+      throw new PricelistRuleError(
+        `Rows ${first.rowNumber} and ${row.rowNumber} carry the same part number at different prices — apply only the winning row; the other must be skipped. A conflict is never auto-picked.`,
+        "decisions",
+      );
+    }
+    // A winning conflict row with no staged match resolves like a
+    // candidate at apply; when it creates, the decision must say how.
+    if (conflictDecision?.action === "apply" && conflictDecision.createItem) {
+      validateCreateItem(conflictDecision, row);
+    }
+  }
+  return byRow;
+}
+
+class DryRunSentinel extends Error {
+  constructor() {
+    super("dry run");
+    this.name = "DryRunSentinel";
+  }
+}
+
+export class PricelistApplyService {
+  /** Record the person's decisions for a STAGED batch (§3.1.1(b),(c)).
+   * The batch becomes REVIEWED under the decisions digest; apply later
+   * runs exactly this set. */
+  async reviewBatch(
+    batchId: string,
+    decisions: ApplyDecisions,
+    actor: PricelistActor,
+    opts: { dryRun?: boolean } = {},
+  ): Promise<ReviewReport> {
+    requireAdmin(actor);
+    const batch = await db.pricelistImportBatch.findUnique({ where: { id: batchId } });
+    if (!batch) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    if (batch.status !== "STAGED") {
+      throw new PricelistRuleError("Only a staged list can be reviewed — this one has already moved on.", "batchId");
+    }
+    const rows = await db.pricelistImportRow.findMany({
+      where: { batchId },
+      orderBy: [{ rowNumber: "asc" }, { createdAt: "asc" }],
+    });
+    validateDecisions(rows, decisions);
+    const digest = decisionsDigest(decisions);
+    if (opts.dryRun) return { batchId, status: "DRY_RUN", digest, decidedRows: decisions.rows.length };
+    await db.$transaction(
+      async (tx) => {
+        await lockBatchRow(tx, batchId);
+        const fresh = await tx.pricelistImportBatch.findUnique({ where: { id: batchId } });
+        if (!fresh || fresh.status !== "STAGED") {
+          throw new PricelistRuleError("This list changed while it was being reviewed — reload and review again.", "batchId");
+        }
+        // §3.1.1(c): two batches for the same supplier + brand cannot be
+        // in "reviewed" at once — re-checked under the batch lock.
+        const rival = await tx.pricelistImportBatch.findFirst({
+          where: { supplierCode: fresh.supplierCode, vendorBrand: fresh.vendorBrand, status: "REVIEWED", id: { not: batchId } },
+        });
+        if (rival) {
+          throw new PricelistRuleError(
+            "Another list for this supplier and brand is already reviewed and waiting to apply — apply it or roll it back first.",
+            "batchId",
+          );
+        }
+        const journal: ApplyJournal = {
+          review: { digest, decisions: decisions.rows, reviewedById: actor.id, reviewedAt: new Date().toISOString() },
+        };
+        await tx.pricelistImportBatch.update({
+          where: { id: batchId },
+          data: { status: "REVIEWED", applyJournal: journal as Prisma.InputJsonValue },
+        });
+        await writeAudit(tx, {
+          userId: actor.id,
+          entityType: "PricelistImportBatch",
+          entityId: batchId,
+          action: "update",
+          before: { status: "STAGED" },
+          after: { status: "REVIEWED", decisionsDigest: digest },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    return { batchId, status: "REVIEWED", digest, decidedRows: decisions.rows.length };
+  }
+
+  /** Apply the reviewed decision set — one transaction per batch
+   * (§3.1.1(b)). See the file header for the full act. */
+  async applyBatch(
+    batchId: string,
+    decisions: ApplyDecisions,
+    actor: PricelistActor,
+    opts: ApplyOptions = {},
+  ): Promise<ApplyReport> {
+    requireAdmin(actor);
+    const today = opts.today ?? new Date();
+    let report: ApplyReport | null = null;
+    try {
+      await db.$transaction(
+        async (tx) => {
+          report = await this.applyInTx(tx, batchId, decisions, actor, today, opts);
+          if (opts.dryRun) throw new DryRunSentinel();
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 120_000, maxWait: 10_000 },
+      );
+    } catch (err) {
+      if (err instanceof DryRunSentinel && report) return { ...report, status: "DRY_RUN" };
+      throw err;
+    }
+    return report!;
+  }
+
+  private async applyInTx(
+    tx: Tx,
+    batchId: string,
+    decisions: ApplyDecisions,
+    actor: PricelistActor,
+    today: Date,
+    opts: ApplyOptions,
+  ): Promise<ApplyReport> {
+    const exists = await lockBatchRow(tx, batchId);
+    if (!exists) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    const batch = await tx.pricelistImportBatch.findUniqueOrThrow({ where: { id: batchId } });
+    if (batch.status === "APPLIED") {
+      throw new PricelistRuleError(
+        "This list is already applied — the same file cannot be applied twice. Roll it back before applying anything over it.",
+        "batchId",
+      );
+    }
+    if (batch.status !== "REVIEWED") {
+      throw new PricelistRuleError("Review this list before applying it — apply only runs the decisions a person reviewed.", "batchId");
+    }
+    const journal = (batch.applyJournal as ApplyJournal | null) ?? {};
+    if (!journal.review) throw new PricelistRuleError("This list has no recorded review — review it first.", "batchId");
+    if (decisionsDigest(decisions) !== journal.review.digest) {
+      throw new PricelistRuleError(
+        "These decisions are not the reviewed set — apply runs exactly what was reviewed. Review the changed decisions first.",
+        "decisions",
+      );
+    }
+    // Ordering guard (§3.1.1(c), AT-A3): an older list is refused over a
+    // newer applied one for the same supplier + brand.
+    const latestApplied = await tx.pricelistImportBatch.findFirst({
+      where: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand, status: "APPLIED", id: { not: batchId } },
+      orderBy: [{ listDate: "desc" }, { appliedAt: "desc" }],
+    });
+    if (latestApplied && dayMs(latestApplied.listDate)! > dayMs(batch.listDate)!) {
+      throw new PricelistRuleError(
+        `A newer list for this supplier and brand (${latestApplied.sourceFileName}) is already applied — roll it back before applying this older one.`,
+        "batchId",
+      );
+    }
+    // Same-hash pin (AT-A4): no other APPLIED batch may carry this
+    // batch's file hash (the unique index already makes a second batch
+    // with the hash impossible; this is the apply-time pin of the rule).
+    const hashTwin = await tx.pricelistImportBatch.findFirst({
+      where: { sourceFileHash: batch.sourceFileHash, status: "APPLIED", id: { not: batchId } },
+    });
+    if (hashTwin) {
+      throw new PricelistRuleError(`This file is a duplicate of batch ${hashTwin.id}, which is already applied.`, "batchId");
+    }
+
+    const rows = await tx.pricelistImportRow.findMany({ where: { batchId } });
+    const orderedRows = [...rows].sort(
+      (a, b) => (a.rowNumber ?? Number.MAX_SAFE_INTEGER) - (b.rowNumber ?? Number.MAX_SAFE_INTEGER) || a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    const decisionByRow = validateDecisions(orderedRows, decisions);
+
+    // Designation state is READ here, under the apply transaction, with
+    // the designation service's own discipline (the batch's live,
+    // unrevoked designation). It is never written from this module —
+    // the S1 funnel: designations are written only via ./designations.
+    const designation = await tx.committedSourceDesignation.findFirst({
+      where: { batchId, revokedAt: null },
+      orderBy: { designatedAt: "desc" },
+    });
+    const anyFirm = orderedRows.some((r) => {
+      const d = decisionByRow.get(r.id);
+      return d?.action === "apply" && d.firm === true;
+    });
+    if (anyFirm && !designation) {
+      throw new PricelistRuleError(
+        "A firm price needs this list to be a designated committed source first (§3.3) — record the designation, or apply without the firm decision.",
+        "firm",
+      );
+    }
+    if (anyFirm && !can(actor, "approve")) {
+      throw new PricelistRuleError("Only an Approver can set a firm price (§3.3).", "firm");
+    }
+
+    const specSource = `pricelist:${batch.supplierCode}:${batchId}`;
+    const allItems = await tx.item.findMany();
+    const activeByKey = new Map<string, Item[]>();
+    for (const item of allItems) {
+      if (!item.active) continue;
+      const key = catalogMatchKey(item.name, item.kind, item.unit);
+      const list = activeByKey.get(key) ?? [];
+      list.push(item);
+      activeByKey.set(key, list);
+    }
+    for (const list of activeByKey.values()) list.sort(byCreation);
+    const reviewedPairs = await loadReviewedDuplicatePairs(tx);
+
+    const effects: JournalEffect[] = [];
+    const snapshots = new Map<string, ItemSnapshot>();
+    const touchedOrder: string[] = [];
+    const receivedNewRecord = new Set<string>();
+    const firmByItem = new Map<string, boolean>();
+    let recordsCreated = 0;
+    let recordsSuperseded = 0;
+    let recordsRetired = 0;
+    let itemsCreated = 0;
+
+    const ensureSnapshot = async (itemId: string): Promise<void> => {
+      if (!snapshots.has(itemId)) {
+        snapshots.set(itemId, await snapshotItem(tx, itemId, today));
+        touchedOrder.push(itemId);
+      }
+    };
+
+    const currentLineageRecord = async (itemId: string) =>
+      tx.itemCostRecord.findFirst({
+        where: { itemId, status: "ACTIVE", batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand } },
+        orderBy: { createdAt: "desc" },
+      });
+
+    /** The candidate path: G-2's pre-create exact match first (ACTIVE
+     * Items only, the §1 key) — a hit attaches, never duplicates. */
+    const resolveOrCreateItem = async (row: PricelistImportRow, decision: RowDecision): Promise<Item> => {
+      const create = decision.createItem;
+      if (!create) {
+        throw new PricelistRuleError(
+          `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) needs a product — the decision must say how to create it.`,
+          "decisions",
+        );
+      }
+      const name = (create.name ?? row.name ?? "").trim();
+      const kind = create.kind ?? "GOODS";
+      const unit = create.unit.trim();
+      const key = catalogMatchKey(name, kind, unit);
+      const hits = activeByKey.get(key) ?? [];
+      if (hits.length) {
+        const target = hits[0]!;
+        const others = hits.slice(1).filter((m) => !reviewedPairs.has(duplicatePairKey(target.id, m.id)));
+        if (others.length) {
+          await writeAudit(tx, {
+            userId: actor.id,
+            entityType: "Item",
+            entityId: target.id,
+            action: "update",
+            after: {
+              possibleDuplicateOf: others.map((m) => ({ id: m.id, name: m.name })),
+              possibleDuplicateSource: { ingestionBatchId: batchId },
+            },
+          });
+        }
+        return target;
+      }
+      const sku =
+        row.distributorPartCode && row.distributorPartCode.trim().length <= 60 ? row.distributorPartCode.trim() : null;
+      const created = await tx.item.create({
+        data: {
+          name,
+          brand: create.brand ?? batch.vendorBrand,
+          kind,
+          unit,
+          sku,
+          details: null,
+          // G-2: never Item.defaultUnitPrice — a cost is not a price.
+          defaultUnitPrice: null,
+          active: true,
+        },
+      });
+      itemsCreated += 1;
+      effects.push({ type: "item-created", itemId: created.id });
+      allItems.push(created);
+      const list = activeByKey.get(key) ?? [];
+      list.push(created);
+      list.sort(byCreation);
+      activeByKey.set(key, list);
+      // G-3: flag near-name duplicates on the create audit, with this
+      // batch as the marker's source (mirrors the quote path's shape).
+      const near = await findDuplicateNames(tx, "item", created.name, created.id);
+      const flagged = near.filter((m) => !reviewedPairs.has(duplicatePairKey(created.id, m.id)));
+      await writeAudit(tx, {
+        userId: actor.id,
+        entityType: "Item",
+        entityId: created.id,
+        action: "create",
+        after: {
+          ...created,
+          ...(flagged.length
+            ? {
+                possibleDuplicateOf: flagged.map((m) => ({ id: m.id, name: m.name })),
+                possibleDuplicateSource: { ingestionBatchId: batchId },
+              }
+            : {}),
+        },
+      });
+      return created;
+    };
+
+    const resolveTargetItem = async (row: PricelistImportRow, decision: RowDecision): Promise<Item> => {
+      const byId = async (itemId: string | null | undefined): Promise<Item> => {
+        const item = itemId ? await tx.item.findUnique({ where: { id: itemId } }) : null;
+        if (!item) {
+          throw new PricelistRuleError(
+            `Row ${row.rowNumber ?? "?"} points at a product that no longer exists — re-stage the list.`,
+            "decisions",
+          );
+        }
+        return item;
+      };
+      switch (row.classification) {
+        case "MATCHED_CHANGED":
+        case "DATES_ONLY":
+        case "REMOVED":
+          return byId(row.matchedItemId);
+        case "SUGGESTED_MATCH":
+          return byId(decision.attachToItemId);
+        case "NEAR_MATCH":
+          return decision.attachToItemId ? byId(decision.attachToItemId) : resolveOrCreateItem(row, decision);
+        case "CANDIDATE":
+          return resolveOrCreateItem(row, decision);
+        case "CONFLICT": {
+          if (row.matchedItemId) return byId(row.matchedItemId); // cross-source winner
+          // In-batch winner: resolve the way staging would have for the
+          // first row — the brand-scoped normalised-MPN match.
+          if (row.normalizedMpn) {
+            const candidates = allItems
+              .filter((it) => it.sku && brandInScope(it.brand, batch.vendorBrand) && normalizeMpn(it.sku) === row.normalizedMpn)
+              .sort(byCreation);
+            if (candidates.length) return candidates[0]!;
+          }
+          return resolveOrCreateItem(row, decision);
+        }
+        default:
+          throw new PricelistRuleError(`Row ${row.rowNumber ?? "?"} cannot be applied (class ${row.classification}).`, "decisions");
+      }
+    };
+
+    let processed = 0;
+    for (const row of orderedRows) {
+      const decision = decisionByRow.get(row.id);
+      if (!decision || decision.action !== "apply") continue;
+      if (row.classification === "MATCHED_UNCHANGED" || row.classification === "REJECTED") {
+        processed += 1;
+        continue;
+      }
+      const item = await resolveTargetItem(row, decision);
+      await ensureSnapshot(item.id);
+      if (row.classification === "DATES_ONLY") {
+        const current = await currentLineageRecord(item.id);
+        if (!current) {
+          throw new PricelistRuleError(
+            "A dates-only row's cost record is no longer the active one — the list changed since staging. Re-stage before applying.",
+            "batchId",
+          );
+        }
+        effects.push({
+          type: "record-dates",
+          recordId: current.id,
+          itemId: item.id,
+          priorQuoteDate: current.quoteDate?.toISOString() ?? null,
+          priorValidUntil: current.validUntil?.toISOString() ?? null,
+        });
+        await tx.itemCostRecord.update({
+          where: { id: current.id },
+          data: { quoteDate: row.quoteDate, validUntil: row.validUntil },
+        });
+      } else if (row.classification === "REMOVED") {
+        const current = await currentLineageRecord(item.id);
+        if (current) {
+          await tx.itemCostRecord.update({ where: { id: current.id }, data: { status: "RETIRED" } });
+          effects.push({ type: "record-retired", recordId: current.id, itemId: item.id, priorStatus: "ACTIVE" });
+          recordsRetired += 1;
+        }
+      } else {
+        // Record-writing classes: MATCHED_CHANGED, SUGGESTED_MATCH,
+        // NEAR_MATCH, CANDIDATE, CONFLICT.
+        const current = await currentLineageRecord(item.id);
+        if (current) {
+          await tx.itemCostRecord.update({ where: { id: current.id }, data: { status: "SUPERSEDED" } });
+          effects.push({ type: "record-superseded", recordId: current.id, itemId: item.id, priorStatus: "ACTIVE" });
+          recordsSuperseded += 1;
+        }
+        if (row.dp !== null) {
+          const created = await tx.itemCostRecord.create({
+            data: {
+              itemId: item.id,
+              batchId,
+              supplierCode: batch.supplierCode,
+              distributorPartCode: row.distributorPartCode,
+              normalizedMpn: row.normalizedMpn ?? "",
+              dp: row.dp,
+              vatIncluded: row.vatIncluded,
+              vatUnsure: row.vatUnsure,
+              stockRemark: row.stockRemark,
+              orderBasis: row.orderBasis,
+              leadTimeDays: row.leadTimeDays,
+              quoteDate: row.quoteDate,
+              validUntil: row.validUntil,
+              status: "ACTIVE",
+              createdById: actor.id,
+            },
+          });
+          effects.push({ type: "record-created", recordId: created.id, itemId: item.id });
+          recordsCreated += 1;
+          receivedNewRecord.add(item.id);
+        }
+        // An unpriced row supersedes without replacement (dp is
+        // non-nullable on the record): the Item loses its priced record.
+        if (decision.firm === true) firmByItem.set(item.id, true);
+      }
+      processed += 1;
+      if (opts.failAfterEffects !== undefined && processed >= opts.failAfterEffects) {
+        throw new Error(`Fault injected after ${processed} row effect(s) (AT-A1 test seam).`);
+      }
+    }
+
+    // §3.1.2 affected computation + the catalogue phase, per touched
+    // Item, still inside the one transaction.
+    const affectedItemIds: string[] = [];
+    const demotedItemIds: string[] = [];
+    const attachedItemIds: string[] = [];
+    const notedItemIds: string[] = [];
+    const stampIds: string[] = [];
+    for (const itemId of touchedOrder) {
+      const before = snapshots.get(itemId)!;
+      const after = await snapshotItem(tx, itemId, today);
+      const affected = snapshotsDiffer(before, after);
+      if (affected) affectedItemIds.push(itemId);
+      const item = await tx.item.findUnique({ where: { id: itemId } });
+      if (!item || !item.active) continue; // G-2: catalogue acts are active-only
+      const record = await tx.storeCatalogueItem.findUnique({ where: { itemId } });
+      let demoted = false;
+      if (record && affected) {
+        await lockCatalogueEntry(tx, record.id);
+        await setReviewFlag(tx, record.id, batchId);
+        stampIds.push(record.id);
+        if (record.publishedAt && record.priceState !== "ON_QUOTATION") {
+          // AT-A6: demote in the same transaction — while the review is
+          // pending the Item shows ON_QUOTATION, never a stale price.
+          const updated = await tx.storeCatalogueItem.update({
+            where: { id: record.id },
+            data: { priceState: "ON_QUOTATION", sellingPrice: null },
+          });
+          await writeAudit(tx, {
+            userId: actor.id,
+            entityType: "StoreCatalogueItem",
+            entityId: record.id,
+            action: "update",
+            before: tripleOf(record),
+            after: tripleOf(updated),
+          });
+          demotedItemIds.push(itemId);
+          demoted = true;
+        }
+      }
+      if (!demoted && receivedNewRecord.has(itemId)) {
+        const figure = after.formulaPrice;
+        const state: StorePriceState =
+          figure === null ? "ON_QUOTATION" : firmByItem.get(itemId) === true ? "FIRM" : "INDICATIVE";
+        if (record && isFreshRecord(record)) {
+          // G-2 attach: exactly the three price fields, under the lock,
+          // on a fresh record only. Never Item.defaultUnitPrice.
+          await lockCatalogueEntry(tx, record.id);
+          const updated = await tx.storeCatalogueItem.update({
+            where: { id: record.id },
+            data: {
+              sellingPrice: figure === null ? null : new Prisma.Decimal(figure),
+              priceState: state,
+              specSource,
+            },
+          });
+          await writeAudit(tx, {
+            userId: actor.id,
+            entityType: "StoreCatalogueItem",
+            entityId: record.id,
+            action: "update",
+            before: tripleOf(record),
+            after: tripleOf(updated),
+          });
+          effects.push({ type: "attach", recordId: record.id, itemId, before: tripleOf(record), after: tripleOf(updated) });
+          attachedItemIds.push(itemId);
+          if (!stampIds.includes(record.id)) stampIds.push(record.id);
+        } else {
+          // Not fresh, or no record at all: the data is carried by the
+          // ingestionPriceNote marker instead of being dropped (G-2).
+          await writeIngestionNote(tx, {
+            itemId,
+            actorId: actor.id,
+            note: { figure, priceState: state, specSource, batchId, supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand },
+          });
+          effects.push({ type: "note", itemId });
+          notedItemIds.push(itemId);
+        }
+      }
+    }
+    // Stamps last — the counter lock closes the catalogue phase.
+    for (const id of stampIds) await stampCatalogueChange(tx, id);
+
+    const appliedAt = new Date();
+    const nextJournal: ApplyJournal = {
+      ...journal,
+      apply: { appliedById: actor.id, appliedAt: appliedAt.toISOString(), effects, affectedItemIds, demotedItemIds },
+    };
+    await tx.pricelistImportBatch.update({
+      where: { id: batchId },
+      data: { status: "APPLIED", appliedById: actor.id, appliedAt, applyJournal: nextJournal as Prisma.InputJsonValue },
+    });
+    await writeAudit(tx, {
+      userId: actor.id,
+      entityType: "PricelistImportBatch",
+      entityId: batchId,
+      action: "update",
+      before: { status: "REVIEWED" },
+      after: { status: "APPLIED", recordsCreated, recordsSuperseded, recordsRetired, itemsCreated },
+    });
+    return {
+      batchId,
+      status: "APPLIED",
+      recordsCreated,
+      recordsSuperseded,
+      recordsRetired,
+      itemsCreated,
+      affectedItemIds,
+      demotedItemIds,
+      attachedItemIds,
+      notedItemIds,
+    };
+  }
+
+  /** Roll back an APPLIED batch (§3.1.1(b)): reverse the journal's
+   * effects in reverse order, in one transaction. Data-preserving —
+   * records change status, Items stay, notes stand. */
+  async rollbackBatch(batchId: string, actor: PricelistActor): Promise<RollbackReport> {
+    requireAdmin(actor);
+    return db.$transaction(
+      async (tx) => {
+        const exists = await lockBatchRow(tx, batchId);
+        if (!exists) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+        const batch = await tx.pricelistImportBatch.findUniqueOrThrow({ where: { id: batchId } });
+        if (batch.status !== "APPLIED") {
+          throw new PricelistRuleError("Only an applied list can be rolled back.", "batchId");
+        }
+        const journal = (batch.applyJournal as ApplyJournal | null) ?? {};
+        if (!journal.apply) {
+          throw new PricelistRuleError("This list has no apply record to reverse.", "batchId");
+        }
+        // LIFO: a newer applied batch for the same supplier + brand
+        // must be rolled back first (same list date → the later apply
+        // is the newer act).
+        const newer = await tx.pricelistImportBatch.findFirst({
+          where: {
+            supplierCode: batch.supplierCode,
+            vendorBrand: batch.vendorBrand,
+            status: "APPLIED",
+            id: { not: batchId },
+            OR: [{ listDate: { gt: batch.listDate } }, { listDate: batch.listDate, appliedAt: { gt: batch.appliedAt } }],
+          },
+        });
+        if (newer) {
+          throw new PricelistRuleError(
+            "A newer list for this supplier and brand is still applied — roll that one back first.",
+            "batchId",
+          );
+        }
+
+        const today = new Date();
+        const effects = journal.apply.effects;
+        const itemIds = [...new Set(effects.map((e) => ("itemId" in e ? e.itemId : null)).filter((v): v is string => !!v))];
+        const snapshots = new Map<string, ItemSnapshot>();
+        for (const itemId of itemIds) snapshots.set(itemId, await snapshotItem(tx, itemId, today));
+
+        const warnings: string[] = [];
+        for (const effect of [...effects].reverse()) {
+          switch (effect.type) {
+            case "attach": {
+              const record = await tx.storeCatalogueItem.findUnique({ where: { id: effect.recordId } });
+              if (!record) {
+                warnings.push("A catalogue record an attach wrote to no longer exists — nothing to reverse there.");
+                break;
+              }
+              const now = tripleOf(record);
+              const untouched =
+                now.sellingPrice === effect.after.sellingPrice &&
+                now.priceState === effect.after.priceState &&
+                now.specSource === effect.after.specSource;
+              if (!untouched) {
+                // A person's later edit is never stomped: leave the
+                // price as they set it, say so, and let the affected
+                // computation below flag the Item for review.
+                warnings.push(
+                  "One product's website price was changed by a person after this list applied — rollback left it as they set it.",
+                );
+                break;
+              }
+              await lockCatalogueEntry(tx, record.id);
+              const updated = await tx.storeCatalogueItem.update({
+                where: { id: record.id },
+                data: {
+                  sellingPrice: effect.before.sellingPrice === null ? null : new Prisma.Decimal(effect.before.sellingPrice),
+                  priceState: effect.before.priceState as StorePriceState,
+                  specSource: effect.before.specSource,
+                },
+              });
+              await writeAudit(tx, {
+                userId: actor.id,
+                entityType: "StoreCatalogueItem",
+                entityId: record.id,
+                action: "update",
+                before: tripleOf(record),
+                after: tripleOf(updated),
+              });
+              break;
+            }
+            case "record-dates":
+              await tx.itemCostRecord.update({
+                where: { id: effect.recordId },
+                data: {
+                  quoteDate: effect.priorQuoteDate ? new Date(effect.priorQuoteDate) : null,
+                  validUntil: effect.priorValidUntil ? new Date(effect.priorValidUntil) : null,
+                },
+              });
+              break;
+            case "record-created":
+              await tx.itemCostRecord.update({ where: { id: effect.recordId }, data: { status: "RETIRED" } });
+              break;
+            case "record-superseded":
+            case "record-retired":
+              await tx.itemCostRecord.update({
+                where: { id: effect.recordId },
+                data: { status: effect.priorStatus as "ACTIVE" | "SUPERSEDED" | "RETIRED" },
+              });
+              break;
+            case "item-created":
+            case "note":
+              // Person-created Items are NOT deleted (§3.1.1(b)); they
+              // lose the batch's record above and re-classify. Notes
+              // stand — they are audit history.
+              break;
+          }
+        }
+
+        // The rollback's own affected computation (§3.1.1(b)): flag
+        // every Item whose governing set changed; published ones
+        // demote, in this same transaction.
+        const affectedItemIds: string[] = [];
+        const stampIds: string[] = [];
+        for (const itemId of itemIds) {
+          const after = await snapshotItem(tx, itemId, today);
+          if (!snapshotsDiffer(snapshots.get(itemId)!, after)) continue;
+          affectedItemIds.push(itemId);
+          const item = await tx.item.findUnique({ where: { id: itemId } });
+          if (!item || !item.active) continue;
+          const record = await tx.storeCatalogueItem.findUnique({ where: { itemId } });
+          if (!record) continue;
+          await lockCatalogueEntry(tx, record.id);
+          await setReviewFlag(tx, record.id, batchId);
+          if (record.publishedAt && record.priceState !== "ON_QUOTATION") {
+            const updated = await tx.storeCatalogueItem.update({
+              where: { id: record.id },
+              data: { priceState: "ON_QUOTATION", sellingPrice: null },
+            });
+            await writeAudit(tx, {
+              userId: actor.id,
+              entityType: "StoreCatalogueItem",
+              entityId: record.id,
+              action: "update",
+              before: tripleOf(record),
+              after: tripleOf(updated),
+            });
+          }
+          stampIds.push(record.id);
+        }
+        for (const id of stampIds) await stampCatalogueChange(tx, id);
+
+        const rolledBackAt = new Date();
+        const nextJournal: ApplyJournal = {
+          ...journal,
+          rollback: { rolledBackById: actor.id, rolledBackAt: rolledBackAt.toISOString(), affectedItemIds, warnings },
+        };
+        await tx.pricelistImportBatch.update({
+          where: { id: batchId },
+          data: {
+            status: "ROLLED_BACK",
+            rolledBackById: actor.id,
+            rolledBackAt,
+            applyJournal: nextJournal as Prisma.InputJsonValue,
+          },
+        });
+        await writeAudit(tx, {
+          userId: actor.id,
+          entityType: "PricelistImportBatch",
+          entityId: batchId,
+          action: "update",
+          before: { status: "APPLIED" },
+          after: { status: "ROLLED_BACK", affectedItems: affectedItemIds.length },
+        });
+        return { batchId, status: "ROLLED_BACK" as const, affectedItemIds, warnings };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 120_000, maxWait: 10_000 },
+    );
+  }
+}
+
+export const pricelistApply = new PricelistApplyService();

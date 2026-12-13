@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { storeCatalogueService as svc } from "@/lib/store-catalogue";
 import { shouldShowSwitchFailedNotice, websiteOffConfirm, websitePanelState } from "@/lib/store-catalogue/panel-state";
 import { ItemWebsiteSwitch } from "@/components/ItemWebsiteSwitch";
+import { ItemIngestionNotes } from "@/components/ItemIngestionNotes";
 
 /**
  * The Website panel on the Item form (detail plan §5.2): the
@@ -106,6 +107,7 @@ export async function ItemWebsitePanel({
           )}
         </>
       )}
+      <ItemIngestionNotes itemId={item.id} />
     </div>
   );
 }
