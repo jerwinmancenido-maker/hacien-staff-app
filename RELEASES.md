@@ -6,6 +6,39 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 30 — Distributor pricelist system (W0 wave): import, apply/rollback, price floor, freshness, daily sweep (2026-12-13)
+
+Status: LIVE — deployed 2026-12-13 on Jerwin's go ("go for release", 2026-12-13 ~17:08 PHT).
+Deployed head: main 15c946457fd4c6686d5a26718565c3a1e8468d7e (staging → main via PR #572; PR head 4720404bb663c154680c201c5bfd7c52e5e53380 — the merge tree is byte-identical to the gated PR head tree).
+Deploy completed: 2026-12-13 17:43 PHT.
+Hostinger build: 01a26ec8-0788-7a97-aeba-d2d5640992ca (state completed; build script live:build, which runs prisma migrate deploy before the app build).
+Archive: hsa-15c9464-20261213.zip (45,928,141 bytes, sha256 2c5f830a6271985b0e2703098988738f079a13377ddf786988b980088ae610a6).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on three fresh fetches after the build completed; the site root redirects to /login (307) as before. The live site's root directory is the deployed archive's folder, whose src/lib/release.ts reads APP_RELEASE = 30 (verified at that commit).
+Backup: 2d0aaa9d8ecaea0f679400ef7b3dd093ee8fd9c6b24559d721d555b6d7497b43 — u981195404_7Yzwf-pre-r30-2026-12-13.sql.gz (101,800 bytes gzipped), the pre-Release-30 export of the live database taken before the deploy, proven before use (gzip integrity, 80 CREATE TABLEs — the full pre-deploy table set).
+Rollback: redeploy archive hsa-399421f-20261213.zip (Release 29). This release DOES carry schema migrations, all additive (five new private tables, new columns, one unique constraint); no live pricelist data exists yet (no import has run on live), and the Release 29 code does not reference the new tables, so an archive redeploy rolls the app back cleanly while the empty additive tables remain in place.
+PRs: #566 (B1 pricelist data model + committed-source designations), #567 (B2 importer: parse/staging/diff), #568 (B3 apply/rollback + ingestion attach), #569 (B4 §4.7 price floor), #570 (B5 §5.1 freshness classifier, event demotion, review-and-restore + bulk-confirm screens), #571 (B6 §5.3 daily sweep, run log, banner + watchdog) — all to staging — and #572 (release to main, carrying the APP_RELEASE → 30 bump with its companion test pins).
+Migration: YES — five additive migrations (20261213090000_pricelist_b1_data_model, 20261213120000_pricelist_b2_import_rows, 20261213180000_pricelist_b2_fixround, 20261213190000_pricelist_b3_apply_journal, 20261213210000_pricelist_b6_sweep_run) applied on live by the build's prisma migrate deploy step. Confirmed after the build with a fresh export of the live database: table count 80 → 85, with PricelistImportBatch, PricelistImportRow, ItemCostRecord, CommittedSourceDesignation and PricelistSweepRun all present.
+Review: every slice passed its own full panel before merging to staging (full gate at its exact head + a separate cold review + a scenario hunt; nine Majors across the wave were caught in review, fixed on-branch and re-verified — including a same-file re-import race, a review-digest binding gap, an item-relink floor bypass, a rolled-back list governing forever, and a review flag that did not bind the publish gate). The release PR was gated in full at its exact head 4720404bb663c154680c201c5bfd7c52e5e53380 (lint 0, typecheck 0, build 0; tests 4,654 passed, 1 skipped, 1 failed of 4,656 — the single failure is the known store-catalogue race flake in the off-approve suite, disproven by two scoped re-runs at the exact head on fresh databases, 13/13 each); Actions verify SUCCESS at that head (run 49092907338). NOT ACTIVATED by this release: no pricelist import or apply has run on live (the §7A.1 rehearsal gate on a live-database clone comes first, with the fresh January 2027 lists); the daily sweep's live cron is NOT installed and no pricelist:sweep API key exists yet — both are separate later steps; the first live apply also waits on Jerwin's pick-and-price pass and committed-source designations. PENDING FOLLOW-UP carried over: the armed quote-terms data migration has still NOT run on live — it is parked by Jerwin's 2026-12-12 decision (the live database password is not to be changed); quote terms keep working from their current home, and its completion will be recorded in a later release note.
+
+### Added
+- Distributor pricelist import: a pricelist file is parsed by the ERP's own bounded reader, staged, and diffed against the previous applied list for the same supplier and brand — new, changed, unchanged and removed rows, with near-matches listed but never attached on their own (#567).
+- Pricelist apply and rollback: a person-reviewed batch applies in one transaction — creating Items for confirmed candidates, writing distributor cost records, and attaching website prices by the settled formula (indicative by default; firm only on a recorded committed source) — and a batch can be rolled back from its journal without deleting anything a person later edited (#568).
+- Committed-source designations: an admin records and revokes Jerwin's committed sources through one audited service; revoking a source demotes the prices that stood on it in the same transaction (#566, #570).
+- The §4.7 price floor: a website selling price below the governing distributor price divided by the floor divisor (a live ERP setting, interim 0.95) is refused at save, blocked at publish, and re-checked when an import attaches a price (#569).
+- Freshness tracking: every priced product carries a Fresh / Aging / Stale / Unpriced state and a price-valid-until horizon; flagged prices are set aside into a review queue with a review-and-restore screen (old vs new distributor price, proposed restore price, floor result), and a bulk-confirm surface for exact matches (#570).
+- The daily freshness sweep with a run log, a "Freshness & review" banner on the pricelist page, and morning watchdog alerts (06:30 alert, 08:00 escalation) when no successful sweep has run (#571).
+- The pricelist data model underneath all of it: import batches and staged rows, per-Item cost records, committed-source designations, and sweep run records (#566, #567, #571).
+
+### Changed
+- The sidebar release line now reads "Release 30" (APP_RELEASE → 30 in `src/lib/release.ts`, with its companion test pins) (#572).
+- The catalogue publish gate now also refuses a record that is flagged for review and a price that sits below the floor (#569, #570).
+
+### Fixed
+- None against Release 29 — this release is new capability only. (The defects the slice panels caught were fixed before their slices merged and never shipped.)
+
+### Removed
+- None.
+
 ## Release 29 — Typed products become Items on quote save (auto-Item) (2026-12-13)
 
 Status: LIVE — deployed 2026-12-13.
