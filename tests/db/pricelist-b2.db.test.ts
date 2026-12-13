@@ -342,6 +342,37 @@ describe.skipIf(!hasDb)("pricelist B2 fix round — field caps + matched-Item st
   });
 });
 
+describe.skipIf(!hasDb)("pricelist B2 rehearsal fix round — sheet + header-row pass-through (§7A.1)", () => {
+  it("stages a CSV whose header sits under a title line, and the audit carries the header-row provenance", async () => {
+    const admin = await makeUser("costs");
+    const report = await stageCsv(
+      admin,
+      "Distributor Price List — Q4\n" + HEADER + "HR-1,Header Row Widget,700,2027-01-05,2027-01-31,\n",
+      { headerRow: 2 },
+    );
+    expect(report.headerRow).toBe(2);
+    expect(report.sheetName).toBeNull();
+    const rows = await db.pricelistImportRow.findMany({ where: { batchId: report.batchId! } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.distributorPartCode).toBe("HR-1");
+    expect(rows[0]!.rowNumber).toBe(3);
+    const audits = await db.auditLog.findMany({
+      where: { entityType: "PricelistImportBatch", entityId: report.batchId! },
+    });
+    expect(audits.length).toBeGreaterThanOrEqual(1);
+    const after = audits[0]!.after as unknown as Record<string, unknown>;
+    expect(after.headerRow).toBe(2);
+    expect(formatImportReport(report)).toContain("Header row: 2");
+  });
+
+  it("without the header-row choice the same file refuses — the title line is not a header", async () => {
+    const admin = await makeUser("costs");
+    await expect(
+      stageCsv(admin, "Distributor Price List — Q4\n" + HEADER + "HR-2,Other Widget,700,2027-01-05,2027-01-31,\n"),
+    ).rejects.toThrow(/no column found/i);
+  });
+});
+
 afterAll(async () => {
   await db.$disconnect();
 });

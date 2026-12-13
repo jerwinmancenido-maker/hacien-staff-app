@@ -27,6 +27,14 @@
  * race (the hunt landed 3 STAGED batches from 3 simultaneous stagings
  * of one file). The staging transaction also carries an explicit
  * timeout sized for the 5,000-row cap instead of Prisma's 5 s default.
+ *
+ * Rehearsal fix round (§7A.1): the operator may name the sheet to read
+ * and the header row (real distributor workbooks open with cover
+ * sheets and carry title rows above the header — the first-sheet /
+ * row-1 defaults read every real file as unmappable). Both pass
+ * straight to the parser; the choices are recorded on the report and
+ * in the batch's audit row, since the batch record has no columns
+ * for them.
  */
 import { createHash } from "node:crypto";
 import { Prisma, type PricelistImportBatch } from "@prisma/client";
@@ -36,6 +44,7 @@ import { can, type PermissionUser } from "../../permissions";
 import { PricelistRuleError } from "../errors";
 import { resolveImportLimits, type PricelistImportLimits } from "../import-limits";
 import { parsePricelistFile, type ColumnMapping } from "./parse";
+import type { SheetSelection } from "./xlsx";
 import { classifyRows, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
 
 export type PricelistActor = PermissionUser & { id: string };
@@ -48,6 +57,11 @@ export interface StageImportInput {
   sourceFileName: string;
   bytes: Uint8Array;
   mapping?: ColumnMapping;
+  /** XLSX: which sheet to read (name or 1-based position). Default:
+   * the workbook's first sheet. */
+  sheet?: SheetSelection;
+  /** The 1-based row number of the header row. Default 1. */
+  headerRow?: number;
   /** §3.1.1(a)(6): section text → governed category slug suggestions. */
   categoryBySection?: Record<string, string>;
   limits?: Partial<PricelistImportLimits>;
@@ -71,6 +85,10 @@ export interface ImportReport {
   vendorBrand: string;
   sourceFileName: string;
   sourceFileHash: string;
+  /** XLSX: the sheet that was read (its workbook name). CSV: null. */
+  sheetName: string | null;
+  /** The header row the parse used (1-based). */
+  headerRow: number;
   /** Batch counters (§3.1's six), as stored on the batch record. */
   batchCounts: {
     newCount: number;
@@ -206,6 +224,8 @@ export class PricelistImportStagingService {
       bytes: input.bytes,
       limits,
       mapping: input.mapping,
+      sheet: input.sheet,
+      headerRow: input.headerRow,
       fallbackQuoteDate: input.listDate,
       fallbackValidUntil: input.validUntil ?? null,
       today: input.today ?? new Date(),
@@ -273,6 +293,8 @@ export class PricelistImportStagingService {
       vendorBrand,
       sourceFileName: input.sourceFileName,
       sourceFileHash,
+      sheetName: parsed.sheetName,
+      headerRow: parsed.headerRow,
       batchCounts,
       counts,
       entries,
@@ -342,6 +364,12 @@ export class PricelistImportStagingService {
           vendorBrand,
           sourceFileName: input.sourceFileName,
           sourceFileHash,
+          // Which sheet + header row produced this batch — the batch
+          // record has no columns for them, so the audit carries the
+          // provenance (a wrong-sheet import must be reconstructable).
+          sheet: input.sheet ?? null,
+          sheetName: parsed.sheetName,
+          headerRow: parsed.headerRow,
           listDate: input.listDate,
           ...batchCounts,
           status: "STAGED",
@@ -403,6 +431,11 @@ export function formatImportReport(report: ImportReport): string {
   if (report.dryRun) lines.push("DRY RUN — nothing was written.");
   else lines.push(`Batch: ${report.batchId} (STAGED — nothing is applied by staging)`);
   lines.push(`File SHA-256: ${report.sourceFileHash}`);
+  if (report.sheetName !== null) {
+    lines.push(`Sheet: ${escapeReportText(report.sheetName)} — header row ${report.headerRow}`);
+  } else if (report.headerRow !== 1) {
+    lines.push(`Header row: ${report.headerRow}`);
+  }
   lines.push("Counts by class:");
   for (const cls of ALL_CLASSES) {
     lines.push(`  ${CLASS_LABEL[cls]}: ${report.counts[cls]}`);

@@ -1,11 +1,18 @@
 // Pricelist plan S2 (build item B2) — the importer staging command.
 //
 // Usage:
-//   node --experimental-strip-types scripts/import-pricelist.mts \
+//   npm run db:import-pricelist -- \
 //     --file <list.csv|list.xlsx> --actor <admin-user-id> \
 //     --supplier <internal-code> --brand <vendor/brand> \
 //     --list-date <YYYY-MM-DD> [--valid-until <YYYY-MM-DD>] \
+//     [--sheet <sheet-name|sheet-number>] [--header-row <n>] \
 //     [--map <mapping.json>] [--categories <section-map.json>] [--dry-run]
+//
+// Real distributor workbooks open with cover/title sheets and carry
+// title rows above the header: --sheet picks the sheet to read (its
+// exact name, or its 1-based position in the workbook; XLSX only) and
+// --header-row names the row the column headers sit on (default 1).
+// Defaults read the first sheet with the header on row 1, as before.
 //
 // STAGING ONLY (plan §3.1, §7A.2 B2): the run parses the file in the
 // sandbox, classifies every row against the ERP's Items and the
@@ -31,6 +38,21 @@ function parseDate(text: string, flag: string): Date {
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
 }
 
+/** --sheet takes a sheet name or its 1-based position: an all-digits
+ * value is the position, anything else is the exact name. */
+function parseSheetArg(text: string | undefined): string | number | undefined {
+  if (text === undefined) return undefined;
+  return /^\d+$/.test(text) ? Number(text) : text;
+}
+
+function parseHeaderRowArg(text: string | undefined): number | undefined {
+  if (text === undefined) return undefined;
+  if (!/^\d+$/.test(text) || Number(text) < 1) {
+    throw new Error(`--header-row must be a whole number from 1 up (got "${text}").`);
+  }
+  return Number(text);
+}
+
 function readJsonObject<T>(file: string, flag: string): T {
   const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
@@ -48,6 +70,8 @@ async function main(): Promise<void> {
   const validUntilText = arg("--valid-until");
   const mapFile = arg("--map");
   const categoriesFile = arg("--categories");
+  const sheet = parseSheetArg(arg("--sheet"));
+  const headerRow = parseHeaderRowArg(arg("--header-row"));
   const dryRun = process.argv.includes("--dry-run");
   if (!file) throw new Error("Pass --file <list.csv|list.xlsx>.");
   if (!actorId) {
@@ -72,6 +96,8 @@ async function main(): Promise<void> {
       validUntil: validUntilText ? parseDate(validUntilText, "--valid-until") : null,
       sourceFileName,
       bytes,
+      sheet,
+      headerRow,
       mapping: mapFile ? readJsonObject<ColumnMapping>(mapFile, "--map") : undefined,
       categoryBySection: categoriesFile
         ? readJsonObject<Record<string, string>>(categoriesFile, "--categories")

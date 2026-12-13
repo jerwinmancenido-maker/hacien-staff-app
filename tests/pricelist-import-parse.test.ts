@@ -408,3 +408,194 @@ describe("fix round — parse-level caps and flags (hunt Minors 2 + 3)", () => {
     expect(run).toThrow(/section/i);
   });
 });
+
+// --- Rehearsal fix round (§7A.1): sheet selection + header-row offset --
+//
+// The §7A.1 rehearsal found the shipped reader could not read ANY of
+// the seven real distributor workbooks: it read only the first sheet
+// with the header on row 1, and every real file opens with cover/title
+// sheets and carries title rows above its header. These tests pin the
+// operator inputs that fix that — and that the defaults refuse/match
+// exactly as before.
+
+const SHARED_PLUS = [...SHARED, "Distributor Price List — Q4"]; // index 9: a cover/title line
+
+function xlsxBookBytes(sheets: { name: string; xml: string }[], shared: string[]): Buffer {
+  const workbook =
+    `<?xml version="1.0"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
+    sheets.map((s, i) => `<sheet name="${s.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("") +
+    `</sheets></workbook>`;
+  const rels =
+    `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    sheets
+      .map(
+        (s, i) =>
+          `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+      )
+      .join("") +
+    `</Relationships>`;
+  const sst =
+    `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${shared.length}" uniqueCount="${shared.length}">` +
+    shared.map((s) => `<si><t>${s}</t></si>`).join("") +
+    `</sst>`;
+  const entries: ZipEntry[] = [
+    { name: "xl/workbook.xml", data: Buffer.from(workbook) },
+    { name: "xl/_rels/workbook.xml.rels", data: Buffer.from(rels) },
+    { name: "xl/sharedStrings.xml", data: Buffer.from(sst) },
+    { name: "xl/styles.xml", data: Buffer.from(STYLES) },
+    ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: Buffer.from(s.xml) })),
+  ];
+  return buildZip(entries);
+}
+
+const COVER_SHEET =
+  SHEET_OPEN +
+  `<row r="1"><c r="A1" t="s"><v>9</v></c></row>` +
+  `<row r="2"><c r="A2" t="s"><v>9</v></c></row>` +
+  SHEET_CLOSE;
+
+const DATA_ROW_R2 =
+  `<row r="2"><c r="A2" t="s"><v>6</v></c><c r="B2" t="s"><v>7</v></c><c r="C2"><v>1600</v></c><c r="D2" s="1"><v>46392</v></c><c r="E2" s="1"><v>46418</v></c><c r="F2" t="s"><v>8</v></c></row>`;
+
+describe("rehearsal fix round — sheet selection", () => {
+  const book = () =>
+    xlsxBookBytes(
+      [
+        { name: "Cover", xml: COVER_SHEET },
+        { name: "Pricelist", xml: SHEET_OPEN + HEADER_ROW + DATA_ROW_R2 + SHEET_CLOSE },
+      ],
+      SHARED_PLUS,
+    );
+
+  it("defaults to the first sheet — a cover-first workbook refuses exactly as before", () => {
+    expect(() => parseXlsx(book())).toThrow(PricelistRuleError);
+    expect(() => parseXlsx(book())).toThrow(/no column found/i);
+  });
+
+  it("reads the named sheet past a cover sheet", () => {
+    const out = parseXlsx(book(), { sheet: "Pricelist" });
+    expect(out.sheetName).toBe("Pricelist");
+    expect(out.headerRow).toBe(1);
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.distributorPartCode).toBe("C-EXV-280");
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("1600.00");
+    expect(out.rows[0]!.rowNumber).toBe(2);
+  });
+
+  it("reads the sheet by its 1-based position", () => {
+    const out = parseXlsx(book(), { sheet: 2 });
+    expect(out.sheetName).toBe("Pricelist");
+    expect(out.rows).toHaveLength(1);
+  });
+
+  it("refuses a sheet name the workbook does not have, naming its sheets", () => {
+    expect(() => parseXlsx(book(), { sheet: "Prices" })).toThrow(/no sheet named "Prices"/i);
+    expect(() => parseXlsx(book(), { sheet: "Prices" })).toThrow(/Cover, Pricelist/);
+  });
+
+  it("refuses a sheet position outside the workbook", () => {
+    expect(() => parseXlsx(book(), { sheet: 3 })).toThrow(/no sheet number 3/i);
+    expect(() => parseXlsx(book(), { sheet: 0 })).toThrow(/no sheet number 0/i);
+  });
+
+  it("applies the reader guards to the SELECTED sheet: a column bomb there still refuses", () => {
+    const bombed = xlsxBookBytes(
+      [
+        { name: "Cover", xml: COVER_SHEET },
+        {
+          name: "Pricelist",
+          xml: SHEET_OPEN + HEADER_ROW + `<row r="2"><c r="ZZZZZZ2"><v>1</v></c></row>` + SHEET_CLOSE,
+        },
+      ],
+      SHARED_PLUS,
+    );
+    expect(() => parseXlsx(bombed, { sheet: "Pricelist" })).toThrow(/column/i);
+  });
+
+  it("applies the DOCTYPE refusal to the SELECTED sheet's part", () => {
+    const evil =
+      `<?xml version="1.0"?><!DOCTYPE worksheet [<!ENTITY x "y">]>` + SHEET_OPEN + HEADER_ROW + DATA_ROW_R2 + SHEET_CLOSE;
+    const bookWithEvil = xlsxBookBytes(
+      [
+        { name: "Cover", xml: COVER_SHEET },
+        { name: "Pricelist", xml: evil },
+      ],
+      SHARED_PLUS,
+    );
+    expect(() => parseXlsx(bookWithEvil, { sheet: 2 })).toThrow(PricelistRuleError);
+    expect(() => parseXlsx(bookWithEvil, { sheet: 2 })).toThrow(/DOCTYPE/i);
+  });
+});
+
+describe("rehearsal fix round — header-row offset", () => {
+  // A sheet shaped like the real Lenovo lists: letterhead rows 1–2,
+  // the header on row 3, data from row 4.
+  const headerAt3 =
+    SHEET_OPEN +
+    `<row r="1"><c r="A1" t="s"><v>9</v></c></row>` +
+    `<row r="2"><c r="A2" t="s"><v>9</v></c></row>` +
+    `<row r="3"><c r="A3" t="s"><v>0</v></c><c r="B3" t="s"><v>1</v></c><c r="C3" t="s"><v>2</v></c><c r="D3" t="s"><v>3</v></c><c r="E3" t="s"><v>4</v></c><c r="F3" t="s"><v>5</v></c></row>` +
+    `<row r="4"><c r="A4" t="s"><v>6</v></c><c r="B4" t="s"><v>7</v></c><c r="C4"><v>1600</v></c><c r="D4" s="1"><v>46392</v></c><c r="E4" s="1"><v>46418</v></c><c r="F4" t="s"><v>8</v></c></row>` +
+    SHEET_CLOSE;
+
+  it("with the default header row the title rows read as the header and the file refuses", () => {
+    expect(() => parseXlsx(xlsxBytes(headerAt3, SHARED_PLUS))).toThrow(/no column found/i);
+  });
+
+  it("skips the title rows and parses from the named header row", () => {
+    const out = parseXlsx(xlsxBytes(headerAt3, SHARED_PLUS), { headerRow: 3 });
+    expect(out.headerRow).toBe(3);
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.distributorPartCode).toBe("C-EXV-280");
+    expect(out.rows[0]!.rowNumber).toBe(4);
+  });
+
+  it("aligns a sparse sheet by row number: no row-2 element, header still found at row 3", () => {
+    const sparse =
+      SHEET_OPEN +
+      `<row r="1"><c r="A1" t="s"><v>9</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>0</v></c><c r="B3" t="s"><v>1</v></c><c r="C3" t="s"><v>2</v></c><c r="D3" t="s"><v>3</v></c><c r="E3" t="s"><v>4</v></c><c r="F3" t="s"><v>5</v></c></row>` +
+      `<row r="4"><c r="A4" t="s"><v>6</v></c><c r="B4" t="s"><v>7</v></c><c r="C4"><v>1600</v></c><c r="D4" s="1"><v>46392</v></c><c r="E4" s="1"><v>46418</v></c><c r="F4" t="s"><v>8</v></c></row>` +
+      SHEET_CLOSE;
+    const out = parseXlsx(xlsxBytes(sparse, SHARED_PLUS), { headerRow: 3 });
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("1600.00");
+  });
+
+  it("refuses a header row the sheet does not reach", () => {
+    expect(() => parseXlsx(xlsxBytes(headerAt3, SHARED_PLUS), { headerRow: 9 })).toThrow(/no row 9/i);
+  });
+
+  it("refuses a header row that is not a whole number from 1 up", () => {
+    expect(() => parseXlsx(xlsxBytes(headerAt3, SHARED_PLUS), { headerRow: 0 })).toThrow(/header row/i);
+    expect(() => parseXlsx(xlsxBytes(headerAt3, SHARED_PLUS), { headerRow: 2.5 })).toThrow(/header row/i);
+  });
+
+  it("a header over a totals block stages nothing as a product: the rows land rejected, never priced", () => {
+    const totals =
+      SHEET_OPEN +
+      HEADER_ROW +
+      `<row r="2"><c r="A2" t="s"><v>6</v></c><c r="B2" t="s"><v>7</v></c></row>` +
+      SHEET_CLOSE;
+    const out = parseXlsx(xlsxBytes(totals, SHARED_PLUS));
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.rejected).toMatch(/no DP/i);
+    expect(out.rows[0]!.dp).toBeNull();
+  });
+
+  it("applies the header-row offset to a CSV with a title line", () => {
+    const out = parseCsv("Distributor Price List — Q4\n" + HEADER + "C-EXV-280,Canon Toner 070,1600,2027-01-05,2027-01-31,On stock\n", {
+      headerRow: 2,
+    });
+    expect(out.headerRow).toBe(2);
+    expect(out.sheetName).toBeNull();
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.rowNumber).toBe(3);
+  });
+
+  it("refuses a sheet choice on a CSV", () => {
+    expect(() => parseCsv(HEADER + "C-EXV-280,Canon Toner 070,1600,2027-01-05,2027-01-31,\n", { sheet: 1 })).toThrow(
+      /single sheet/i,
+    );
+  });
+});

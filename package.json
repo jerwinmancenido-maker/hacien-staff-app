@@ -23,7 +23,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "node --experimental-strip-types prisma/seed.mts",
     "db:seed-store-catalogue": "node --experimental-strip-types scripts/seed-store-catalogue.mts",
-    "db:import-pricelist": "node --experimental-strip-types scripts/import-pricelist.mts",
+    "db:import-pricelist": "tsx scripts/import-pricelist.mts",
     "db:apply-pricelist": "node --experimental-strip-types scripts/apply-pricelist.mts",
     "db:prune-store-catalogue-sync": "node --experimental-strip-types scripts/prune-store-catalogue-sync.mts",
     "db:migrate-quote-terms-home": "node --experimental-strip-types scripts/migrate-quote-terms-home.mts",
@@ -58,6 +58,7 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.5",
     "prisma": "^6.19.3",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   },

@@ -2,13 +2,26 @@
  * A minimal, hardened XLSX sheet reader — plan §3.1 (sandboxed parse),
  * acceptance AT-I2 (XXE fixture).
  *
- * Reads exactly what a pricelist needs from a workbook — the first
- * sheet's cell grid as text — and nothing else: no macros, no external
+ * Reads exactly what a pricelist needs from a workbook — one sheet's
+ * cell grid as text — and nothing else: no macros, no external
  * links, no formula evaluation (a formula cell yields its cached value
  * as inert text). XXE is impossible by construction: any XML part
  * carrying a DOCTYPE is refused outright, and the scanner expands only
  * the five predefined XML entities plus numeric character references,
  * so an external entity can never be fetched or expanded.
+ *
+ * Sheet selection (rehearsal fix round): real distributor workbooks
+ * open with cover/title sheets and keep the priced list on a later
+ * sheet, so the caller may name the sheet to read — by its exact name
+ * or by its 1-based position in the workbook. The default stays the
+ * first sheet, exactly as before. The returned grid is aligned to
+ * sheet row numbers (grid index = sheet row − 1; a row the file skips
+ * comes back empty), so the parser's header-row choice names a real
+ * sheet row even on a sparse sheet. Every guard below applies to the
+ * SELECTED sheet unchanged — selecting a later sheet never widens a
+ * limit; the one adjustment is the row-address bound, which grows by
+ * the caller's header-row slack so a header sitting a few rows down a
+ * long sheet is not refused for its address alone.
  *
  * Fix round (S2): every address the file itself supplies is bounded
  * BEFORE it can materialise anything — a cell reference past the
@@ -115,22 +128,65 @@ function parseDateStyleIndexes(stylesXml: string | null): Set<number> {
   return out;
 }
 
-function firstSheetPath(buf: Buffer, limits: PricelistImportLimits): string {
+export interface SheetInfo {
+  /** The sheet's name as the workbook declares it. */
+  name: string;
+  /** The zip part the sheet's grid lives in. */
+  path: string;
+}
+
+/** Every sheet the workbook declares, in workbook order, resolved to
+ * its zip part through the workbook relationships. A sheet whose
+ * relationship cannot be resolved is a broken workbook — refused, not
+ * silently skipped (the first-sheet reader this replaces refused the
+ * same shape). */
+export function listSheets(buf: Buffer, limits: PricelistImportLimits): SheetInfo[] {
   const workbook = readPart(buf, limits, "xl/workbook.xml");
   if (!workbook) throw new PricelistRuleError("That XLSX file has no workbook part.");
-  const sheetTag = workbook.match(/<sheet\b[^>]*>/);
-  if (!sheetTag) throw new PricelistRuleError("That XLSX file's workbook names no sheet.");
-  const rid = attrsOf(sheetTag[0]).get("r:id");
   const rels = readPart(buf, limits, "xl/_rels/workbook.xml.rels");
-  if (!rid || !rels) throw new PricelistRuleError("That XLSX file's workbook relationships are unreadable.");
+  if (!rels) throw new PricelistRuleError("That XLSX file's workbook relationships are unreadable.");
+  const targetById = new Map<string, string>();
   for (const rel of rels.matchAll(/<Relationship\b[^>]*>/g)) {
     const attrs = attrsOf(rel[0]);
-    if (attrs.get("Id") === rid) {
-      const target = (attrs.get("Target") ?? "").replace(/^\//, "");
-      return target.startsWith("xl/") ? target : `xl/${target}`;
-    }
+    const id = attrs.get("Id");
+    const target = attrs.get("Target");
+    if (id && target) targetById.set(id, target);
   }
-  throw new PricelistRuleError("That XLSX file's first sheet cannot be located.");
+  const sheets: SheetInfo[] = [];
+  for (const tag of workbook.matchAll(/<sheet\b[^>]*>/g)) {
+    const attrs = attrsOf(tag[0]);
+    const rid = attrs.get("r:id");
+    const target = rid ? targetById.get(rid) : undefined;
+    if (!target) throw new PricelistRuleError("That XLSX file's sheets cannot be located.");
+    const trimmed = target.replace(/^\//, "");
+    sheets.push({ name: attrs.get("name") ?? "", path: trimmed.startsWith("xl/") ? trimmed : `xl/${trimmed}` });
+  }
+  if (!sheets.length) throw new PricelistRuleError("That XLSX file's workbook names no sheet.");
+  return sheets;
+}
+
+/** Which sheet to read: its exact name, or its 1-based position in the
+ * workbook. Undefined reads the first sheet (the original behaviour). */
+export type SheetSelection = string | number;
+
+function resolveSheet(sheets: SheetInfo[], selection: SheetSelection | undefined): SheetInfo {
+  if (selection === undefined) return sheets[0]!;
+  if (typeof selection === "number") {
+    if (!Number.isInteger(selection) || selection < 1 || selection > sheets.length) {
+      throw new PricelistRuleError(
+        `That XLSX file has ${sheets.length} sheet(s) — there is no sheet number ${selection}. ` +
+          `Its sheets are: ${sheets.map((s) => s.name).join(", ")}.`,
+      );
+    }
+    return sheets[selection - 1]!;
+  }
+  const found = sheets.find((s) => s.name === selection);
+  if (!found) {
+    throw new PricelistRuleError(
+      `That XLSX file has no sheet named "${selection}". Its sheets are: ${sheets.map((s) => s.name).join(", ")}.`,
+    );
+  }
+  return found;
 }
 
 /** Excel serial day → ISO date text. Serial 1 = 1900-01-01; the base
@@ -148,38 +204,71 @@ function columnIndex(cellRef: string): number {
   return n - 1;
 }
 
+export interface ReadSheetOptions {
+  /** The sheet to read (name or 1-based position). Default: the first. */
+  sheet?: SheetSelection;
+  /** Extra row-address room for the caller: the parser passes its
+   * header-row offset, so a sheet whose header sits N rows down may
+   * address up to maxRows + N rows. The bound still refuses before
+   * anything materialises — it grows by the caller's own small,
+   * validated offset only, never by a file-supplied number. */
+  extraRowSlack?: number;
+}
+
+export interface SheetGrid {
+  /** The name of the sheet that was read. */
+  sheetName: string;
+  /** Cell text by row; index = sheet row number − 1 (rows the file
+   * skips come back as empty arrays). */
+  rows: string[][];
+}
+
 /**
- * The first worksheet as a grid of cell text. Numbers keep their raw
+ * One worksheet as a grid of cell text. Numbers keep their raw
  * text; date-formatted numbers become ISO dates; shared/inline strings
  * are unescaped text; a formula cell yields its cached value as text.
  */
-export function readFirstSheet(buf: Buffer, limits: PricelistImportLimits): string[][] {
+export function readSheet(buf: Buffer, limits: PricelistImportLimits, options: ReadSheetOptions = {}): SheetGrid {
   const names = listZipEntries(buf, limits);
   if (!names.some((n) => n === "[Content_Types].xml") && !names.some((n) => n.startsWith("xl/"))) {
     throw new PricelistRuleError("That file is named .xlsx but is not a spreadsheet container.");
   }
   const shared = parseSharedStrings(readPart(buf, limits, "xl/sharedStrings.xml"));
   const dateStyles = parseDateStyleIndexes(readPart(buf, limits, "xl/styles.xml"));
-  const sheetPath = firstSheetPath(buf, limits);
-  const sheet = readPart(buf, limits, sheetPath);
-  if (sheet === null) throw new PricelistRuleError("That XLSX file's first sheet cannot be read.");
+  const chosen = resolveSheet(listSheets(buf, limits), options.sheet);
+  const sheet = readPart(buf, limits, chosen.path);
+  if (sheet === null) throw new PricelistRuleError(`That XLSX file's sheet "${chosen.name}" cannot be read.`);
 
+  const slack = Math.max(0, Math.floor(options.extraRowSlack ?? 0));
+  const maxAddress = limits.maxRows + 1 + slack;
   const rows: string[][] = [];
+  let lastNumber = 0;
   for (const rowMatch of sheet.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>|<row\b[^>]*\/>/g)) {
     const inner = rowMatch[1] ?? "";
     // The row's own address is file-supplied too: a sheet addressing a
     // row past the row limit is refused before anything is built from
     // it (the same bound-before-materialise rule as the cell guard).
+    // The row's sheet number comes from its r attribute when it has a
+    // sane one; a row without one (or repeating an earlier number)
+    // simply follows the previous row.
     const openTag = rowMatch[0].slice(0, rowMatch[0].indexOf(">") + 1);
     const rowRef = attrsOf(openTag).get("r");
+    let rowNumber = lastNumber + 1;
     if (rowRef !== undefined) {
-      const rowNumber = Number(rowRef);
-      if (Number.isInteger(rowNumber) && rowNumber > limits.maxRows + 1) {
-        throw new PricelistRuleError(
-          `That XLSX file addresses row ${rowNumber} — over the import limit of ${limits.maxRows} rows.`,
-        );
-      }
+      const addressed = Number(rowRef);
+      if (Number.isInteger(addressed) && addressed > lastNumber) rowNumber = addressed;
     }
+    if (rowNumber > maxAddress) {
+      throw new PricelistRuleError(
+        `That XLSX file addresses row ${rowNumber} — over the import limit of ${limits.maxRows} rows.`,
+      );
+    }
+    // Align the grid to sheet row numbers: rows the file skips (no
+    // <row> element at all) come back empty, so grid index + 1 is
+    // always the sheet row the parser's header-row choice names. The
+    // guard above bounds this padding (rowNumber ≤ maxAddress).
+    while (rows.length < rowNumber - 1) rows.push([]);
+    lastNumber = rowNumber;
     const cells: string[] = [];
     let nextCol = 0;
     for (const cellMatch of inner.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -221,7 +310,13 @@ export function readFirstSheet(buf: Buffer, limits: PricelistImportLimits): stri
       }
       cells[col] = value;
     }
-    rows.push(cells);
+    rows[rowNumber - 1] = cells;
   }
-  return rows;
+  return { sheetName: chosen.name, rows };
+}
+
+/** The first worksheet as a grid of cell text (the original reader
+ * entry point, kept for its existing callers and tests). */
+export function readFirstSheet(buf: Buffer, limits: PricelistImportLimits): string[][] {
+  return readSheet(buf, limits).rows;
 }
