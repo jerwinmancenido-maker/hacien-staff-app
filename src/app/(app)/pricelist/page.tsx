@@ -2,12 +2,18 @@
 // list with its status, its committed-source state (§3.3), and the
 // two B5 surfaces: bulk-confirm for a staged list (§3.1.1(a)(5)) and
 // the review-and-restore queue (§3.1.2) for a batch whose apply,
-// rollback or a designation revocation flagged Items.
+// rollback or a designation revocation flagged Items. The
+// freshness / review banner (§5.3, B6) sits above the list: the
+// live flagged count, the last sweep run, the failure-safeguard
+// state, and the manual runbook act.
 
 import Link from "next/link";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { db } from "@/lib/db";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
+import { can } from "@/lib/permissions";
+import { pricelistSweep } from "@/lib/pricelist/sweep";
+import { runSweepNowAction } from "./actions";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { ListIcon } from "@/components/Icons";
 
@@ -25,8 +31,10 @@ export default async function PricelistPage({
 }: {
   searchParams: Promise<{ notice?: string; error?: string }>;
 }) {
-  await requirePagePermission("view");
+  const user = await requirePagePermission("view");
   const sp = await searchParams;
+  const sweep = await pricelistSweep.status();
+  const canRunSweep = can(user, "manage_settings");
   const batches = await db.pricelistImportBatch.findMany({
     orderBy: [{ listDate: "desc" }, { createdAt: "desc" }],
     take: 50,
@@ -58,6 +66,34 @@ export default async function PricelistPage({
       />
       {sp.notice ? <div className="alert ok">{sp.notice}</div> : null}
       {sp.error ? <div className="alert error">{sp.error}</div> : null}
+      {sweep.watchdog.state !== "OK" ? (
+        <div className={sweep.watchdog.state === "ESCALATE" ? "alert error" : "alert warn"} role="alert">
+          {sweep.watchdog.label} Run the sweep by hand below, or set affected products to on-quotation from the
+          review queue.
+        </div>
+      ) : null}
+      <section className="card" aria-label="Freshness and review">
+        <h2>Freshness &amp; review</h2>
+        <p>
+          {sweep.flaggedCount} product{sweep.flaggedCount === 1 ? "" : "s"} flagged for review.{" "}
+          {sweep.lastRun ? (
+            <>
+              Last sweep {formatDateTime(sweep.lastRun.startedAt)} (
+              {sweep.lastRun.trigger === "MANUAL" ? "manual" : "scheduled"}) — {sweep.lastRun.itemsChecked}{" "}
+              checked, {sweep.lastRun.itemsDemoted} demoted, {sweep.lastRun.status.toLowerCase()}.
+            </>
+          ) : (
+            "No sweep has run yet."
+          )}
+        </p>
+        {canRunSweep ? (
+          <form action={runSweepNowAction}>
+            <button type="submit" className="btn small">
+              Run sweep now
+            </button>
+          </form>
+        ) : null}
+      </section>
       {batches.length === 0 ? (
         <EmptyState
           icon={<ListIcon size={20} />}

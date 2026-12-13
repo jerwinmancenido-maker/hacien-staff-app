@@ -281,6 +281,7 @@ describe("v1 route surface", () => {
       "health/route.ts",
       "items/[id]/route.ts",
       "items/route.ts",
+      "pricelist/sweep/route.ts",
       "store-catalog/route.ts",
       "store-orders/route.ts",
       "timeline/public/references/[referenceNumber]/route.ts",

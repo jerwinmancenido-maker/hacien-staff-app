@@ -22,6 +22,21 @@ export {
 } from "./freshness";
 export { demoteBatchDependents, type BatchDemotionResult } from "./demotion";
 export {
+  evaluateSweepWatchdog,
+  phtDayKey,
+  pricelistSweep,
+  PricelistSweepService,
+  type SweepAlert,
+  type SweepDemotion,
+  type SweepDemotionReason,
+  type SweepError,
+  type SweepRunReport,
+  type SweepRunStatus,
+  type SweepTrigger,
+  type SweepWatchdog,
+  type SweepWatchdogState,
+} from "./sweep";
+export {
   pricelistRestore,
   PricelistRestoreService,
   type RestoreDecision,

@@ -75,6 +75,7 @@ const API_SCOPES: { value: string; label: string }[] = [
   { value: "leads:write", label: "Leads — create (website intake)" },
   { value: "leads:read", label: "Leads — read tracking status" },
   { value: "store:read", label: "Store catalogue — read (website sync)" },
+  { value: "pricelist:sweep", label: "Pricelist — run the freshness sweep" },
 ];
 
 const scopeToggles: SpecComponent[] = API_SCOPES.map((s) => ({
