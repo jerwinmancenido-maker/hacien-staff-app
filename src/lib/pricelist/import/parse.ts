@@ -294,11 +294,21 @@ function resolveBandColumns(
   // merged across a Yield + Price pair must not make the Yield
   // column the DP column.
   const isPriceColumn = (i: number): boolean => isPriceLikeHeader(normalized[i] ?? "");
+  // A column whose own header names a price field outright
+  // ("Dealer Price", "SRP") is self-declaring: its header is
+  // stronger evidence than any super-header label, so a tier pick
+  // for one field never takes the OTHER field's self-declaring
+  // column (a crossed super-header — labels shifted one column by
+  // a merge — must not swap DP and SRP against both headers), and
+  // the step-4 bans never apply to a field's own column.
+  const selfDeclaresDp = (i: number): boolean => (normalized[i] ?? "").includes("dealerprice");
+  const selfDeclaresSrp = (i: number): boolean =>
+    /^(srp|srpvatinc)$/.test(normalized[i] ?? "") || (normalized[i] ?? "").includes("retailprice");
   const claimed = (): Set<number> => new Set([...out.values(), ...aliasClaimed]);
   if (anyTier) {
     if (!out.has("dp")) {
       const taken = claimed();
-      const at = normalized.findIndex((_, i) => namesDealer(i) && isPriceColumn(i) && !taken.has(i));
+      const at = normalized.findIndex((_, i) => namesDealer(i) && isPriceColumn(i) && !selfDeclaresSrp(i) && !taken.has(i));
       if (at >= 0) {
         out.set("dp", at);
         aliasClaimed.add(at);
@@ -306,7 +316,7 @@ function resolveBandColumns(
     }
     if (!out.has("srp")) {
       const taken = claimed();
-      const at = normalized.findIndex((_, i) => namesSrp(i) && isPriceColumn(i) && !taken.has(i));
+      const at = normalized.findIndex((_, i) => namesSrp(i) && isPriceColumn(i) && !selfDeclaresDp(i) && !taken.has(i));
       if (at >= 0) {
         out.set("srp", at);
         aliasClaimed.add(at);
@@ -337,13 +347,6 @@ function resolveBandColumns(
   const unknownLabel = normalized.some(
     (_, i) => isPriceColumn(i) && isTierLabel(i) && !namesDealer(i) && !namesSrp(i),
   );
-  // A column whose own header names the field outright ("Dealer
-  // Price" for DP, "SRP" for SRP) is self-declaring: its header is
-  // stronger evidence than any super-header label, and the bans
-  // never apply to it.
-  const selfDeclaresDp = (i: number): boolean => (normalized[i] ?? "").includes("dealerprice");
-  const selfDeclaresSrp = (i: number): boolean =>
-    /^(srp|srpvatinc)$/.test(normalized[i] ?? "") || (normalized[i] ?? "").includes("retailprice");
   aliasResolve(
     "dp",
     (i) => !selfDeclaresDp(i) && (unknownLabel || (isTierLabel(i) && !namesDealer(i)) || (dealerNamed && !namesDealer(i))),
@@ -647,15 +650,20 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   const TIER_WORD = /(dealer|srp|retail|distributor)/;
   const superHeadersFor = (headerGridIndex: number, floorExclusive: number, bandHeaderCells: string[]): string[] | null => {
     const bandNorm = bandHeaderCells.map(normalizeHeader);
-    // Positions of the band's identity columns (by alias): a
-    // super-header labels PRICE columns and leaves ALL of these
-    // empty — code, name, model and configuration columns alike.
-    // (SS ACCESSORIES' effectivity row carries "ALL ORDER BASIS"
-    // in the MODEL column, which is what marks it as a letterhead
-    // line and not a super-header — no shape test on the label
-    // text itself is needed, and dated or wordy tier labels are
-    // admitted as labels.)
-    const identityAt = (["partCode", "name", "model", "configuration"] as PricelistField[])
+    // Positions of the band's identity columns (by alias). A
+    // super-header labels PRICE columns and leaves the code and
+    // name columns empty. It MAY carry text in the model /
+    // configuration columns (a distributor printing the model
+    // family in the super row) — that alone does not disqualify
+    // it. What disqualifies a row is the letterhead signature:
+    // model/configuration text AND nothing over the price columns
+    // but a dated sentence (SS ACCESSORIES' effectivity row:
+    // "ALL ORDER BASIS" in the MODEL column, the effectivity
+    // sentence over the SRP column).
+    const identityAt = (["partCode", "name"] as PricelistField[])
+      .map((f) => HEADER_ALIASES[f].map((a) => bandNorm.indexOf(a)).find((i) => i >= 0))
+      .filter((i): i is number => i !== undefined);
+    const modelConfigAt = (["model", "configuration"] as PricelistField[])
       .map((f) => HEADER_ALIASES[f].map((a) => bandNorm.indexOf(a)).find((i) => i >= 0))
       .filter((i): i is number => i !== undefined);
     const codeAt = (["partCode"] as PricelistField[])
@@ -679,13 +687,20 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       // A multi-cell row with no tier words can still BE the
       // super-header: one that names tiers this parser does not
       // deal in (Wholesale, List) labels price columns with
-      // non-generic text and leaves the identity columns empty.
-      const labelsPrice =
-        identityAt.every((i) => (row[i] ?? "").trim() === "") &&
-        filledAt.some((i) => {
-          const cell = normalizeHeader(row[i] ?? "");
-          return isPriceLikeHeader(bandNorm[i] ?? "") && /[a-z]/.test(cell) && !isGenericPriceText(cell);
-        });
+      // non-generic text and leaves the code/name columns empty —
+      // unless the row carries the letterhead signature (model /
+      // configuration text, and only a dated sentence over the
+      // price columns).
+      const priceLabelAt = filledAt.filter((i) => {
+        const cell = normalizeHeader(row[i] ?? "");
+        return isPriceLikeHeader(bandNorm[i] ?? "") && /[a-z]/.test(cell) && !isGenericPriceText(cell);
+      });
+      const sentenceLike = (text: string): boolean => normalizeHeader(text).length > 32 && /\d/.test(text);
+      const letterhead =
+        modelConfigAt.some((i) => (row[i] ?? "").trim() !== "") &&
+        priceLabelAt.length > 0 &&
+        priceLabelAt.every((i) => sentenceLike(row[i] ?? ""));
+      const labelsPrice = identityAt.every((i) => (row[i] ?? "").trim() === "") && priceLabelAt.length > 0 && !letterhead;
       if (labelsPrice) return row;
       // A DATA row of another block stops the walk: it carries a
       // part code, or numbers in the price columns. A letterhead
@@ -799,6 +814,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     let candidateStrong = 0;
     let currentStrong = 0;
     let candidateWeak = 0;
+    let firstRowParsesUnderCandidate = false;
     for (let j = fromIndex + 1; j < dataEntries.length && scanned < 6; j++) {
       const next = dataEntries[j]!;
       if (next.raw.filter((c) => c.trim() !== "").length < 2) continue;
@@ -807,19 +823,26 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
         if (parses(band, next)) return true;
         continue;
       }
-      if (parses(band, next)) candidateWeak++;
+      if (parses(band, next)) {
+        candidateWeak++;
+        if (scanned === 1) firstRowParsesUnderCandidate = true;
+      }
       if (strongParses(band, next)) candidateStrong++;
       if (strongParses(columns, next)) currentStrong++;
     }
     if (sameMapping) return false;
     if (candidateStrong > currentStrong && candidateStrong > 0) return true;
     // Neither mapping reads the following rows convincingly, yet
-    // the rows DO read as products under the candidate: the band
-    // is genuinely ambiguous (short product names, codes with
+    // the rows DO read as products under the candidate — starting
+    // with the very first row under the band: the band is
+    // genuinely ambiguous (short product names, codes with
     // spaces, over-long codes — shapes the vote cannot score).
     // Staging them under either mapping would swap codes and
-    // names silently, so the sheet refuses in plain words.
-    if (candidateStrong === 0 && currentStrong === 0 && candidateWeak > 0) {
+    // names silently, so the sheet refuses in plain words. (A
+    // candidate whose first rows do NOT parse — a spec block
+    // whose table resumes later — is not ambiguous in this way
+    // and simply falls through.)
+    if (candidateStrong === 0 && currentStrong === 0 && candidateWeak > 0 && firstRowParsesUnderCandidate) {
       throw new PricelistRuleError(
         `Row ${bandRowNumber} looks like a second header band, and the rows under it read as products, ` +
           `but the parser cannot tell which column order they use. Fix the sheet so the repeated header's ` +

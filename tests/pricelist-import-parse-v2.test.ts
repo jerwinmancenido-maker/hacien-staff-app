@@ -760,3 +760,39 @@ describe("panel round 5 — delta-hunt round-4 residuals", () => {
     expect(out.rows[0]!.srp?.toNumber()).toBe(500);
   });
 });
+
+describe("panel round 6 — delta-hunt round-5 residuals", () => {
+  it("a super row carrying the model family still counts as a super-header: unknown tiers refuse, never price", () => {
+    expect(() =>
+      parseCsv(",,ThinkPad X1 Family,,Wholesale,List\n" + "Item Code,Description,Model,Notes,Unit Price,Unit Price\n" + "X-1,Widget,M1,x,300,500\n", {
+        headerRow: 2,
+      }),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a crossed super-header never swaps DP and SRP against self-declaring headers", () => {
+    const out = parseCsv(",,,SRP,Dealer Price\n" + "Item Code,Description,Notes,Dealer Price,SRP\n" + "X-1,Widget,x,250,500\n", {
+      headerRow: 2,
+    });
+    expect(out.rows[0]!.dp?.toNumber()).toBe(250);
+    expect(out.rows[0]!.srp?.toNumber()).toBe(500);
+  });
+
+  it("a spec block followed by short-named products does NOT trip the ambiguity refusal: the rows stage under the true mapping", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" +
+        "A-1,Long Widget Name,100\n" +
+        "Description,Part Number,DP\n" +
+        "Colour,Black,\n" +
+        "Weight,2kg,\n" +
+        "ABC,Pen,200\n" +
+        "DEF,Mug,300\n" +
+        "GHI,Cup,400\n",
+    );
+    expect(out.headerBandRows).toEqual([]);
+    const resumed = out.rows.find((r) => r.distributorPartCode === "ABC");
+    expect(resumed).toBeDefined();
+    expect(resumed!.name).toBe("Pen");
+    expect(resumed!.dp?.toNumber()).toBe(200);
+  });
+});
