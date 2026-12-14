@@ -284,18 +284,27 @@ function resolveBandColumns(
   }
   // 3. Price fields: super-header tiers first (§3.2).
   const superAt = (i: number): string => superNorm[i] ?? "";
-  // A super cell names a tier only when it is label-shaped — a
-  // short noun phrase. A SENTENCE that happens to contain the
-  // word "dealer" (an effectivity note parked over the SRP
-  // column — long, or clause-shaped with words like "rates" /
-  // "from" / "effective") does not make that column the dealer
-  // tier; it is an unknown label, and step 4 treats it as one.
-  const TIER_SENTENCE = /(rates|from|effective|valid|applies|apply|starting|until|onwards|notice)/;
-  const namesDealer = (i: number): boolean =>
-    superAt(i).length <= 32 && superAt(i).includes("dealer") && !TIER_SENTENCE.test(superAt(i));
+  // A super cell names a tier only when it is in LABEL FORM:
+  // every word in it must be label vocabulary (tier names, price
+  // words, label adjectives). An effectivity note parked over a
+  // price column ("Dealer prices as of Dec 2026") always carries
+  // a word outside the label vocabulary — a function word, a
+  // month, a year — so it never names a tier, whatever wording it
+  // uses; it is an unknown label, and step 4 treats it as one.
+  const LABEL_WORDS = new Set([
+    "suggested", "dealer", "reseller", "distributor", "wholesale", "retail", "corporate", "trade",
+    "partner", "channel", "special", "promo", "promotional", "standard", "regular", "list", "srp",
+    "price", "prices", "vat", "inc", "vatinc", "inclusive", "unit", "net", "gross", "cost", "amount",
+  ]);
+  const superRaw = superHeaders ?? [];
+  const isLabelForm = (i: number): boolean => {
+    const tokens = (superRaw[i] ?? "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    return tokens.length > 0 && tokens.every((t) => LABEL_WORDS.has(t)) && superAt(i).length <= 48;
+  };
+  const namesDealer = (i: number): boolean => isLabelForm(i) && superAt(i).includes("dealer");
   const namesSrp = (i: number): boolean => {
     const s = superAt(i);
-    return s === "srp" || s === "srpvatinc" || (s.length <= 32 && s.includes("retail") && !TIER_SENTENCE.test(s));
+    return s === "srp" || s === "srpvatinc" || (isLabelForm(i) && s.includes("retail"));
   };
   const anyTier = normalized.some((_, i) => namesDealer(i) || namesSrp(i));
   // A tier pick may only land on a PRICE column: a super-header
@@ -788,40 +797,40 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
    * strongly under the true one, and the false band never wins;
    * a genuine reordered band wins on the same shapes. The scan
    * runs past unpriced lead rows (§3.7's bundled pattern). */
+  const nameOf = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): string | null => {
+    let name = cellWith(map, entry.raw, "name");
+    const nameCol = map.get("name");
+    if (name === null && nameCol !== undefined) {
+      const merge = merges.find(
+        (m) => m.left === nameCol && m.right >= nameCol && m.top < entry.gridIndex && entry.gridIndex <= m.bottom,
+      );
+      if (merge) name = grid[merge.top]?.[nameCol]?.trim() ? grid[merge.top]![nameCol]! : null;
+    }
+    return name;
+  };
+  const parses = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): boolean => {
+    if (nameOf(map, entry) === null) return false;
+    const dp = parseDp(cellWith(map, entry.raw, "dp"));
+    return dp.problem === null || dp.checkPrice;
+  };
+  const strongParses = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): boolean => {
+    if (!parses(map, entry)) return false;
+    // Shape test, both cells: the code cell must look like a
+    // code (empty, or a compact spaceless token) and the name
+    // cell must look like a name (carries a space, or is a word
+    // of five-plus characters). Digits alone decided nothing —
+    // digit-less codes (ABC) and digit-bearing names (Toner T13)
+    // both exist, and round 3's digit-only test failed in both
+    // directions. Under a swapped mapping at least one cell of
+    // every resumed row fails its shape.
+    const codeCol = map.get("partCode");
+    const code = codeCol === undefined ? null : (entry.raw[codeCol]?.trim() ?? null);
+    const codeLike = code === null || code === "" || (!/\s/.test(code) && code.length <= 20);
+    const name = nameOf(map, entry)?.trim() ?? "";
+    const nameLike = /\s/.test(name) || name.length >= 5;
+    return codeLike && nameLike;
+  };
   const bandParsesNextRow = (band: Map<PricelistField, number>, fromIndex: number, bandRowNumber: number): boolean => {
-    const nameOf = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): string | null => {
-      let name = cellWith(map, entry.raw, "name");
-      const nameCol = map.get("name");
-      if (name === null && nameCol !== undefined) {
-        const merge = merges.find(
-          (m) => m.left === nameCol && m.right >= nameCol && m.top < entry.gridIndex && entry.gridIndex <= m.bottom,
-        );
-        if (merge) name = grid[merge.top]?.[nameCol]?.trim() ? grid[merge.top]![nameCol]! : null;
-      }
-      return name;
-    };
-    const parses = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): boolean => {
-      if (nameOf(map, entry) === null) return false;
-      const dp = parseDp(cellWith(map, entry.raw, "dp"));
-      return dp.problem === null || dp.checkPrice;
-    };
-    const strongParses = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): boolean => {
-      if (!parses(map, entry)) return false;
-      // Shape test, both cells: the code cell must look like a
-      // code (empty, or a compact spaceless token) and the name
-      // cell must look like a name (carries a space, or is a word
-      // of five-plus characters). Digits alone decided nothing —
-      // digit-less codes (ABC) and digit-bearing names (Toner T13)
-      // both exist, and round 3's digit-only test failed in both
-      // directions. Under a swapped mapping at least one cell of
-      // every resumed row fails its shape.
-      const codeCol = map.get("partCode");
-      const code = codeCol === undefined ? null : (entry.raw[codeCol]?.trim() ?? null);
-      const codeLike = code === null || code === "" || (!/\s/.test(code) && code.length <= 20);
-      const name = nameOf(map, entry)?.trim() ?? "";
-      const nameLike = /\s/.test(name) || name.length >= 5;
-      return codeLike && nameLike;
-    };
     const sameMapping =
       band.size === columns.size && [...band.entries()].every(([f, at]) => columns.get(f) === at);
     // A name cell that itself looks like a code (compact,
@@ -914,6 +923,13 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     }
     return false;
   };
+  /** Post-adoption guard: after a DIFFERENT-mapping band is
+   * adopted, every later row is checked against the order it
+   * replaced. A row that reads convincingly ONLY under the
+   * previous order means the stretch mixed two column orders
+   * beyond the adoption window (the resumed original table) —
+   * the sheet refuses rather than stage that row swapped. */
+  let orderGuard: { prev: Map<PricelistField, number>; bandRowNumber: number } | null = null;
   dataEntries.forEach(({ raw, sheetRow, gridIndex }, i) => {
     const rowNumber = aligned ? sheetRow : i + headerRow + 1;
     // A row carrying exactly one text cell is a section header
@@ -979,6 +995,8 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       // plan's own AT-P1 pins. Unresolvable header-shaped rows
       // stay loud in the staged output instead.
       if (band !== null && bandParsesNextRow(band, i, rowNumber)) {
+        const mapsDiffer = band.size !== columns.size || [...band.entries()].some(([f, at]) => columns.get(f) !== at);
+        if (mapsDiffer) orderGuard = { prev: columns, bandRowNumber: rowNumber };
         columns = band;
         bandWidth = Math.max(bandWidth, raw.length);
         prevBandHeaderIndex = gridIndex;
@@ -998,6 +1016,17 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       if (nameProbe !== null && TOTAL_LABEL.test(nameProbe) && cell(raw, "partCode") === null) {
         totalRowNumbers.push(rowNumber);
         return;
+      }
+    }
+
+    if (orderGuard !== null) {
+      const entry = dataEntries[i]!;
+      if (parses(orderGuard.prev, entry) && strongParses(orderGuard.prev, entry) && !strongParses(columns, entry)) {
+        throw new PricelistRuleError(
+          `Row ${orderGuard.bandRowNumber} looks like a second header band, but the rows under it mix two column orders ` +
+            `with no header of their own. Split the sub-tables with their own header rows, or stage them as ` +
+            `separate sheets. Nothing was staged.`,
+        );
       }
     }
 

@@ -901,3 +901,33 @@ describe("panel round 9 — delta-hunt round-8 residuals", () => {
     expect(out.rows[0]!.srp?.toNumber()).toBe(500);
   });
 });
+
+describe("panel round 10 — delta-hunt round-9 residuals", () => {
+  it("a swapped sub-band that fills the whole adoption window is still guarded: resumed original-order rows refuse the sheet", () => {
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" +
+          "A-1,Long Widget Name,100\n" +
+          "Description,Part Number,DP\n" +
+          "Long Pen Name,ABC,200\n" +
+          "Long Mug Name,DEF,300\n" +
+          "Long Cup Name,GHI,400\n" +
+          "Long Saucer Name,JKL,500\n" +
+          "Long Plate Name,MNO,600\n" +
+          "Long Bowl Name,PQR,700\n" +
+          "B-2,Another Long Name,800\n" +
+          "B-3,Yet Another Name,900\n",
+      ),
+    ).toThrow(/mix two column orders/);
+  });
+
+  it("effectivity wording outside any marker list ('as of', 'beginning', a bare month) never names a tier: the sheet refuses", () => {
+    for (const note of ["Dealer prices as of Dec 2026", "Dealer prices beginning Dec 2026", "Dealer prices Dec 2026"]) {
+      expect(() =>
+        parseCsv(`,,,,,${note}\n` + "Item Code,Description,Model,Notes,Unit Price,Unit Price\n" + "X-1,Widget,M1,x,250,500\n", {
+          headerRow: 2,
+        }),
+      ).toThrow(/no column found for: dp/);
+    }
+  });
+});
