@@ -211,6 +211,23 @@ function isGenericPriceText(normalizedSuper: string): boolean {
   return /^(dp|srp|price|unitprice|cost|net|netprice|amount|vatinc|pricevatinc|srpvatinc|dpvatinc|prices)$/.test(normalizedSuper);
 }
 
+/** LABEL FORM for a super-header cell: every alphabetic token is
+ * label vocabulary (tier names, price words, label adjectives)
+ * and the cell carries no digit at all. An effectivity note
+ * always breaks label form — a function word, a month, a year —
+ * whatever wording it uses, so it never names a tier. */
+const LABEL_WORDS = new Set([
+  "suggested", "dealer", "reseller", "distributor", "wholesale", "retail", "corporate", "trade",
+  "partner", "channel", "special", "promo", "promotional", "standard", "regular", "list", "srp",
+  "price", "prices", "vat", "inc", "vatinc", "inclusive", "unit", "net", "gross", "cost", "amount",
+  "dealerprice", "retailprice",
+]);
+function isLabelFormText(rawText: string): boolean {
+  if (/\d/.test(rawText)) return false;
+  const tokens = rawText.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  return tokens.length > 0 && tokens.every((t) => LABEL_WORDS.has(t)) && normalizeHeader(rawText).length <= 48;
+}
+
 /**
  * Resolve one header band's columns (§3.2 + §3.3).
  *
@@ -284,23 +301,13 @@ function resolveBandColumns(
   }
   // 3. Price fields: super-header tiers first (§3.2).
   const superAt = (i: number): string => superNorm[i] ?? "";
-  // A super cell names a tier only when it is in LABEL FORM:
-  // every word in it must be label vocabulary (tier names, price
-  // words, label adjectives). An effectivity note parked over a
-  // price column ("Dealer prices as of Dec 2026") always carries
-  // a word outside the label vocabulary — a function word, a
-  // month, a year — so it never names a tier, whatever wording it
-  // uses; it is an unknown label, and step 4 treats it as one.
-  const LABEL_WORDS = new Set([
-    "suggested", "dealer", "reseller", "distributor", "wholesale", "retail", "corporate", "trade",
-    "partner", "channel", "special", "promo", "promotional", "standard", "regular", "list", "srp",
-    "price", "prices", "vat", "inc", "vatinc", "inclusive", "unit", "net", "gross", "cost", "amount",
-  ]);
+  // A super cell names a tier only when it is in LABEL FORM
+  // (see isLabelFormText): an effectivity note parked over a
+  // price column ("Dealer prices as of Dec 2026", "Dealer Price
+  // 2026") never is, whatever wording it uses; it is an unknown
+  // label, and step 4 treats it as one.
   const superRaw = superHeaders ?? [];
-  const isLabelForm = (i: number): boolean => {
-    const tokens = (superRaw[i] ?? "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
-    return tokens.length > 0 && tokens.every((t) => LABEL_WORDS.has(t)) && superAt(i).length <= 48;
-  };
+  const isLabelForm = (i: number): boolean => isLabelFormText(superRaw[i] ?? "");
   const namesDealer = (i: number): boolean => isLabelForm(i) && superAt(i).includes("dealer");
   const namesSrp = (i: number): boolean => {
     const s = superAt(i);
@@ -693,6 +700,22 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       if (!filledAt.length) continue;
       if (row.some((c) => TIER_WORD.test(normalizeHeader(c)))) return row;
       if (filledAt.length === 1) {
+        // A lone cell in one of the band's price columns that is
+        // itself in LABEL FORM ("Wholesale Price", "Promo Price"
+        // printed over a single price column) is that column's
+        // super label, not a note: the row is a super-header.
+        // (A lone price-column cell in any other form — "(all
+        // prices in PHP)" — stays a note and is crossed.)
+        const at = filledAt[0]!;
+        if (
+          isPriceLikeHeader(bandNorm[at] ?? "") &&
+          isLabelFormText(row[at] ?? "") &&
+          !isGenericPriceText(normalizeHeader(row[at] ?? ""))
+        ) {
+          return row;
+        }
+      }
+      if (filledAt.length === 1) {
         // A lone cell — a note in a price column, a section label,
         // a title — never stops the walk on its own: the tier row
         // may sit directly above it. It does mark a crossing: a
@@ -925,10 +948,10 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   };
   /** Post-adoption guard: after a DIFFERENT-mapping band is
    * adopted, every later row is checked against the order it
-   * replaced. A row that reads convincingly ONLY under the
-   * previous order means the stretch mixed two column orders
-   * beyond the adoption window (the resumed original table) —
-   * the sheet refuses rather than stage that row swapped. */
+   * replaced. A row that reads convincingly under the previous
+   * order means the stretch mixed two column orders beyond the
+   * adoption window (the resumed original table) — the sheet
+   * refuses rather than stage that row swapped. */
   let orderGuard: { prev: Map<PricelistField, number>; bandRowNumber: number } | null = null;
   dataEntries.forEach(({ raw, sheetRow, gridIndex }, i) => {
     const rowNumber = aligned ? sheetRow : i + headerRow + 1;
@@ -1021,7 +1044,12 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
 
     if (orderGuard !== null) {
       const entry = dataEntries[i]!;
-      if (parses(orderGuard.prev, entry) && strongParses(orderGuard.prev, entry) && !strongParses(columns, entry)) {
+      // Any convincing read under the PREVIOUS order — even one
+      // that also reads under the adopted order — means the
+      // stretch mixes orders (the adoption vote refuses the same
+      // both-strong shape inside its window; the guard must not
+      // accept it beyond the window).
+      if (parses(orderGuard.prev, entry) && strongParses(orderGuard.prev, entry)) {
         throw new PricelistRuleError(
           `Row ${orderGuard.bandRowNumber} looks like a second header band, but the rows under it mix two column orders ` +
             `with no header of their own. Split the sub-tables with their own header rows, or stage them as ` +

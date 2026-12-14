@@ -931,3 +931,40 @@ describe("panel round 10 — delta-hunt round-9 residuals", () => {
     }
   });
 });
+
+describe("panel round 11 — delta-hunt round-10 residuals", () => {
+  it("both-strong resumed rows trip the order guard just like the window vote: the sheet refuses", () => {
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" +
+          "A-1,Long Widget Name,100\n" +
+          "Description,Part Number,DP\n" +
+          "Long Pen Name,ABC,200\n" +
+          "Long Mug Name,DEF,300\n" +
+          "Long Cup Name,GHI,400\n" +
+          "Long Saucer Name,JKL,500\n" +
+          "Long Plate Name,MNO,600\n" +
+          "Long Bowl Name,PQR,700\n" +
+          "TS12345,ScanSnap,800\n" +
+          "XF54321,PrintPro,900\n",
+      ),
+    ).toThrow(/mix two column orders/);
+  });
+
+  it("a bare numeric year in a dealer note breaks label form ('Dealer Price 2026'): the sheet refuses", () => {
+    expect(() =>
+      parseCsv(
+        ",,,,,Dealer Price 2026\n" + "Item Code,Description,Model,Notes,Unit Price,Unit Price\n" + "X-1,Widget,M1,x,250,500\n",
+        { headerRow: 2 },
+      ),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a lone label-form super label over the first price column is recognised as a super-header: the sheet refuses, never takes its price as DP", () => {
+    expect(() =>
+      parseCsv(",,,Wholesale Price,\n" + "Item Code,Description,Notes,Unit Price,Unit Price\n" + "X-1,Widget,x,300,500\n", {
+        headerRow: 2,
+      }),
+    ).toThrow(/no column found for: dp/);
+  });
+});
