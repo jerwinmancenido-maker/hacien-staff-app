@@ -196,6 +196,21 @@ function letterPinIndex(value: string): number | null {
   return n - 1;
 }
 
+/** A column whose header reads as a price column (used both for
+ * tier picks and for recognising super-header rows). "Net" counts:
+ * a dealer column headed bare "Net" is a price column. */
+function isPriceLikeHeader(normalizedHeader: string): boolean {
+  return /(price|cost|vatinc|amount)/.test(normalizedHeader) || /^(dp|srp|net|netprice)$/.test(normalizedHeader);
+}
+
+/** Super-header text that is a header continuation, not a tier
+ * label: a merged two-row header's top half repeats price words
+ * ("DP", "Price (VAT-Inc)") over its own columns. Anything else
+ * written over a price column is a tier label of some kind. */
+function isGenericPriceText(normalizedSuper: string): boolean {
+  return /^(dp|srp|price|unitprice|cost|net|netprice|amount|vatinc|pricevatinc|srpvatinc|dpvatinc|prices)$/.test(normalizedSuper);
+}
+
 /**
  * Resolve one header band's columns (§3.2 + §3.3).
  *
@@ -278,7 +293,7 @@ function resolveBandColumns(
   // A tier pick may only land on a PRICE column: a super-header
   // merged across a Yield + Price pair must not make the Yield
   // column the DP column.
-  const isPriceColumn = (i: number): boolean => /(price|cost|vatinc|amount)/.test(normalized[i] ?? "") || normalized[i] === "dp" || normalized[i] === "srp";
+  const isPriceColumn = (i: number): boolean => isPriceLikeHeader(normalized[i] ?? "");
   const claimed = (): Set<number> => new Set([...out.values(), ...aliasClaimed]);
   if (anyTier) {
     if (!out.has("dp")) {
@@ -298,18 +313,22 @@ function resolveBandColumns(
       }
     }
   }
-  // 4. Price fields by alias — but when the super-header names
-  // tiers at all, a price field may only land on its OWN tier's
-  // column or on a column whose super-header cell is EMPTY. Any
-  // other text in the super cell — a Distributor tier, a Wholesale
-  // tier, any label this parser does not deal in — marks the
-  // column as some other tier's, whatever words it uses: DP must
-  // never fall back onto another tier's column (the rehearsal's
-  // original scanners error). If no own-tier or tier-free column
-  // resolves, the field stays unresolved and the file refuses
-  // rather than guess a tier.
-  aliasResolve("dp", (i) => anyTier && superAt(i) !== "" && !namesDealer(i));
-  aliasResolve("srp", (i) => anyTier && superAt(i) !== "" && !namesSrp(i));
+  // 4. Price fields by alias — under tier discipline. A super cell
+  // holding a LABEL (any non-generic text: a Distributor tier, a
+  // Wholesale tier, any words this parser does not deal in) marks
+  // its column as some tier's; a price field may fall back only
+  // onto its OWN tier's column or a column with no label. And when
+  // the dealer tier is named over any price column yet the tier
+  // pick could not take it, DP does not fall back at all — the
+  // sheet HAS a dealer price and guessing a different column for
+  // it is the silent error §3.2 exists to prevent; the field stays
+  // unresolved and the file refuses. (The rehearsal's original
+  // scanners error is the same shape.)
+  const isTierLabel = (i: number): boolean => superAt(i) !== "" && !isGenericPriceText(superAt(i));
+  const dealerNamed = normalized.some((_, i) => namesDealer(i) && isPriceColumn(i));
+  const srpNamed = normalized.some((_, i) => namesSrp(i) && isPriceColumn(i));
+  aliasResolve("dp", (i) => (isTierLabel(i) && !namesDealer(i)) || (dealerNamed && !namesDealer(i)));
+  aliasResolve("srp", (i) => (isTierLabel(i) && !namesSrp(i)) || (srpNamed && !namesSrp(i)));
 
   const missing = REQUIRED_FIELDS.filter((f) => !out.has(f));
   if (missing.length) {
@@ -406,7 +425,7 @@ function parseSrp(text: string | null): { srp: Prisma.Decimal | null; unreadable
  * never the start of a longer product name ("Total Care Plan" is a
  * product, and stages). */
 const TOTAL_LABEL =
-  /^(grand\s+total|sub[\s-]?total|total)(?:\s*(?:[:.\-–—]|amount|due|payable|vat[-\s]?inc(?:\.|lusive)?|inclusive|\([^)]*\)|[\d,₱.]+))*\s*$/i;
+  /^(grand\s+total|sub[\s-]?total|total|amount\s+due)(?:\s*(?:[:.\-–—]|amount|due|payable|invoice|net|sales|vat[-\s]?inc(?:\.|lusive)?|inclusive|\([^)]*\)|[\d,₱.]+))*\s*$/i;
 
 function parseLeadTimeDays(text: string | null): number | null {
   if (!text) return null;
@@ -592,9 +611,12 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   // rows above its header, over blanks), and so are note rows —
   // rows whose only content sits in a price column of the band
   // below (a "(all prices in PHP)" line over the price columns is
-  // a note, not a boundary). The walk STOPS, finding nothing, at a
-  // section/title-shaped row — a row whose only content sits in a
-  // non-price column: anything higher belongs to another block.
+  // a note, not a boundary). A lone-cell row (a section label, a
+  // title, a note in any column) is crossed, but the walk gives up
+  // at the first multi-cell non-tier row beyond one: anything
+  // higher belongs to another block. A multi-cell row that labels
+  // the band's price columns is a super-header even when its tiers
+  // are words this parser does not deal in.
   // The row is read with VERTICAL merges only: a banner title
   // merged across the whole width ("Suggested Dealer Price List —
   // December 2026") must not smear its text over every price
@@ -602,14 +624,43 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   const TIER_WORD = /(dealer|srp|retail|distributor)/;
   const superHeadersFor = (headerGridIndex: number, floorExclusive: number, bandHeaderCells: string[]): string[] | null => {
     const bandNorm = bandHeaderCells.map(normalizeHeader);
-    const priceLikeAt = (i: number): boolean =>
-      /(price|cost|vatinc|amount)/.test(bandNorm[i] ?? "") || bandNorm[i] === "dp" || bandNorm[i] === "srp";
+    // Positions of the band's identity columns (by alias): a
+    // super-header labels PRICE columns and leaves these empty —
+    // a row with values here is a data row, never a super-header
+    // (Dell data rows park availability text in the SRP column).
+    const identityAt = (["partCode", "name"] as PricelistField[])
+      .map((f) => HEADER_ALIASES[f].map((a) => bandNorm.indexOf(a)).find((i) => i >= 0))
+      .filter((i): i is number => i !== undefined);
+    let crossedSingle = false;
     for (let r = headerGridIndex - 1; r > floorExclusive; r--) {
       const row = propagatedRow(r, true);
       const filledAt = row.map((c, i) => (c.trim() === "" ? -1 : i)).filter((i) => i >= 0);
       if (!filledAt.length) continue;
       if (row.some((c) => TIER_WORD.test(normalizeHeader(c)))) return row;
-      if (filledAt.length === 1 && !priceLikeAt(filledAt[0]!)) return null;
+      if (filledAt.length === 1) {
+        // A lone cell — a note in a price column, a section label,
+        // a title — never stops the walk on its own: the tier row
+        // may sit directly above it. It does mark a crossing: a
+        // multi-cell non-tier row beyond it belongs to another
+        // block, and the walk gives up there.
+        crossedSingle = true;
+        continue;
+      }
+      // A multi-cell row with no tier words can still BE the
+      // super-header: one that names tiers this parser does not
+      // deal in (Wholesale, List) labels price columns with
+      // non-generic text and leaves the identity columns empty.
+      // The label must be SHORT — a long sentence over a price
+      // column is a letterhead/note line (SS ACCESSORIES parks its
+      // effectivity sentence over the SRP column), not a label.
+      const labelsPrice =
+        identityAt.every((i) => (row[i] ?? "").trim() === "") &&
+        filledAt.some((i) => {
+          const cell = normalizeHeader(row[i] ?? "");
+          return isPriceLikeHeader(bandNorm[i] ?? "") && cell.length <= 32 && /[a-z]/.test(cell) && !isGenericPriceText(cell);
+        });
+      if (labelsPrice) return row;
+      if (crossedSingle) return null;
     }
     return null;
   };
@@ -659,33 +710,60 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
    * belongs to the new band's block (set in the gap just before
    * the band) or was the previous band's (does not carry over). */
   let sectionSetInGap = false;
-  /** §3.3's adoption test for a candidate band: one of the next
-   * three data rows (single-cell section/note rows skipped) must
-   * read as a product under the candidate mapping — a name present
-   * and a DP that parses (a number or a check-price token). The
-   * scan runs past an unpriced lead row (a bundled/coded-but-
-   * unpriced first product, §3.7) without adopting a spec table,
-   * whose rows fail on every line. A name that would arrive
-   * through a §3.6 name-column merge counts as present. */
+  /** §3.3's adoption test for a candidate band. A band with the
+   * SAME resolved mapping as the current one adopts on the first
+   * following row that parses (name present — a §3.6 name-column
+   * merge counts — and a DP that is a number or a check-price
+   * token). A band with a DIFFERENT mapping must WIN the window:
+   * over the next six data rows, its STRONG parses must outnumber
+   * the current mapping's. A strong parse also needs a part code
+   * that looks like a code (empty, or carrying a digit) — a
+   * spec-block header followed by the original table resuming
+   * parses weakly under the swapped mapping (its "codes" are
+   * product names) but strongly under the true one, so the false
+   * band never wins; a genuine reordered band wins because the
+   * resumed rows' codes are digit-bearing only under it. The scan
+   * runs past unpriced lead rows (§3.7's bundled pattern). */
   const bandParsesNextRow = (band: Map<PricelistField, number>, fromIndex: number): boolean => {
-    const nameCol = band.get("name");
-    let scanned = 0;
-    for (let j = fromIndex + 1; j < dataEntries.length && scanned < 3; j++) {
-      const next = dataEntries[j]!;
-      if (next.raw.filter((c) => c.trim() !== "").length < 2) continue;
-      scanned++;
-      let name = cellWith(band, next.raw, "name");
+    const nameOf = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): string | null => {
+      let name = cellWith(map, entry.raw, "name");
+      const nameCol = map.get("name");
       if (name === null && nameCol !== undefined) {
         const merge = merges.find(
-          (m) => m.left === nameCol && m.right >= nameCol && m.top < next.gridIndex && next.gridIndex <= m.bottom,
+          (m) => m.left === nameCol && m.right >= nameCol && m.top < entry.gridIndex && entry.gridIndex <= m.bottom,
         );
         if (merge) name = grid[merge.top]?.[nameCol]?.trim() ? grid[merge.top]![nameCol]! : null;
       }
-      if (name === null) continue;
-      const dp = parseDp(cellWith(band, next.raw, "dp"));
-      if (dp.problem === null || dp.checkPrice) return true;
+      return name;
+    };
+    const parses = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): boolean => {
+      if (nameOf(map, entry) === null) return false;
+      const dp = parseDp(cellWith(map, entry.raw, "dp"));
+      return dp.problem === null || dp.checkPrice;
+    };
+    const strongParses = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): boolean => {
+      if (!parses(map, entry)) return false;
+      const codeCol = map.get("partCode");
+      const code = codeCol === undefined ? null : (entry.raw[codeCol]?.trim() ?? null);
+      return code === null || code === "" || /\d/.test(code);
+    };
+    const sameMapping =
+      band.size === columns.size && [...band.entries()].every(([f, at]) => columns.get(f) === at);
+    let scanned = 0;
+    let candidateStrong = 0;
+    let currentStrong = 0;
+    for (let j = fromIndex + 1; j < dataEntries.length && scanned < 6; j++) {
+      const next = dataEntries[j]!;
+      if (next.raw.filter((c) => c.trim() !== "").length < 2) continue;
+      scanned++;
+      if (sameMapping) {
+        if (parses(band, next)) return true;
+        continue;
+      }
+      if (strongParses(band, next)) candidateStrong++;
+      if (strongParses(columns, next)) currentStrong++;
     }
-    return false;
+    return !sameMapping && candidateStrong > currentStrong && candidateStrong > 0;
   };
   dataEntries.forEach(({ raw, sheetRow, gridIndex }, i) => {
     const rowNumber = aligned ? sheetRow : i + headerRow + 1;

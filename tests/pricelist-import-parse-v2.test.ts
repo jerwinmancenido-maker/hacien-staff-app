@@ -565,3 +565,83 @@ describe("panel round 2 — delta-hunt + cold-review residuals", () => {
     expect(out.rows[1]!.section).toBeNull();
   });
 });
+
+describe("panel round 3 — delta-hunt round-2 residuals", () => {
+  it("a super-header naming ONLY unknown tiers (Wholesale / List) is still a super-header: DP refuses, never lands on them", () => {
+    expect(() =>
+      parseCsv(",,,Wholesale Price,List Price\n" + "Item Code,Description,Notes,Unit Price,Unit Price\n" + "X-1,Widget,x,300,500\n", {
+        headerRow: 2,
+      }),
+    ).toThrow(/no column found for: dp/);
+    expect(() =>
+      parseCsv(",,,Wholesale Price,Reseller Price\n" + "Item Code,Description,Notes,Unit Price,Unit Price\n" + "X-1,Widget,x,300,500\n", {
+        headerRow: 2,
+      }),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a lone note or section row in a non-price column between the super-header and the header does not lose the tiers", () => {
+    const withNote = parseCsv(
+      ",,,SRP,Suggested Dealer Price\n" + ",Prices subject to change,,,\n" + "Item Code,Description,Notes,Price,Price\n" + "X-1,Widget,x,500,300\n",
+      { headerRow: 3 },
+    );
+    expect(withNote.rows[0]!.dp?.toNumber()).toBe(300);
+    expect(withNote.rows[0]!.srp?.toNumber()).toBe(500);
+    const withSection = parseCsv(
+      ",,,SRP,Suggested Dealer Price\n" + "Hardware Accessories,,,,\n" + "Item Code,Description,Notes,Price,Price\n" + "X-1,Widget,x,500,300\n",
+      { headerRow: 3 },
+    );
+    expect(withSection.rows[0]!.dp?.toNumber()).toBe(300);
+    expect(withSection.rows[0]!.srp?.toNumber()).toBe(500);
+  });
+
+  it("a dealer tier over a column headed bare 'Net' is the DP column", () => {
+    const out = parseCsv(
+      ",,,,Suggested Dealer Price,\n" + "Item Code,Description,Notes,Unit Price,Net,Other\n" + "X-1,Widget,x,500,300,z\n",
+      { headerRow: 2 },
+    );
+    expect(out.rows[0]!.dp?.toNumber()).toBe(300);
+  });
+
+  it("a spec-block header followed by the original table resuming is NOT adopted: the resumed rows keep the true mapping", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" +
+        "A-1,Widget,100\n" +
+        "Description,Part Number,DP\n" +
+        "Colour,Black,\n" +
+        "Weight,2kg,\n" +
+        "B-2,Gadget,200\n" +
+        "C-3,Gizmo,300\n",
+    );
+    expect(out.headerBandRows).toEqual([]);
+    const resumed = out.rows.find((r) => r.distributorPartCode === "B-2");
+    expect(resumed).toBeDefined();
+    expect(resumed!.name).toBe("Gadget");
+    expect(resumed!.dp?.toNumber()).toBe(200);
+  });
+
+  it("a genuine reordered band with three unpriced lead rows still adopts (the strong-parse vote)", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" +
+        "A-1,Widget,100\n" +
+        "Description,Part Number,DP\n" +
+        "Lead One,L-1,\n" +
+        "Lead Two,L-2,\n" +
+        "Lead Three,L-3,\n" +
+        "Gadget,B-2,200\n",
+    );
+    expect(out.headerBandRows).toEqual([3]);
+    const last = out.rows[out.rows.length - 1]!;
+    expect(last.name).toBe("Gadget");
+    expect(last.distributorPartCode).toBe("B-2");
+    expect(last.dp?.toNumber()).toBe(200);
+  });
+
+  it("the further total labels (Total Invoice Amount, Total Net Amount, Amount Due, Total Sales) count as totals", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" + "A-1,Widget,100\n" + ",Total Invoice Amount,500\n" + ",Total Net Amount,500\n" + ",Amount Due,500\n" + ",Total Sales,500\n",
+    );
+    expect(out.totalRows).toEqual([3, 4, 5, 6]);
+    expect(out.rows).toHaveLength(1);
+  });
+});
