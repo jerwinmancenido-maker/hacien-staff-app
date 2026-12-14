@@ -696,10 +696,16 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
         return isPriceLikeHeader(bandNorm[i] ?? "") && /[a-z]/.test(cell) && !isGenericPriceText(cell);
       });
       const sentenceLike = (text: string): boolean => normalizeHeader(text).length > 32 && /\d/.test(text);
+      // A price label that NAMES a tier — in any vocabulary,
+      // even inside a sentence ("Wholesale prices valid from 01
+      // December 2026") — is a tier label, never letterhead text.
+      const namesAnyTierWord = (text: string): boolean =>
+        /(wholesale|dealer|retail|reseller|distributor|srp)/.test(normalizeHeader(text)) ||
+        /(^|[^a-z])list([^a-z]|$)/.test(text.toLowerCase());
       const letterhead =
         modelConfigAt.some((i) => (row[i] ?? "").trim() !== "") &&
         priceLabelAt.length > 0 &&
-        priceLabelAt.every((i) => sentenceLike(row[i] ?? ""));
+        priceLabelAt.every((i) => sentenceLike(row[i] ?? "") && !namesAnyTierWord(row[i] ?? ""));
       const labelsPrice = identityAt.every((i) => (row[i] ?? "").trim() === "") && priceLabelAt.length > 0 && !letterhead;
       if (labelsPrice) return row;
       // A DATA row of another block stops the walk: it carries a
@@ -810,11 +816,22 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     };
     const sameMapping =
       band.size === columns.size && [...band.entries()].every(([f, at]) => columns.get(f) === at);
+    // A name cell that itself looks like a code (compact,
+    // spaceless, digit-bearing or all-caps) is evidence AGAINST
+    // the mapping that reads it as a name: under the true mapping
+    // of a resumed table, the candidate's "names" are the real
+    // part codes. Scores count parses whose name is not
+    // code-shaped.
+    const nameSuspicious = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): boolean => {
+      const name = nameOf(map, entry)?.trim() ?? "";
+      if (name === "" || /\s/.test(name)) return false;
+      return /\d/.test(name) || name === name.toUpperCase();
+    };
     let scanned = 0;
     let candidateStrong = 0;
     let currentStrong = 0;
-    let candidateWeak = 0;
-    let firstRowParsesUnderCandidate = false;
+    let candidateScore = 0;
+    let currentScore = 0;
     for (let j = fromIndex + 1; j < dataEntries.length && scanned < 6; j++) {
       const next = dataEntries[j]!;
       if (next.raw.filter((c) => c.trim() !== "").length < 2) continue;
@@ -823,26 +840,24 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
         if (parses(band, next)) return true;
         continue;
       }
-      if (parses(band, next)) {
-        candidateWeak++;
-        if (scanned === 1) firstRowParsesUnderCandidate = true;
-      }
+      if (parses(band, next) && !nameSuspicious(band, next)) candidateScore++;
+      if (parses(columns, next) && !nameSuspicious(columns, next)) currentScore++;
       if (strongParses(band, next)) candidateStrong++;
       if (strongParses(columns, next)) currentStrong++;
     }
     if (sameMapping) return false;
     if (candidateStrong > currentStrong && candidateStrong > 0) return true;
-    // Neither mapping reads the following rows convincingly, yet
-    // the rows DO read as products under the candidate — starting
-    // with the very first row under the band: the band is
-    // genuinely ambiguous (short product names, codes with
-    // spaces, over-long codes — shapes the vote cannot score).
-    // Staging them under either mapping would swap codes and
-    // names silently, so the sheet refuses in plain words. (A
-    // candidate whose first rows do NOT parse — a spec block
-    // whose table resumes later — is not ambiguous in this way
-    // and simply falls through.)
-    if (candidateStrong === 0 && currentStrong === 0 && candidateWeak > 0 && firstRowParsesUnderCandidate) {
+    // The candidate never wins the strong vote, yet the rows read
+    // as products under it with names that do not look like codes
+    // — at least as convincingly as under the current mapping:
+    // the band is genuinely ambiguous (short product names, codes
+    // with spaces, over-long codes — shapes the vote cannot
+    // score). Staging them under either mapping would swap codes
+    // and names silently, so the sheet refuses in plain words. A
+    // candidate whose parses all carry code-shaped "names" (a
+    // spec block, the original table resuming) scores zero and
+    // simply falls through.
+    if (candidateStrong === 0 && candidateScore > 0 && (candidateScore > currentScore || currentStrong === 0)) {
       throw new PricelistRuleError(
         `Row ${bandRowNumber} looks like a second header band, and the rows under it read as products, ` +
           `but the parser cannot tell which column order they use. Fix the sheet so the repeated header's ` +

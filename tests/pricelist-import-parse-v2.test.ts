@@ -796,3 +796,32 @@ describe("panel round 6 — delta-hunt round-5 residuals", () => {
     expect(resumed!.dp?.toNumber()).toBe(200);
   });
 });
+
+describe("panel round 7 — delta-hunt round-6 residuals", () => {
+  it("dated tier SENTENCES over a model-family super row are still tier labels: the sheet refuses, never prices off Wholesale", () => {
+    expect(() =>
+      parseCsv(
+        ",,ThinkPad X1 Family,,Wholesale prices valid from 01 December 2026,List prices valid from 01 December 2026 onwards\n" +
+          "Item Code,Description,Model,Notes,Unit Price,Unit Price\n" +
+          "X-1,Widget,M1,x,300,500\n",
+        { headerRow: 2 },
+      ),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a genuine unscorable band whose first product is unpriced refuses loudly, never stages swapped", () => {
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" + "A-1,Long Widget Name,100\n" + "Description,Part Number,DP\n" + "Pen,ABC,\n" + "Mug,DEF,300\n" + "Cup,GHI,400\n",
+      ),
+    ).toThrow(/cannot tell which column order/);
+  });
+
+  it("one space in one part code does not flip a genuine band silent: the ambiguity refusal fires", () => {
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" + "A-1,Long Widget Name,100\n" + "Description,Part Number,DP\n" + "Pen,AB C,200\n" + "Mug,DEF,300\n" + "Cup,GHI,400\n",
+      ),
+    ).toThrow(/cannot tell which column order/);
+  });
+});
