@@ -302,6 +302,23 @@ describe("folded scoping gates the model rules (§4.1.1)", () => {
     expect(out.map((r) => r.classification)).toEqual(["CANDIDATE", "CANDIDATE"]);
   });
 
+  it("a third row conflicts against its OWN identity's first occurrence, not the batch's first row", () => {
+    const out = classifyRows({
+      ...BASE,
+      items: [],
+      previousRecords: [],
+      otherRecords: [],
+      profile: "configurator",
+      rows: [
+        row({ rowNumber: 1, distributorPartCode: "7230C008AA", model: "iF 4125", section: "Standard Configuration", name: "imageFORCE 4100 series", dp: new Prisma.Decimal("249900") }),
+        row({ rowNumber: 2, distributorPartCode: "7230C008AA", model: "iF 4135,4145", section: "Standard Configuration", name: "imageFORCE 4100 series", dp: new Prisma.Decimal("331500") }),
+        row({ rowNumber: 3, distributorPartCode: "7230C008AA", model: "iF 4135,4145", section: "Standard Configuration", name: "imageFORCE 4100 series", dp: new Prisma.Decimal("398900") }),
+      ],
+    });
+    expect(out.map((r) => r.classification)).toEqual(["CANDIDATE", "CANDIDATE", "CONFLICT"]);
+    expect(out[2]!.conflict).toEqual({ kind: "in-batch", firstRowNumber: 2 });
+  });
+
   it("a model-string variation on a NON-folded code still matches its record (capture variation, v1 reach)", () => {
     const it1 = item({ id: "item-w1", name: "Widget One", sku: "W-1" });
     const rec = record({

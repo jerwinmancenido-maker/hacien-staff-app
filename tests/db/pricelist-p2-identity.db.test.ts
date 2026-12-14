@@ -193,4 +193,86 @@ describe.skipIf(!hasDb)("pricelist P2 — composed identity end to end", () => {
     expect(conflicts[0]!.distributorPartCode).toBe("DDDD0004AA");
     expect(conflicts[0]!.conflict).toMatchObject({ kind: "in-batch" });
   });
+
+  it("S-H1 pin: a folded sibling in a NEW lineage never supersedes the other variant's record", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `CANON-${tag()}`;
+    // Lineage 1: both variants applied (two Items, two records).
+    const first = await stageCsv(
+      admin,
+      HEADER +
+        "P2CODE-1,Variant Widget,Alpha Config,100.00,2027-01-05,2027-01-31,\n" +
+        "P2CODE-1,Variant Widget,Beta Config,120.00,2027-01-05,2027-01-31,\n",
+      { supplierCode },
+    );
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recs1 = await db.itemCostRecord.findMany({ where: { batchId: first.batchId! }, orderBy: { configuration: "asc" } });
+    const [alphaRec, betaRec] = recs1;
+    // A NEW lineage (different file name) of the same pair, carrying
+    // only the Beta variant at a new price.
+    const second = await stageCsv(
+      admin,
+      HEADER + "P2CODE-1,Variant Widget,Beta Config,125.00,2027-01-08,2027-01-31,\n",
+      { supplierCode, sourceFileName: "canon-feb.csv", listDate: new Date("2027-01-08T00:00:00Z"), confirmDifferentFileName: true },
+    );
+    const sRows = await rowsOf(second.batchId!);
+    const sBeta = sRows.find((r) => r.configuration === "Beta Config")!;
+    // The Beta row reaches its OWN Item (identity match), never the sibling's.
+    expect(sBeta.matchedItemId).toBe(betaRec!.itemId);
+    await reviewAndApply(admin, second.batchId!, decisionsFor(sRows));
+    const alphaNow = await db.itemCostRecord.findUniqueOrThrow({ where: { id: alphaRec!.id } });
+    expect(alphaNow.status).toBe("ACTIVE");
+    expect(alphaNow.dp.toFixed(2)).toBe("100.00");
+    const betaOld = await db.itemCostRecord.findUniqueOrThrow({ where: { id: betaRec!.id } });
+    expect(betaOld.status).toBe("SUPERSEDED");
+    const betaNew = await db.itemCostRecord.findFirstOrThrow({ where: { batchId: second.batchId!, itemId: betaRec!.itemId } });
+    expect(betaNew.dp.toFixed(2)).toBe("125.00");
+    expect(betaNew.status).toBe("ACTIVE");
+  });
+
+  it("S-H3 pin: a same-batch folded CONFLICT winner never resolves onto the sibling Item created earlier in the apply", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `CANON-${tag()}`;
+    const MH = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    // One batch, one folded code: variant Model One as a CANDIDATE
+    // (creates its Item first, in row order) and variant Model Two
+    // as an in-batch conflict pair with a decided winner. No
+    // pre-existing Items for either variant.
+    const batch = await stageCsv(
+      admin,
+      MH +
+        "P2CODE-9,Folded Widget,Model One,Standard,100.00,2027-01-05,2027-01-31,\n" +
+        "P2CODE-9,Folded Widget,Model Two,Standard,121.00,2027-01-05,2027-01-31,\n" +
+        "P2CODE-9,Folded Widget,Model Two,Standard,122.00,2027-01-05,2027-01-31,\n",
+      { supplierCode },
+    );
+    const rows = await rowsOf(batch.batchId!);
+    const rowA = rows.find((r) => r.model === "Model One")!;
+    const rowB1 = rows.find((r) => r.model === "Model Two" && r.dp?.toFixed(2) === "121.00")!;
+    const rowB2 = rows.find((r) => r.model === "Model Two" && r.dp?.toFixed(2) === "122.00")!;
+    expect(rowA.classification).toBe("CANDIDATE");
+    expect(rowB2.classification).toBe("CONFLICT");
+    const decisions: ApplyDecisions = {
+      rows: [
+        { rowId: rowA.id, action: "apply", createItem: { unit: "pc" } },
+        { rowId: rowB1.id, action: "skip" },
+        { rowId: rowB2.id, action: "apply", createItem: { unit: "pc" } },
+        // The RUN row and any other staged rows are skipped.
+        ...rows
+          .filter((r) => ![rowA.id, rowB1.id, rowB2.id].includes(r.id))
+          .map((r) => ({ rowId: r.id, action: "skip" as const })),
+      ],
+    };
+    await reviewAndApply(admin, batch.batchId!, decisions);
+    const batchRecords = await db.itemCostRecord.findMany({ where: { batchId: batch.batchId! }, include: { item: true } });
+    expect(batchRecords).toHaveLength(2);
+    const recA = batchRecords.find((r) => r.model === "Model One")!;
+    const recB = batchRecords.find((r) => r.model === "Model Two")!;
+    expect(recB.dp.toFixed(2)).toBe("122.00");
+    // The winner's record sits on its OWN Item — never on the
+    // sibling Item created earlier in the same apply.
+    expect(recB.itemId).not.toBe(recA.itemId);
+    expect(recA.item.sku).toContain("MODEL-ONE");
+    expect(recB.item.sku).toContain("MODEL-TWO");
+  });
 });

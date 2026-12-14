@@ -379,7 +379,14 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   }
 
   const presence = new Map<string, IdentityComponents[]>();
-  const seenInBatch = new Map<string, { rowNumber: number; components: IdentityComponents }>();
+  const seenInBatch = new Map<string, number>();
+  /** The in-batch identity of a row: its provisional key, scoped
+   * by the modelKey for a unit row of a folded code (§4.1.1) —
+   * folded siblings in one batch are different products and never
+   * conflict with each other; every other repeat of an identity
+   * is a true duplicate. */
+  const batchKeyOf = (c: IdentityComponents): string =>
+    isFolded(c) && c.rowClass === "unit" && c.modelKey ? `${provisionalKeyOf(c)}|m:${c.modelKey}` : provisionalKeyOf(c);
   const out: ClassifiedRow[] = [];
 
   input.rows.forEach((row, idx) => {
@@ -436,14 +443,15 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     // duplicate disagreement; same code with a different
     // configuration (or, at classification, a different scoped
     // model) is a different product and never lands here.
-    const first = seenInBatch.get(identityKey);
-    if (first !== undefined && covers(c, first.components)) {
+    const batchKey = batchKeyOf(c);
+    const first = seenInBatch.get(batchKey);
+    if (first !== undefined) {
       base.classification = "CONFLICT";
-      base.conflict = { kind: "in-batch", firstRowNumber: first.rowNumber };
+      base.conflict = { kind: "in-batch", firstRowNumber: first };
       out.push(base);
       return;
     }
-    if (first === undefined) seenInBatch.set(identityKey, { rowNumber: row.rowNumber, components: c });
+    seenInBatch.set(batchKey, row.rowNumber);
 
     // Primary: the composed provisional identity, brand-scoped.
     const candidates = identityIndex.get(identityKey) ?? [];
