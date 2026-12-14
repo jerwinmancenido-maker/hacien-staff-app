@@ -234,7 +234,19 @@ function resolveBandColumns(
     if (!wanted) continue;
     const letterAt = letterPinIndex(wanted);
     if (letterAt !== null) {
-      if (opts.allowLetterPins && letterAt < headers.length) out.set(field, letterAt);
+      if (opts.allowLetterPins) {
+        if (letterAt < headers.length) {
+          out.set(field, letterAt);
+        } else if (!opts.soft) {
+          // A letter pin is the operator's explicit word — pointing
+          // it past the sheet's last column is an operator error,
+          // refused loudly, never silently dropped into a fallback
+          // that maps the field somewhere else.
+          throw new PricelistRuleError(
+            `The column mapping pins ${field} to column ${wanted.slice(4).toUpperCase()}, but the sheet's header has only ${headers.length} columns. Fix the mapping.`,
+          );
+        }
+      }
       continue;
     }
     const at = normalized.indexOf(normalizeHeader(wanted));
@@ -282,9 +294,16 @@ function resolveBandColumns(
       }
     }
   }
-  // 4. Price fields by alias, never onto the other tier's column.
-  aliasResolve("dp", (i) => anyTier && namesSrp(i));
-  aliasResolve("srp", (i) => anyTier && namesDealer(i));
+  // 4. Price fields by alias — but when the super-header names
+  // tiers at all, a price field may only land on its OWN tier's
+  // column or on a column whose super-header names no tier. In
+  // particular DP must never fall back onto a Distributor-tier
+  // column (the rehearsal's original scanners error): if no
+  // dealer-tier or tier-free column resolves, DP stays unresolved
+  // and the file refuses rather than guess a tier.
+  const namesAnyTier = (i: number): boolean => /(dealer|srp|retail|distributor|reseller)/.test(superAt(i));
+  aliasResolve("dp", (i) => anyTier && namesAnyTier(i) && !namesDealer(i));
+  aliasResolve("srp", (i) => anyTier && namesAnyTier(i) && !namesSrp(i));
 
   const missing = REQUIRED_FIELDS.filter((f) => !out.has(f));
   if (missing.length) {
@@ -358,20 +377,27 @@ function parseDp(text: string | null): DpOutcome {
 
 /** SRP is evidence, not a price (§3.1): a blank or non-numeric cell
  * (Dell sheets park availability text — "no incoming" — in the SRP
- * column) reads as no SRP, flagged when text was present. */
-function parseSrp(text: string | null): { srp: Prisma.Decimal | null; unreadable: boolean } {
-  if (text === null || text.trim() === "") return { srp: null, unreadable: false };
+ * column) reads as no SRP, flagged when text was present. A value
+ * too large for the DECIMAL(15,2) column reads as unreadable too —
+ * an SRP cell must never be the reason a staging write dies. */
+function parseSrp(text: string | null): { srp: Prisma.Decimal | null; unreadable: boolean; rounded: boolean } {
+  if (text === null || text.trim() === "") return { srp: null, unreadable: false, rounded: false };
   const cleaned = text.trim().replace(/^(php|₱)\s*/i, "").replace(/[₱,\s]/g, "");
-  if (!/^\d+(\.\d+)?$/.test(cleaned)) return { srp: null, unreadable: true };
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) return { srp: null, unreadable: true, rounded: false };
   const value = new Prisma.Decimal(cleaned);
-  if (value.lessThanOrEqualTo(0)) return { srp: null, unreadable: true };
-  return { srp: value.toDecimalPlaces(2), unreadable: false };
+  if (value.lessThanOrEqualTo(0) || value.greaterThanOrEqualTo(1e13)) {
+    return { srp: null, unreadable: true, rounded: false };
+  }
+  return { srp: value.toDecimalPlaces(2), unreadable: false, rounded: value.decimalPlaces() > 2 };
 }
 
 /** §3.4's total-row label: a total word standing alone in the name
- * column, optionally followed by punctuation and/or an amount —
- * never the start of a longer product name. */
-const TOTAL_LABEL = /^(grand\s+total|subtotal|total)\s*[:.\-–—]?\s*([\d,₱.]*)$/i;
+ * column, optionally followed by punctuation and/or amount text
+ * ("Total", "Grand Total:", "Total Amount", "Total (VAT-Inc)") —
+ * never the start of a longer product name ("Total Care Plan" is a
+ * product, and stages). */
+const TOTAL_LABEL =
+  /^(grand\s+total|subtotal|total)(?:\s*(?:[:.\-–—]|amount|vat[-\s]?inc(?:\.|lusive)?|inclusive|\([^)]*\)|[\d,₱.]+))*\s*$/i;
 
 function parseLeadTimeDays(text: string | null): number | null {
   if (!text) return null;
@@ -537,11 +563,12 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   // merge carries mapping meaning (WSI's two-row merged header, CS
   // CONS's merged super-header). Data rows keep anchor-only reads,
   // with the one continuation exception in the row loop below.
-  const propagatedRow = (gridIndex: number): string[] => {
+  const propagatedRow = (gridIndex: number, verticalOnly = false): string[] => {
     const source = grid[gridIndex];
     if (!source) return [];
     const out = [...source];
     for (const merge of merges) {
+      if (verticalOnly && merge.left !== merge.right) continue;
       if (gridIndex < merge.top || gridIndex > merge.bottom) continue;
       const anchor = (grid[merge.top]?.[merge.left] ?? "").toString();
       for (let c = merge.left; c <= merge.right; c++) {
@@ -551,19 +578,23 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     return out;
   };
 
-  // §3.2's super-header row: the nearest row above the header band
-  // that names price tiers. Usually the row directly above (CS
-  // CONS, the configurator sheets, the scanners sheets) — but WAP
-  // parks its tier labels three rows above its header, over blank
-  // rows, so the search walks up to the first row carrying a tier
-  // label rather than assuming adjacency. A row qualifies only by
-  // naming a tier (dealer / SRP / retail / distributor); titles and
-  // section rows without tier words never qualify.
+  // §3.2's super-header row: the nearest NON-EMPTY row above the
+  // header band, when that row names price tiers. Usually the row
+  // directly above (CS CONS, the configurator sheets, the scanners
+  // sheets); WAP parks its tier labels three rows above its header,
+  // over blank rows, so blank rows are skipped — but the search
+  // STOPS at the first non-empty row: anything higher is a title or
+  // letterhead line, never this band's super-header, and a distant
+  // tier row belongs to another table. The row is read with
+  // VERTICAL merges only: a banner title merged across the whole
+  // width ("Suggested Dealer Price List — December 2026") must not
+  // smear its text over every price column and poison the tiers.
   const TIER_WORD = /(dealer|srp|retail|distributor)/;
-  const superHeadersFor = (headerGridIndex: number): string[] | null => {
-    for (let r = headerGridIndex - 1; r >= 0; r--) {
-      const row = propagatedRow(r);
-      if (row.some((c) => TIER_WORD.test(normalizeHeader(c)))) return row;
+  const superHeadersFor = (headerGridIndex: number, floorExclusive: number): string[] | null => {
+    for (let r = headerGridIndex - 1; r > floorExclusive; r--) {
+      const row = propagatedRow(r, true);
+      if (row.every((c) => c.trim() === "")) continue;
+      return row.some((c) => TIER_WORD.test(normalizeHeader(c))) ? row : null;
     }
     return null;
   };
@@ -572,11 +603,28 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   const sheetTitleModel =
     profile?.modelSource === "sheetTitle" && sheetName ? modelFromSheetTitle(sheetName) || null : null;
 
-  let columns = resolveBandColumns(propagatedRow(headerRow - 1), superHeadersFor(headerRow - 1), input.mapping, {
+  const firstBandSuper = superHeadersFor(headerRow - 1, -1);
+  let columns = resolveBandColumns(propagatedRow(headerRow - 1), firstBandSuper, input.mapping, {
     soft: false,
     allowLetterPins: true,
   })!;
   let bandWidth = headers.length;
+  /** The first band's header shape (normalised raw cells, trailing
+   * empties trimmed — the reader's rows end at the last present
+   * cell, so a repeated band may carry one more trailing blank):
+   * a later band with the IDENTICAL shape inherits the first
+   * band's super-header when it has no local one (the corpus's
+   * repeated bands are copies of the first); a band with a
+   * DIFFERENT shape gets no inherited tiers — its tiers are
+   * unknowable from the file, and unknowable is never guessed
+   * (§3.2). */
+  const bandKeyOf = (row: string[]): string => {
+    const norm = row.map(normalizeHeader);
+    while (norm.length && norm[norm.length - 1] === "") norm.pop();
+    return JSON.stringify(norm);
+  };
+  const firstBandKey = bandKeyOf(grid[headerRow - 1] ?? []);
+  let prevBandHeaderIndex = headerRow - 1;
   const cellWith = (cols: Map<PricelistField, number>, row: string[], field: PricelistField): string | null => {
     const at = cols.get(field);
     if (at === undefined) return null;
@@ -591,6 +639,20 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   const totalRowNumbers: number[] = [];
   let hiddenRowCount = 0;
   let section: string | null = null;
+  /** §3.3's adoption test for a candidate band: the next data row
+   * (single-cell section/note rows skipped) must read as a product
+   * under the candidate mapping — a name present and a DP that
+   * parses (a number or a check-price token). */
+  const bandParsesNextRow = (band: Map<PricelistField, number>, fromIndex: number): boolean => {
+    for (let j = fromIndex + 1; j < dataEntries.length; j++) {
+      const next = dataEntries[j]!.raw;
+      if (next.filter((c) => c.trim() !== "").length < 2) continue;
+      if (cellWith(band, next, "name") === null) return false;
+      const dp = parseDp(cellWith(band, next, "dp"));
+      return dp.problem === null || dp.checkPrice;
+    }
+    return false;
+  };
   dataEntries.forEach(({ raw, sheetRow, gridIndex }, i) => {
     const rowNumber = aligned ? sheetRow : i + headerRow + 1;
     // A row carrying exactly one text cell is a section header
@@ -613,24 +675,41 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
         noteRows.push({ rowNumber, chars: text.length });
         return;
       }
+      // A lone total label is a footer (§3.4), not a section: it
+      // must be counted as a total row, and it must never become
+      // the section every following row inherits.
+      if (TOTAL_LABEL.test(text)) {
+        totalRowNumbers.push(rowNumber);
+        return;
+      }
       section = text;
       return;
     }
     if (filled.length >= 2) {
       // §3.3: a repeated header band opens a new band — the mapping
-      // re-resolves from THIS row (with the sheet's super-header
-      // found by the same tier scan as the first band), and the band
-      // row itself is counted, never staged as a rejected row. A band whose mapping cannot
-      // resolve the required fields is not a band: the row falls
-      // through to the data path (and, at the first band, the whole
-      // file refuses in resolveBandColumns above, as before).
-      const band = resolveBandColumns(raw, superHeadersFor(gridIndex), input.mapping, {
+      // re-resolves from THIS row, and the band row itself is
+      // counted, never staged as a rejected row. The band's
+      // super-header is its own nearest non-empty row above (never
+      // reaching past the previous band's header); a band with no
+      // local super-header inherits the first band's ONLY when its
+      // header shape is identical to the first band's. And a band
+      // is adopted only when the next data row actually parses
+      // under it (a name and a readable DP) — a header-shaped row
+      // that heads a non-pricelist table (a spec / box-contents
+      // block) fails that test and falls through to the data path,
+      // where it stages visibly instead of silently remapping
+      // everything below it. A band whose mapping cannot resolve
+      // the required fields is likewise not a band.
+      const localSuper = superHeadersFor(gridIndex, prevBandHeaderIndex);
+      const bandSuper = localSuper ?? (bandKeyOf(raw) === firstBandKey ? firstBandSuper : null);
+      const band = resolveBandColumns(raw, bandSuper, input.mapping, {
         soft: true,
         allowLetterPins: false,
       });
-      if (band !== null) {
+      if (band !== null && bandParsesNextRow(band, i)) {
         columns = band;
-        bandWidth = raw.length;
+        bandWidth = Math.max(bandWidth, raw.length);
+        prevBandHeaderIndex = gridIndex;
         headerBandRows.push(rowNumber);
         return;
       }
@@ -657,7 +736,12 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     if (name === null) {
       const nameCol = columns.get("name");
       if (nameCol !== undefined) {
-        const merge = merges.find((m) => gridIndex > m.top && gridIndex <= m.bottom && nameCol >= m.left && nameCol <= m.right);
+        // Only the name column's OWN merge continues a name: a merge
+        // anchored in a different column that merely covers the
+        // name cell carries that other column's text, not a name.
+        const merge = merges.find(
+          (m) => gridIndex > m.top && gridIndex <= m.bottom && m.left === nameCol && nameCol <= m.right,
+        );
         if (merge) {
           const anchorText = (grid[merge.top]?.[nameCol] ?? "").trim();
           if (anchorText !== "") {
@@ -682,6 +766,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     const dpText = cell(raw, "dp");
     const srpOutcome = parseSrp(cell(raw, "srp"));
     if (srpOutcome.unreadable) flags.push("srp-unreadable");
+    if (srpOutcome.rounded) flags.push("srp-rounded");
 
     // Storage caps, applied at parse time to EVERY row — staging
     // persists every parsed row verbatim, rejected rows included,

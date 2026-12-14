@@ -335,6 +335,105 @@ describe("§3.5 + §3.6 — XLSX shapes: hidden sheets/rows, merged cells", () =
   });
 });
 
+describe("panel fix round — scenario-hunt findings on the §3 machinery", () => {
+  it("M1: a merged banner title naming a tier does not poison the price mapping", () => {
+    const shared = ["Suggested Dealer Price List — December 2026", "Part Code", "Description", "Qty", "Price", "A-1", "Widget"];
+    const sheet =
+      SHEET_OPEN +
+      `<row r="1"><c r="A1" t="s"><v>0</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>1</v></c><c r="B3" t="s"><v>2</v></c><c r="C3" t="s"><v>3</v></c><c r="D3" t="s"><v>4</v></c></row>` +
+      `<row r="4"><c r="A4" t="s"><v>5</v></c><c r="B4" t="s"><v>6</v></c><c r="C4"><v>5</v></c><c r="D4"><v>100</v></c></row>` +
+      `</sheetData><mergeCells count="1"><mergeCell ref="A1:D1"/></mergeCells></worksheet>`;
+    const out = parseXlsx(xlsxBytes(sheet, shared), { headerRow: 3 });
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("100.00");
+    expect(out.rows[0]!.distributorPartCode).toBe("A-1");
+  });
+
+  it("M3: with tiers named but no dealer tier, DP never falls back onto the Distributor column — the file refuses", () => {
+    expect(() =>
+      parseCsv(",,,Distributor Price,SRP\n" + "Item Code,Description,Notes,Unit Price,Unit Price\n" + "X-1,Widget,x,300,500\n", {
+        headerRow: 2,
+      }),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("M2: a later band with a DIFFERENT header shape inherits no tiers — its header row stages visibly instead of silently remapping", () => {
+    const out = parseCsv(
+      ",,,Suggested Dealer Price,SRP\n" +
+        "Item Code,Description,Notes,(VAT-Inc),(VAT-Inc)\n" +
+        "A-1,Widget One,x,100,150\n" +
+        "Description,Item Code,(VAT-Inc),(VAT-Inc),Notes\n" +
+        "Widget Two,B-2,200,250,y\n",
+      { headerRow: 2 },
+    );
+    expect(out.headerBandRows).toEqual([]);
+    const bandShaped = out.rows.find((r) => r.name === "Item Code");
+    expect(bandShaped).toBeDefined();
+    expect(bandShaped!.rejected).not.toBeNull();
+  });
+
+  it("M2: a later band with the IDENTICAL header shape inherits the first band's tiers", () => {
+    const out = parseCsv(
+      ",,,Suggested Dealer Price,SRP\n" +
+        "Item Code,Description,Notes,(VAT-Inc),(VAT-Inc)\n" +
+        "A-1,Widget One,x,100,150\n" +
+        "Second Table\n" +
+        "Item Code,Description,Notes,(VAT-Inc),(VAT-Inc)\n" +
+        "B-2,Widget Two,y,200,250\n",
+      { headerRow: 2 },
+    );
+    expect(out.headerBandRows).toEqual([5]);
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[1]!.dp?.toFixed(2)).toBe("200.00");
+    expect(out.rows[1]!.srp?.toFixed(2)).toBe("250.00");
+    expect(out.rows[1]!.section).toBe("Second Table");
+  });
+
+  it("M4: a header-shaped row heading a non-pricelist table is not adopted as a band", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" +
+        "A-1,Widget,100\n" +
+        "Part,Description,Cost\n" +
+        "GEN-1,Generator spec,not-a-price\n",
+    );
+    expect(out.headerBandRows).toEqual([]);
+    expect(out.rows).toHaveLength(3);
+    expect(out.rows[1]!.name).toBe("Description");
+    expect(out.rows[1]!.rejected).not.toBeNull();
+  });
+
+  it("M6 + m1: 'Total Amount', 'Total (VAT-Inc)' and a lone 'Grand Total' cell are counted as totals, never staged or made a section", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" +
+        "A-1,Widget,100\n" +
+        ",Total Amount,,5000\n" +
+        ",Total (VAT-Inc),,6000\n" +
+        "Grand Total\n" +
+        "B-2,Gadget,200\n",
+    );
+    expect(out.totalRows).toEqual([3, 4, 5]);
+    expect(out.rows.map((r) => r.distributorPartCode)).toEqual(["A-1", "B-2"]);
+    expect(out.rows[1]!.section).toBeNull();
+  });
+
+  it("m2: an SRP too large for the column reads as unreadable, and an over-precise SRP is rounded with a flag", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP,SRP\n" + "A-1,Widget,100,99999999999999999999\n" + "B-2,Gadget,200,100.007\n",
+    );
+    expect(out.rows[0]!.srp).toBeNull();
+    expect(out.rows[0]!.flags).toContain("srp-unreadable");
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[1]!.srp?.toFixed(2)).toBe("100.01");
+    expect(out.rows[1]!.flags).toContain("srp-rounded");
+  });
+
+  it("m5: a letter pin past the sheet's last column refuses loudly on the first band", () => {
+    expect(() => parseCsv("Part Number,Description,DP\nA-1,Widget,100\n", { mapping: { dp: "col:Z" } })).toThrow(
+      /pins dp to column Z/,
+    );
+  });
+});
+
 describe("§3.8 — layout profiles as data", () => {
   it("the seven profiles of the census are declared, each with its §3.1 model source", () => {
     expect(Object.keys(LAYOUT_PROFILES).sort()).toEqual(
