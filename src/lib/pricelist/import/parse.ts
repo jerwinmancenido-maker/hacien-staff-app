@@ -425,12 +425,17 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     if (dpOutcome.rounded) flags.push("dp-rounded");
     if (rejected === null && !dpOutcome.checkPrice && dpOutcome.problem) rejected = dpOutcome.problem;
     if (rejected === null && name === null) rejected = "the row has no product name";
-    if (rejected === null && name !== null && name.length > 2000) {
-      // The staged row stores the name in a VarChar(2000) column;
-      // a model prefix can push a near-limit description past it.
-      // Reject the row loudly instead of letting the staging
-      // write die on a raw database error.
-      rejected = "the product name is too long to store (over 2000 characters)";
+    if (name !== null && name.length > 2000) {
+      // The staged row stores the name in a VarChar(2000) column,
+      // and staging persists EVERY parsed row verbatim — rejected
+      // rows included — so a rejection here would not keep an
+      // over-long name out of the write; the createMany would
+      // still die on a raw database error. The name itself is
+      // capped at parse time instead (the model prefix survives;
+      // the description tail is cut), and the cut is flagged on
+      // the row so it is loud in the staged data, never silent.
+      name = name.slice(0, 2000);
+      flags.push("name-truncated");
     }
     if (rejected === null && partCode !== null && partCode.length > 120) {
       rejected = "the part number is too long to store (over 120 characters)";

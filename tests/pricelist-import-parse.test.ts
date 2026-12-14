@@ -891,10 +891,94 @@ describe("model column capture — the staged name leads with the model", () => 
     expect(out.rows[0]!.distributorPartCode).toBe("2288 V8");
   });
 
-  it("a model prefix that pushes the name past the storage limit rejects the row loudly", () => {
+  it("a model prefix that pushes the name past the storage limit caps the name and flags the cut", () => {
+    // Staging persists every parsed row verbatim (rejected rows
+    // included), so an over-long name must be made storable at parse
+    // time — rejecting the row would still write the name and die on
+    // the database. The cap keeps the model prefix, cuts the
+    // description tail, and flags the row so the cut is loud.
     const longDesc = "x".repeat(1995);
     const out = parseCsv("Model,Product Code,Description,DP\n" + `LBP6030,8468B008AA,${longDesc},6868\n`);
-    expect(out.rows[0]!.rejected).toMatch(/too long to store/i);
-    expect(out.rows[0]!.unpriced).toBe(true);
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toHaveLength(2000);
+    expect(out.rows[0]!.name!.startsWith("LBP6030 — ")).toBe(true);
+    expect(out.rows[0]!.flags).toContain("name-truncated");
+    expect(out.rows[0]!.unpriced).toBe(false);
+  });
+
+  it("a combined name at exactly the storage limit is stored untouched, unflagged", () => {
+    const desc = "y".repeat(1990); // 7 (model) + 3 (separator) + 1990 = 2000
+    const out = parseCsv("Model,Product Code,Description,DP\n" + `LBP6030,8468B008AA,${desc},6868\n`);
+    expect(out.rows[0]!.name).toBe(`LBP6030 — ${desc}`);
+    expect(out.rows[0]!.flags).not.toContain("name-truncated");
+  });
+});
+
+// --- Layout families across the 7 rehearsal workbooks ----------------
+// Jerwin's bar (2026-12-14): the sheets do NOT share one table layout,
+// so the model-capture design is pinned against every distinct layout
+// family the census found. A layout the design cannot handle is a
+// NAMED exception here with its handling stated — never silently
+// forced or skipped.
+
+describe("layout families — every distinct sheet layout in the 7 workbooks", () => {
+  it("Dell family (PRODUCT CODE | DESCRIPTION config text | Dealer Price): unchanged, auto-resolved", () => {
+    // No model column exists on this family — the model lives inside
+    // the description text — so the description stages verbatim.
+    // Both the part-code and DP headers auto-resolve on this family.
+    const out = parseCsv(
+      "PRODUCT CODE,DESCRIPTION,Availability,Dealer Price,SRP\n" +
+        "210-BLHN,DellEMC PowerEdge T160 | 16GB | 1TB | no controller,On Stock,207000,232000\n",
+    );
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("DellEMC PowerEdge T160 | 16GB | 1TB | no controller");
+    expect(out.rows[0]!.distributorPartCode).toBe("210-BLHN");
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("207000.00");
+  });
+
+  it("Lenovo family (Part Number | Description | DP | Remarks): unchanged", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP,Remarks\n" + "7DH5A001WW,ThinkSystem ST45 V3 Tower Server,85000,On stock\n",
+    );
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("ThinkSystem ST45 V3 Tower Server");
+    expect(out.rows[0]!.distributorPartCode).toBe("7DH5A001WW");
+  });
+
+  it("EX-1 — Canon laser SS CONS family (MODEL column, no name column): refused without a mapping, stages on the model with one", () => {
+    const text =
+      "Model,Product Code,Product Segment,Machine Models,Page Yield,Suggested Reseller Price (Vat-Inc)\n" +
+      "Cartridge 325,3484B003AA,BW CARTRIDGE,LBP6000 / LBP6030,1600 Pages,3850\n";
+    // No header on this sheet resolves as the product name (Machine
+    // Models is not a name alias and the model column is not one
+    // either), so the file is refused in plain words — the refusal
+    // itself names the remedy. Same behaviour as before this fix.
+    expect(() => parseCsv(text, { mapping: { dp: "Suggested Reseller Price (Vat-Inc)" } })).toThrow(
+      /no column found for: name/i,
+    );
+    // The handling: the operator maps the model column AS the name
+    // column; the same-column guard then suppresses any combination.
+    const out = parseCsv(text, {
+      mapping: { dp: "Suggested Reseller Price (Vat-Inc)", name: "Model" },
+    });
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("Cartridge 325");
+    expect(out.rows[0]!.distributorPartCode).toBe("3484B003AA");
+  });
+
+  it("EX-2 — Canon copiers CS CONS family (Item Name shadowed by Description): preserved, handling is a name mapping", () => {
+    // The real product name sits in Item Name, but the settled alias
+    // priority resolves Description first. Changing that priority
+    // would break the scanners/plotters family (where Description IS
+    // the product name), so this behaviour is preserved on purpose;
+    // the handling when staging this sheet is mapping name -> Item
+    // Name. Both halves are pinned.
+    const text =
+      "No.,Item Code,Item Name,Description,Yield,DP\n" +
+      "1,0279B004AA,TD-14 TONER,iR 5000/6000/5570/6570,43000,4700\n";
+    const auto = parseCsv(text);
+    expect(auto.rows[0]!.name).toBe("iR 5000/6000/5570/6570");
+    const mapped = parseCsv(text, { mapping: { name: "Item Name" } });
+    expect(mapped.rows[0]!.name).toBe("TD-14 TONER");
   });
 });
