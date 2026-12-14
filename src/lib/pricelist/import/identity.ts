@@ -20,7 +20,11 @@
  * COMPONENTS (supplier, brand, codeKey, configKey, model, section,
  * row class) and composes the PROVISIONAL key —
  * (supplier, brand, codeKey, configKey) — on which staging-time
- * in-batch conflict detection and Item matching run. The FINAL
+ * in-batch conflict detection and Item matching run (the folded
+ * set computed over the staging call's own universe gates the
+ * model-sensitive rules there: on a folded code, model separates
+ * products even at staging; the stored key stays provisional).
+ * The FINAL
  * identity is computed at the start of the classification pass,
  * once every run has landed: the folded-code set is derived from
  * the staged model fields programme-wide, modelKey scoping is

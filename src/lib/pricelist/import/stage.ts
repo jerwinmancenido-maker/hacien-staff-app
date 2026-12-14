@@ -439,6 +439,9 @@ export class PricelistImportStagingService {
         // supplier or lineage — used ONLY to derive each Item's
         // composed identity for matching (an Item may hold records
         // under several lineages; its identity is its latest one's).
+        // The scan is universe-wide by design (matching is
+        // brand-scoped at the Item, not at the record); the two
+        // narrower sets above exist for diff/REMOVED semantics.
         const allRecords: ExistingRecord[] = (
           await tx.itemCostRecord.findMany({
             where: { status: "ACTIVE" },
