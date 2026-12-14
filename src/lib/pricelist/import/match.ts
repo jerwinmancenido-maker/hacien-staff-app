@@ -81,10 +81,15 @@ export interface ClassifiedRow {
   rowNumber: number | null;
   section: string | null;
   name: string | null;
+  /** Parser v2 §3.1 capture fields, carried through classification
+   * untouched — identity composition (§4) reads them at P2. */
+  model: string | null;
+  configuration: string | null;
   distributorPartCode: string | null;
   normalizedMpn: string | null;
   dp: ParsedRow["dp"];
   dpRaw: string | null;
+  srp: ParsedRow["srp"];
   checkPrice: boolean;
   vatIncluded: boolean;
   vatUnsure: boolean;
@@ -260,10 +265,13 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       rowNumber: row.rowNumber,
       section: row.section,
       name: row.name,
+      model: row.model,
+      configuration: row.configuration,
       distributorPartCode: row.distributorPartCode,
       normalizedMpn,
       dp: row.dp,
       dpRaw: row.dpRaw,
+      srp: row.srp,
       checkPrice: row.checkPrice,
       vatIncluded: row.vatIncluded,
       vatUnsure: row.vatUnsure,
@@ -389,10 +397,13 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       rowNumber: null,
       section: null,
       name: rec.itemName,
+      model: null,
+      configuration: null,
       distributorPartCode: null,
       normalizedMpn: rec.normalizedMpn,
       dp: new Prisma.Decimal(rec.dp),
       dpRaw: rec.dp,
+      srp: null,
       checkPrice: false,
       vatIncluded: rec.vatIncluded,
       vatUnsure: rec.vatUnsure,

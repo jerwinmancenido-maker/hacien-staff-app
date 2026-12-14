@@ -1,5 +1,6 @@
 /**
- * Pricelist file parsing — plan §3.1 + §3.1.1(d), build item B2.
+ * Pricelist file parsing — plan §3.1 + §3.1.1(d), build item B2;
+ * parser v2 per the full-scope staging plan §3 (slice P1).
  *
  * Turns an uploaded CSV or XLSX pricelist into validated rows. This is
  * the sandbox boundary: file-level violations (wrong type, over the
@@ -12,6 +13,20 @@
  * is a NOTE row (a disclaimer / footnote block) — skipped, counted,
  * and surfaced in the report, never a refusal.
  *
+ * Parser v2 (full-scope plan §3) designs once against all seven
+ * layout profiles in the census (profiles.ts): model + configuration
+ * + SRP are captured as their own staged fields (§3.1); a super-header
+ * row disambiguates the price tiers so a column headed "Price" under
+ * an "SRP" super-header is never read as the dealer price (§3.2);
+ * column mapping re-resolves per header band, so a sheet's second
+ * sub-table is read under its own mapping and a repeated header band
+ * is counted, never staged as a rejected row (§3.3); total rows are
+ * counted footers, never fake products (§3.4); a hidden sheet stages
+ * only under an explicit confirmation and hidden rows are flagged on
+ * the staged row (§3.5); merged cells propagate across the header and
+ * super-header rows, and a data row whose name cell is covered by a
+ * merge with the row above continues that row's name, flagged (§3.6).
+ *
  * Imported text is untrusted data. It is stored verbatim at staging;
  * neutralisation (formula-leading characters, HTML) happens in the
  * report formatter, the one output surface B2 owns (AT-I2).
@@ -21,19 +36,28 @@ import { Prisma } from "@prisma/client";
 import { resolveImportLimits, type PricelistImportLimits } from "../import-limits";
 import { PricelistRuleError } from "../errors";
 import { readSheet, type SheetSelection } from "./xlsx";
+import { getLayoutProfile, modelFromSheetTitle, type LayoutProfileId } from "./profiles";
 
 export type PricelistField =
   | "partCode"
   | "name"
   | "model"
+  | "configuration"
   | "dp"
+  | "srp"
   | "quoteDate"
   | "validUntil"
   | "stockRemark"
   | "vat"
   | "leadTime";
 
-/** Caller-supplied header mapping: field → the header text in the file. */
+/** Caller-supplied header mapping: field → the header text in the
+ * file, or "col:<letters>" to pin the field to a column by its
+ * spreadsheet letters (the override of last resort, §3.2 — a column
+ * whose header text cannot be named exactly, like WSI's long
+ * "Config Name / Please click…" header). A letter pin is positional
+ * to the first header band's layout; later bands re-resolve by
+ * header text and aliases only. */
 export type ColumnMapping = Partial<Record<PricelistField, string>>;
 
 export interface ParsedRow {
@@ -47,9 +71,23 @@ export interface ParsedRow {
   rowNumber: number;
   section: string | null;
   name: string | null;
+  /** The row's product model, as its own captured field (§3.1):
+   * a MODEL column's value, the profile's sheet-title model
+   * (configurator sheets), or the description's embedded first
+   * line (Dell server sheets) — never baked into the name. */
+  model: string | null;
+  /** The configuration text that discriminates variants of one
+   * model/code (§3.1): a Configuration column, WSI's Config Name,
+   * WAP's "For Item Model". */
+  configuration: string | null;
   distributorPartCode: string | null;
   dp: Prisma.Decimal | null;
   dpRaw: string | null;
+  /** The sheet's SRP for the row, where it carries one (§3.1).
+   * Evidence for Step B and conflict checks — never a price the
+   * ERP sells at. A non-numeric SRP cell reads as null and is
+   * flagged, never a rejection: SRP is not a selling price. */
+  srp: Prisma.Decimal | null;
   checkPrice: boolean;
   vatIncluded: boolean;
   vatUnsure: boolean;
@@ -64,6 +102,9 @@ export interface ParsedRow {
   flags: string[];
   /** §5.1 rule 1: rejected, check_price, VAT-unsure, or missing a date. */
   unpriced: boolean;
+  /** The source row was hidden in the sheet (§3.5). Hidden rows
+   * are staged — but flagged, never silently. */
+  hiddenRow: boolean;
 }
 
 export interface NoteRow {
@@ -79,8 +120,17 @@ export interface ParsedPricelist {
    * footnote blocks, skipped at parse and surfaced in the report.
    * Never staged; never move the current section. */
   noteRows: NoteRow[];
+  /** Repeated header bands met mid-sheet (§3.3): counted and
+   * surfaced in the report, never staged as rows. */
+  headerBandRows: number[];
+  /** Total / subtotal footer rows (§3.4): counted, never staged. */
+  totalRows: number[];
+  /** How many staged rows came from rows hidden in the sheet (§3.5). */
+  hiddenRowCount: number;
   /** XLSX: the name of the sheet that was read. CSV: null. */
   sheetName: string | null;
+  /** XLSX: the sheet's declared visibility. CSV: null. */
+  sheetState: string | null;
   /** The header row the parse used (1-based). */
   headerRow: number;
 }
@@ -94,13 +144,35 @@ const HEADER_ALIASES: Record<PricelistField, readonly string[]> = {
     "partcode",
     "itemcode",
     "productcode",
+    "mercurycode",
     "code",
     "sku",
     "part",
   ],
-  name: ["description", "productname", "itemdescription", "name", "itemname", "product", "particulars"],
-  model: ["model", "modelno", "modelnumber", "modelname"],
-  dp: ["dp", "dealerprice", "dealerunitprice", "unitprice", "netprice", "price", "unitcost", "cost"],
+  // "itemname" outranks "description" (parser v2, census EX-2): on
+  // the sheets that carry both (CS CONS, the configurator sheets)
+  // Item Name is the product's name and Description is compatibility
+  // or spec text — v1's order silently staged the compatibility
+  // text as the product name. Sheets with only a Description column
+  // are unaffected.
+  name: ["itemname", "productname", "itemdescription", "name", "description", "product", "particulars"],
+  model: ["model", "models", "modelno", "modelnumber", "modelname", "modelcode"],
+  configuration: ["configuration", "configname", "config", "foritemmodel", "itemmodel"],
+  dp: [
+    "dp",
+    "dealerprice",
+    "dealerunitprice",
+    "dealerpricevatinc",
+    "suggesteddealerpricevatinc",
+    "suggestedresellerpricevatinc",
+    "resellerprice",
+    "unitprice",
+    "netprice",
+    "price",
+    "unitcost",
+    "cost",
+  ],
+  srp: ["srp", "srpvatinc", "suggestedretailpricevatinc", "suggestedretailprice", "retailprice", "msrp"],
   quoteDate: ["quotedate", "listdate", "pricedate", "effectivedate", "date"],
   validUntil: ["validuntil", "validity", "expirydate", "expirationdate", "validto"],
   stockRemark: ["stock", "stockremark", "stockstatus", "availability", "remarks", "remark", "status"],
@@ -109,31 +181,114 @@ const HEADER_ALIASES: Record<PricelistField, readonly string[]> = {
 };
 
 const REQUIRED_FIELDS: readonly PricelistField[] = ["partCode", "name", "dp"];
+const PRICE_FIELDS: readonly PricelistField[] = ["dp", "srp"];
 
 function normalizeHeader(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-function resolveColumns(headers: string[], mapping?: ColumnMapping): Map<PricelistField, number> {
+/** "col:D" → 3 (0-based). Null when the value is not a letter pin. */
+function letterPinIndex(value: string): number | null {
+  const m = /^col:([A-Za-z]{1,3})$/.exec(value.trim());
+  if (!m) return null;
+  let n = 0;
+  for (const ch of m[1]!.toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+
+/**
+ * Resolve one header band's columns (§3.2 + §3.3).
+ *
+ * Pins first (they are the operator's explicit word; two fields may
+ * deliberately share one pinned column). Non-price fields then
+ * resolve by alias, never onto a column an earlier alias resolution
+ * claimed. Price fields resolve LAST and super-header-first: when
+ * the band's super-header row names price tiers anywhere, a column
+ * is a DP candidate only if its super-header names the dealer tier
+ * and an SRP candidate only if it names SRP — so on the scanners
+ * Current sheet the "Distributor Price" column can never be taken
+ * as DP, and a "Price" column under an "SRP" super-header can never
+ * be taken as DP either. Without super-header tiers, price fields
+ * fall back to the alias lists, still never onto a column whose
+ * super-header names the OTHER tier.
+ *
+ * Returns null (instead of throwing) when `soft` is set and a
+ * required field cannot resolve — the per-band probe (§3.3) reads
+ * that as "this row is not a header band".
+ */
+function resolveBandColumns(
+  headers: string[],
+  superHeaders: string[] | null,
+  mapping: ColumnMapping | undefined,
+  opts: { soft: boolean; allowLetterPins: boolean },
+): Map<PricelistField, number> | null {
   const normalized = headers.map(normalizeHeader);
+  const superNorm = (superHeaders ?? []).map(normalizeHeader);
   const out = new Map<PricelistField, number>();
-  (Object.keys(HEADER_ALIASES) as PricelistField[]).forEach((field) => {
-    const wanted = mapping?.[field] ? normalizeHeader(mapping[field]!) : null;
-    if (wanted) {
-      const at = normalized.indexOf(wanted);
-      if (at >= 0) out.set(field, at);
-      return;
+  const aliasClaimed = new Set<number>();
+
+  const fields = Object.keys(HEADER_ALIASES) as PricelistField[];
+  // 1. Operator pins.
+  for (const field of fields) {
+    const wanted = mapping?.[field];
+    if (!wanted) continue;
+    const letterAt = letterPinIndex(wanted);
+    if (letterAt !== null) {
+      if (opts.allowLetterPins && letterAt < headers.length) out.set(field, letterAt);
+      continue;
     }
+    const at = normalized.indexOf(normalizeHeader(wanted));
+    if (at >= 0) out.set(field, at);
+  }
+  const aliasResolve = (field: PricelistField, banned?: (col: number) => boolean) => {
+    if (out.has(field)) return;
     for (const alias of HEADER_ALIASES[field]) {
       const at = normalized.indexOf(alias);
-      if (at >= 0) {
+      if (at >= 0 && !aliasClaimed.has(at) && !(banned && banned(at))) {
         out.set(field, at);
+        aliasClaimed.add(at);
         return;
       }
     }
-  });
+  };
+  // 2. Non-price fields by alias.
+  for (const field of fields) {
+    if (!PRICE_FIELDS.includes(field)) aliasResolve(field);
+  }
+  // 3. Price fields: super-header tiers first (§3.2).
+  const superAt = (i: number): string => superNorm[i] ?? "";
+  const namesDealer = (i: number): boolean => superAt(i).includes("dealer");
+  const namesSrp = (i: number): boolean => {
+    const s = superAt(i);
+    return s === "srp" || s === "srpvatinc" || s.includes("retail");
+  };
+  const anyTier = normalized.some((_, i) => namesDealer(i) || namesSrp(i));
+  const claimed = (): Set<number> => new Set([...out.values(), ...aliasClaimed]);
+  if (anyTier) {
+    if (!out.has("dp")) {
+      const taken = claimed();
+      const at = normalized.findIndex((_, i) => namesDealer(i) && !taken.has(i));
+      if (at >= 0) {
+        out.set("dp", at);
+        aliasClaimed.add(at);
+      }
+    }
+    if (!out.has("srp")) {
+      const taken = claimed();
+      const at = normalized.findIndex((_, i) => namesSrp(i) && !taken.has(i));
+      if (at >= 0) {
+        out.set("srp", at);
+        aliasClaimed.add(at);
+      }
+    }
+  }
+  // 4. Price fields by alias, never onto the other tier's column.
+  aliasResolve("dp", (i) => anyTier && namesSrp(i));
+  aliasResolve("srp", (i) => anyTier && namesDealer(i));
+
   const missing = REQUIRED_FIELDS.filter((f) => !out.has(f));
   if (missing.length) {
+    if (opts.soft) return null;
     throw new PricelistRuleError(
       `That file's columns cannot be read as a pricelist — no column found for: ${missing.join(", ")}. ` +
         `Name the columns for part number, description and DP (or pass a column mapping).`,
@@ -172,7 +327,7 @@ export function parseDateCell(text: string): Date | null {
   return null;
 }
 
-const CHECK_PRICE = /^(check[\s_-]*price|tba|upon request|price on request|por)$/i;
+const CHECK_PRICE = /^(check[\s_-]*price|tba|upon request|price on request|price upon request|por)$/i;
 
 interface DpOutcome {
   dp: Prisma.Decimal | null;
@@ -200,6 +355,23 @@ function parseDp(text: string | null): DpOutcome {
   const rounded = value.decimalPlaces() > 2;
   return { dp: value.toDecimalPlaces(2), checkPrice: false, problem: null, rounded };
 }
+
+/** SRP is evidence, not a price (§3.1): a blank or non-numeric cell
+ * (Dell sheets park availability text — "no incoming" — in the SRP
+ * column) reads as no SRP, flagged when text was present. */
+function parseSrp(text: string | null): { srp: Prisma.Decimal | null; unreadable: boolean } {
+  if (text === null || text.trim() === "") return { srp: null, unreadable: false };
+  const cleaned = text.trim().replace(/^(php|₱)\s*/i, "").replace(/[₱,\s]/g, "");
+  if (!/^\d+(\.\d+)?$/.test(cleaned)) return { srp: null, unreadable: true };
+  const value = new Prisma.Decimal(cleaned);
+  if (value.lessThanOrEqualTo(0)) return { srp: null, unreadable: true };
+  return { srp: value.toDecimalPlaces(2), unreadable: false };
+}
+
+/** §3.4's total-row label: a total word standing alone in the name
+ * column, optionally followed by punctuation and/or an amount —
+ * never the start of a longer product name. */
+const TOTAL_LABEL = /^(grand\s+total|subtotal|total)\s*[:.\-–—]?\s*([\d,₱.]*)$/i;
 
 function parseLeadTimeDays(text: string | null): number | null {
   if (!text) return null;
@@ -237,6 +409,15 @@ export interface ParseInput {
    * parsed as data. For a CSV this counts the rows Papa reads (empty
    * lines are already skipped by the CSV reader). */
   headerRow?: number;
+  /** The sheet's layout profile (full-scope plan §3.8), where the
+   * staging programme's manifest declares one. The profile supplies
+   * the model source for sheets whose model is not a column
+   * (configurator sheet titles, Dell's embedded first line). Without
+   * a profile, model comes from a MODEL column only. */
+  profile?: LayoutProfileId;
+  /** §3.5: staging a HIDDEN sheet is an explicit, confirmed act.
+   * Without this, a hidden sheet refuses. */
+  includeHidden?: boolean;
   /** The batch's list date — the row quote_date fallback (§3.1 batch record). */
   fallbackQuoteDate: Date;
   /** The batch's valid_until — the row fallback. */
@@ -263,6 +444,9 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   const lower = input.fileName.toLowerCase();
   let grid: string[][];
   let sheetName: string | null = null;
+  let sheetState: string | null = null;
+  let rowHidden: boolean[] = [];
+  let merges: { top: number; left: number; bottom: number; right: number }[] = [];
   // True only for an XLSX read with an explicit header row below the
   // first: the reader then aligns the grid to sheet rows, and row
   // numbers below are the sheet's own. Every other read keeps the
@@ -284,6 +468,18 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     });
     grid = sheet.rows;
     sheetName = sheet.sheetName;
+    sheetState = sheet.sheetState;
+    rowHidden = sheet.rowHidden;
+    merges = sheet.merges;
+    // §3.5: a hidden sheet is never staged unknowingly — the
+    // scanners accident (a hidden, expired sheet staged as the
+    // current list) is the failure this rule exists to prevent.
+    if (sheetState !== "visible" && input.includeHidden !== true) {
+      throw new PricelistRuleError(
+        `That sheet ("${sheetName}") is hidden in the workbook. Staging a hidden sheet needs the explicit ` +
+          `confirmation (the --include-hidden flag) — a hidden sheet is never staged by default.`,
+      );
+    }
   } else {
     throw new PricelistRuleError("Only CSV or XLSX pricelist files can be imported.");
   }
@@ -320,7 +516,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   // ordinal below is used instead.
   const dataEntries = working
     .slice(1)
-    .map((raw, w) => ({ raw, sheetRow: headerRow + 1 + w }))
+    .map((raw, w) => ({ raw, sheetRow: headerRow + 1 + w, gridIndex: headerRow + w }))
     .filter((e) => e.raw.some((c) => c.trim() !== ""));
   if (dataEntries.length > limits.maxRows) {
     throw new PricelistRuleError(`That file has ${dataEntries.length} rows — over the import limit of ${limits.maxRows} rows.`);
@@ -336,18 +532,66 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   }
   if (!dataEntries.length) throw new PricelistRuleError("That file has no data rows under its header.");
 
-  const columns = resolveColumns(headers, input.mapping);
-  const cell = (row: string[], field: PricelistField): string | null => {
-    const at = columns.get(field);
+  // §3.6: merged cells propagate the anchor's value across the range
+  // for the header band and super-header rows — the places where a
+  // merge carries mapping meaning (WSI's two-row merged header, CS
+  // CONS's merged super-header). Data rows keep anchor-only reads,
+  // with the one continuation exception in the row loop below.
+  const propagatedRow = (gridIndex: number): string[] => {
+    const source = grid[gridIndex];
+    if (!source) return [];
+    const out = [...source];
+    for (const merge of merges) {
+      if (gridIndex < merge.top || gridIndex > merge.bottom) continue;
+      const anchor = (grid[merge.top]?.[merge.left] ?? "").toString();
+      for (let c = merge.left; c <= merge.right; c++) {
+        if ((out[c] ?? "") === "") out[c] = anchor;
+      }
+    }
+    return out;
+  };
+
+  // §3.2's super-header row: the nearest row above the header band
+  // that names price tiers. Usually the row directly above (CS
+  // CONS, the configurator sheets, the scanners sheets) — but WAP
+  // parks its tier labels three rows above its header, over blank
+  // rows, so the search walks up to the first row carrying a tier
+  // label rather than assuming adjacency. A row qualifies only by
+  // naming a tier (dealer / SRP / retail / distributor); titles and
+  // section rows without tier words never qualify.
+  const TIER_WORD = /(dealer|srp|retail|distributor)/;
+  const superHeadersFor = (headerGridIndex: number): string[] | null => {
+    for (let r = headerGridIndex - 1; r >= 0; r--) {
+      const row = propagatedRow(r);
+      if (row.some((c) => TIER_WORD.test(normalizeHeader(c)))) return row;
+    }
+    return null;
+  };
+
+  const profile = input.profile ? getLayoutProfile(input.profile) : null;
+  const sheetTitleModel =
+    profile?.modelSource === "sheetTitle" && sheetName ? modelFromSheetTitle(sheetName) || null : null;
+
+  let columns = resolveBandColumns(propagatedRow(headerRow - 1), superHeadersFor(headerRow - 1), input.mapping, {
+    soft: false,
+    allowLetterPins: true,
+  })!;
+  let bandWidth = headers.length;
+  const cellWith = (cols: Map<PricelistField, number>, row: string[], field: PricelistField): string | null => {
+    const at = cols.get(field);
     if (at === undefined) return null;
     const value = (row[at] ?? "").trim();
     return value === "" ? null : value;
   };
+  const cell = (row: string[], field: PricelistField): string | null => cellWith(columns, row, field);
 
   const rows: ParsedRow[] = [];
   const noteRows: NoteRow[] = [];
+  const headerBandRows: number[] = [];
+  const totalRowNumbers: number[] = [];
+  let hiddenRowCount = 0;
   let section: string | null = null;
-  dataEntries.forEach(({ raw, sheetRow }, i) => {
+  dataEntries.forEach(({ raw, sheetRow, gridIndex }, i) => {
     const rowNumber = aligned ? sheetRow : i + headerRow + 1;
     // A row carrying exactly one text cell is a section header
     // (Canon-style section splits inside one sheet), not a product row.
@@ -372,31 +616,101 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       section = text;
       return;
     }
-    const model = cell(raw, "model");
-    let name = cell(raw, "name");
-    // Some distributors carry the model in its own column beside
-    // the description (the Canon laser sheet: MODEL | PRODUCT
-    // CODE | DESCRIPTION) — the name column then holds spec text
-    // alone and the model itself would exist nowhere in the
-    // staged data, so the staged name leads with the model:
-    // "LBP6030 — 18ppm (A4), UFR II LT". The combination fires
-    // only when the model column is a different column from the
-    // name column (an operator mapping that names the model
-    // column AS the name column keeps the old behaviour exactly),
-    // the model cell is non-empty, and the name does not already
-    // start with the model.
-    if (model !== null && columns.get("model") !== columns.get("name")) {
-      if (name === null) {
-        name = model;
-      } else if (!name.toLowerCase().startsWith(model.toLowerCase())) {
-        name = `${model} — ${name}`;
+    if (filled.length >= 2) {
+      // §3.3: a repeated header band opens a new band — the mapping
+      // re-resolves from THIS row (with the sheet's super-header
+      // found by the same tier scan as the first band), and the band
+      // row itself is counted, never staged as a rejected row. A band whose mapping cannot
+      // resolve the required fields is not a band: the row falls
+      // through to the data path (and, at the first band, the whole
+      // file refuses in resolveBandColumns above, as before).
+      const band = resolveBandColumns(raw, superHeadersFor(gridIndex), input.mapping, {
+        soft: true,
+        allowLetterPins: false,
+      });
+      if (band !== null) {
+        columns = band;
+        bandWidth = raw.length;
+        headerBandRows.push(rowNumber);
+        return;
+      }
+      // §3.4: a total row — the total label alone in the name column
+      // and no part code — is a footer, counted and never staged.
+      // A CODED row with a total-like name is not caught (the code
+      // wins) and stages as data for a person to see.
+      const nameProbe = cell(raw, "name");
+      if (nameProbe !== null && TOTAL_LABEL.test(nameProbe) && cell(raw, "partCode") === null) {
+        totalRowNumbers.push(rowNumber);
+        return;
       }
     }
-    const partCode = cell(raw, "partCode");
-    const dpText = cell(raw, "dp");
 
     const flags: string[] = [];
     let rejected: string | null = null;
+
+    let name = cell(raw, "name");
+    // §3.6's named exception: a data row whose name cell is empty
+    // BECAUSE a merge with an earlier row covers it continues that
+    // row's name (the WAP continuation rows, whose warranty name
+    // sits in the block's merged anchor cell). The continuation is
+    // flagged on the row — loud in the staged data, never silent.
+    if (name === null) {
+      const nameCol = columns.get("name");
+      if (nameCol !== undefined) {
+        const merge = merges.find((m) => gridIndex > m.top && gridIndex <= m.bottom && nameCol >= m.left && nameCol <= m.right);
+        if (merge) {
+          const anchorText = (grid[merge.top]?.[nameCol] ?? "").trim();
+          if (anchorText !== "") {
+            name = anchorText;
+            flags.push("name-from-merge");
+          }
+        }
+      }
+    }
+    let model = cell(raw, "model");
+    if (model === null && profile?.modelSource === "sheetTitle") {
+      model = sheetTitleModel;
+    } else if (model === null && profile?.modelSource === "firstLineOfName" && name !== null) {
+      const line = name
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .find((s) => s !== "");
+      if (line !== undefined && line.length <= 120) model = line;
+    }
+    let configuration = cell(raw, "configuration");
+    let partCode = cell(raw, "partCode");
+    const dpText = cell(raw, "dp");
+    const srpOutcome = parseSrp(cell(raw, "srp"));
+    if (srpOutcome.unreadable) flags.push("srp-unreadable");
+
+    // Storage caps, applied at parse time to EVERY row — staging
+    // persists every parsed row verbatim, rejected rows included,
+    // so a rejection would not keep an over-long value out of the
+    // write; the createMany would still die on a raw database
+    // error. Each cap slices to its column's width and flags the
+    // cut, loud in the staged data, never silent. (The name cap is
+    // the model-capture run's M1 treatment, carried into v2; the
+    // part-code cap closes the same hole on the VarChar(120) code
+    // column, which v1 guarded only on the non-rejected path.)
+    if (name !== null && name.length > 2000) {
+      name = name.slice(0, 2000);
+      flags.push("name-truncated");
+    }
+    if (model !== null && model.length > 1000) {
+      model = model.slice(0, 1000);
+      flags.push("model-truncated");
+    }
+    if (configuration !== null && configuration.length > 1000) {
+      configuration = configuration.slice(0, 1000);
+      flags.push("configuration-truncated");
+    }
+    if (partCode !== null && partCode.length > 120) {
+      partCode = partCode.slice(0, 120);
+      flags.push("partcode-truncated");
+    }
+
+    const isHidden = rowHidden[gridIndex] === true;
+    if (isHidden) flags.push("row-hidden");
 
     // A row with more values than the header (an unquoted comma inside
     // a value, classically a thousands-separated price) would shift
@@ -404,7 +718,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     // it. Trailing empty cells from a trailing comma do not count.
     let effective = raw.length;
     while (effective > 0 && (raw[effective - 1] ?? "").trim() === "") effective -= 1;
-    if (effective > headers.length) {
+    if (effective > bandWidth) {
       rejected = "the row has more values than the file's columns (a value with a comma in it must be quoted)";
     }
 
@@ -425,21 +739,6 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     if (dpOutcome.rounded) flags.push("dp-rounded");
     if (rejected === null && !dpOutcome.checkPrice && dpOutcome.problem) rejected = dpOutcome.problem;
     if (rejected === null && name === null) rejected = "the row has no product name";
-    if (name !== null && name.length > 2000) {
-      // The staged row stores the name in a VarChar(2000) column,
-      // and staging persists EVERY parsed row verbatim — rejected
-      // rows included — so a rejection here would not keep an
-      // over-long name out of the write; the createMany would
-      // still die on a raw database error. The name itself is
-      // capped at parse time instead (the model prefix survives;
-      // the description tail is cut), and the cut is flagged on
-      // the row so it is loud in the staged data, never silent.
-      name = name.slice(0, 2000);
-      flags.push("name-truncated");
-    }
-    if (rejected === null && partCode !== null && partCode.length > 120) {
-      rejected = "the part number is too long to store (over 120 characters)";
-    }
 
     if (rejected === null && quoteDate !== null && dayMs(quoteDate) > dayMs(input.today)) {
       rejected = "the quote date is in the future";
@@ -470,13 +769,17 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     const leadText = cell(raw, "leadTime") ?? stockRemark;
     const orderBasis = /order[\s-]*basis/i.test(stockRemark ?? "") || /order[\s-]*basis/i.test(leadText ?? "");
 
+    if (isHidden) hiddenRowCount += 1;
     rows.push({
       rowNumber,
       section,
       name,
+      model,
+      configuration,
       distributorPartCode: partCode,
       dp: dpOutcome.checkPrice ? null : dpOutcome.dp,
       dpRaw: dpText !== null && dpText.length <= 100 ? dpText : null,
+      srp: srpOutcome.srp,
       checkPrice: dpOutcome.checkPrice,
       vatIncluded,
       vatUnsure,
@@ -488,6 +791,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       rejected,
       flags,
       unpriced: rejected !== null || dpOutcome.checkPrice || vatUnsure || missingDates,
+      hiddenRow: isHidden,
     });
   });
   // A file whose only content under the header is note rows has no
@@ -502,5 +806,5 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
   if (rows.length === 0 && section === null && noteRows.length > 0) {
     throw new PricelistRuleError("That file has no data rows under its header.");
   }
-  return { rows, noteRows, sheetName, headerRow };
+  return { rows, noteRows, headerBandRows, totalRows: totalRowNumbers, hiddenRowCount, sheetName, sheetState, headerRow };
 }

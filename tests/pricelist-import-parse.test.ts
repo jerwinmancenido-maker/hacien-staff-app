@@ -780,10 +780,10 @@ describe("panel fix round — escaped names, lazy sheet resolution, defaults pre
 // leads the staged name with it. Sheets without a separate model
 // column must stage byte-identically to before.
 
-describe("model column capture — the staged name leads with the model", () => {
+describe("model capture (parser v2 §3.1) — the model is its own field; the name stays the sheet's text", () => {
   const LASER_HEADER = "Model,Product Code,Product Segment,Description,CRG,Suggested Reseller Price (Vat-Inc)\n";
 
-  it("Canon laser shape (CSV): MODEL beside DESCRIPTION combines into the name", () => {
+  it("Canon laser shape (CSV): MODEL captures to the model field; DESCRIPTION stages as the name, verbatim", () => {
     const out = parseCsv(
       LASER_HEADER +
         "MONOCHROME SFP (A4),,,,,\n" +
@@ -793,14 +793,16 @@ describe("model column capture — the staged name leads with the model", () => 
     );
     expect(out.rows).toHaveLength(2);
     expect(out.rows[0]!.rejected).toBeNull();
-    expect(out.rows[0]!.name).toBe("LBP6030 — 18ppm (A4), UFR II LT");
+    expect(out.rows[0]!.model).toBe("LBP6030");
+    expect(out.rows[0]!.name).toBe("18ppm (A4), UFR II LT");
     expect(out.rows[0]!.distributorPartCode).toBe("8468B008AA");
     expect(out.rows[0]!.dp?.toFixed(2)).toBe("6868.00");
     expect(out.rows[0]!.section).toBe("MONOCHROME SFP (A4)");
-    expect(out.rows[1]!.name).toBe("LBP6030w — 18ppm (A4), UFR II LT, WiFi");
+    expect(out.rows[1]!.model).toBe("LBP6030w");
+    expect(out.rows[1]!.name).toBe("18ppm (A4), UFR II LT, WiFi");
   });
 
-  it("Canon laser shape (XLSX, header on row 3): same combination, sheet row numbers kept", () => {
+  it("Canon laser shape (XLSX, header on row 3): same capture, sheet row numbers kept", () => {
     const shared = [
       "Laser Printer Hardware Q4 December 2026 Pricelist",
       "MODEL",
@@ -828,31 +830,38 @@ describe("model column capture — the staged name leads with the model", () => 
       mapping: { dp: "Suggested Reseller Price (Vat-Inc)" },
     });
     expect(out.rows).toHaveLength(1);
-    expect(out.rows[0]!.name).toBe("LBP6030 — 18ppm (A4), UFR II LT");
+    expect(out.rows[0]!.model).toBe("LBP6030");
+    expect(out.rows[0]!.name).toBe("18ppm (A4), UFR II LT");
     expect(out.rows[0]!.rowNumber).toBe(5);
     expect(out.rows[0]!.section).toBe("MONOCHROME SFP (A4)");
     expect(out.rows[0]!.dp?.toFixed(2)).toBe("6868.00");
   });
 
-  it("a blank description cell falls back to the model instead of rejecting the row", () => {
+  it("a blank description cell does NOT borrow the model as the name — rejected, model still captured", () => {
+    // Parser v2 never guesses identity: the model is not the name.
+    // The row rejects in plain words; the model capture still lands
+    // on the staged row for a person to see.
     const out = parseCsv(LASER_HEADER + "LBP6030,8468B008AA,BW SFP MACHINE,,325,6868\n", {
       mapping: { dp: "Suggested Reseller Price (Vat-Inc)" },
     });
-    expect(out.rows[0]!.rejected).toBeNull();
-    expect(out.rows[0]!.name).toBe("LBP6030");
+    expect(out.rows[0]!.rejected).toBe("the row has no product name");
+    expect(out.rows[0]!.model).toBe("LBP6030");
+    expect(out.rows[0]!.name).toBeNull();
   });
 
-  it("no duplication when the description already starts with the model (any case)", () => {
+  it("a description that already starts with the model is stored verbatim — no combination, no duplication", () => {
     const out = parseCsv(
       "Model,Product Code,Description,DP\n" +
         "LBP6030,8468B008AA,LBP6030 wireless mono printer,6868\n" +
         "LBP6030w,8468B009AA,lbp6030w with WiFi,7810\n",
     );
     expect(out.rows[0]!.name).toBe("LBP6030 wireless mono printer");
+    expect(out.rows[0]!.model).toBe("LBP6030");
     expect(out.rows[1]!.name).toBe("lbp6030w with WiFi");
+    expect(out.rows[1]!.model).toBe("LBP6030w");
   });
 
-  it("plotters shape (no model column; Description carries the model name): unchanged", () => {
+  it("plotters shape (no model column; Description carries the model name): name unchanged, model null", () => {
     const out = parseCsv(
       "Category,Item Code,Description,DP\n" +
         "TC MKII Series,,,\n" +
@@ -861,55 +870,63 @@ describe("model column capture — the staged name leads with the model", () => 
     );
     expect(out.rows).toHaveLength(2);
     expect(out.rows[0]!.name).toBe("TC-21M");
+    expect(out.rows[0]!.model).toBeNull();
     expect(out.rows[0]!.section).toBe("TC MKII Series");
     expect(out.rows[1]!.name).toBe("SD-24");
   });
 
-  it("scanners shape (no model column; Description is the model name): unchanged", () => {
+  it("scanners shape (no model column; Description is the model name): name unchanged, model null", () => {
     const out = parseCsv("Category,Item Code,Description,DP\n" + ",3149C003AE,DR-G2140,461200\n");
     expect(out.rows[0]!.name).toBe("DR-G2140");
+    expect(out.rows[0]!.model).toBeNull();
     expect(out.rows[0]!.distributorPartCode).toBe("3149C003AE");
   });
 
-  it("copiers shape (operator maps the Model column AS the name column): unchanged", () => {
+  it("copiers shape (operator maps the Model column AS the name column): name kept; model shares the pinned column; configuration captures", () => {
     const out = parseCsv(
       "Item,Type,Segment,Model,Configuration,DP\n" + "1,Mono,A4,iF 1440,Single Tray,37000\n",
       { mapping: { name: "Model", partCode: "Model" } },
     );
     expect(out.rows[0]!.rejected).toBeNull();
     expect(out.rows[0]!.name).toBe("iF 1440");
+    expect(out.rows[0]!.model).toBe("iF 1440");
+    expect(out.rows[0]!.configuration).toBe("Single Tray");
     expect(out.rows[0]!.distributorPartCode).toBe("iF 1440");
   });
 
-  it("WSI shape (a Model header exists but its cells are empty): unchanged", () => {
+  it("WSI shape under the old operator mapping: name kept; the Config Name also captures as configuration", () => {
     const out = parseCsv(
       "Type,Part Number,Model,Config Name,DP\n" + "Server#1,2288 V8,,2P 2U 16core,852000\n",
       { mapping: { name: "Config Name", partCode: "Part Number" } },
     );
     expect(out.rows[0]!.rejected).toBeNull();
     expect(out.rows[0]!.name).toBe("2P 2U 16core");
+    expect(out.rows[0]!.configuration).toBe("2P 2U 16core");
+    expect(out.rows[0]!.model).toBeNull();
     expect(out.rows[0]!.distributorPartCode).toBe("2288 V8");
   });
 
-  it("a model prefix that pushes the name past the storage limit caps the name and flags the cut", () => {
+  it("a name past the storage limit caps at parse time and flags the cut (the M1 treatment, carried into v2)", () => {
     // Staging persists every parsed row verbatim (rejected rows
     // included), so an over-long name must be made storable at parse
     // time — rejecting the row would still write the name and die on
-    // the database. The cap keeps the model prefix, cuts the
-    // description tail, and flags the row so the cut is loud.
-    const longDesc = "x".repeat(1995);
-    const out = parseCsv("Model,Product Code,Description,DP\n" + `LBP6030,8468B008AA,${longDesc},6868\n`);
+    // the database. The cap cuts the description tail and flags the
+    // row so the cut is loud; the model field is untouched.
+    const longDesc = "x".repeat(2005);
+    const out = parseCsv("Model,Product Code,Description,DP\n" + `LBP6030,8468B008AA,${longDesc},6868\n`, {
+      limits: resolveImportLimits({ maxCellChars: 5000 }),
+    });
     expect(out.rows[0]!.rejected).toBeNull();
     expect(out.rows[0]!.name).toHaveLength(2000);
-    expect(out.rows[0]!.name!.startsWith("LBP6030 — ")).toBe(true);
+    expect(out.rows[0]!.model).toBe("LBP6030");
     expect(out.rows[0]!.flags).toContain("name-truncated");
     expect(out.rows[0]!.unpriced).toBe(false);
   });
 
-  it("a combined name at exactly the storage limit is stored untouched, unflagged", () => {
-    const desc = "y".repeat(1990); // 7 (model) + 3 (separator) + 1990 = 2000
+  it("a name at exactly the storage limit is stored untouched, unflagged", () => {
+    const desc = "y".repeat(2000);
     const out = parseCsv("Model,Product Code,Description,DP\n" + `LBP6030,8468B008AA,${desc},6868\n`);
-    expect(out.rows[0]!.name).toBe(`LBP6030 — ${desc}`);
+    expect(out.rows[0]!.name).toBe(desc);
     expect(out.rows[0]!.flags).not.toContain("name-truncated");
   });
 });
@@ -966,18 +983,20 @@ describe("layout families — every distinct sheet layout in the 7 workbooks", (
     expect(out.rows[0]!.distributorPartCode).toBe("3484B003AA");
   });
 
-  it("EX-2 — Canon copiers CS CONS family (Item Name shadowed by Description): preserved, handling is a name mapping", () => {
-    // The real product name sits in Item Name, but the settled alias
-    // priority resolves Description first. Changing that priority
-    // would break the scanners/plotters family (where Description IS
-    // the product name), so this behaviour is preserved on purpose;
-    // the handling when staging this sheet is mapping name -> Item
-    // Name. Both halves are pinned.
+  it("EX-2 — Canon copiers CS CONS family: v2 alias priority takes Item Name, not the compatibility Description", () => {
+    // The mined run preserved v1's behaviour here (Description won,
+    // because "description" preceded "itemname" in the alias list)
+    // and left handling to an operator name mapping. Parser v2
+    // fixes the priority itself (plan §3.1 capture, census EX-2):
+    // Item Name is the product's name; the Description column —
+    // compatible-machine text — is not captured as any identity
+    // field on this family.
     const text =
       "No.,Item Code,Item Name,Description,Yield,DP\n" +
       "1,0279B004AA,TD-14 TONER,iR 5000/6000/5570/6570,43000,4700\n";
     const auto = parseCsv(text);
-    expect(auto.rows[0]!.name).toBe("iR 5000/6000/5570/6570");
+    expect(auto.rows[0]!.name).toBe("TD-14 TONER");
+    expect(auto.rows[0]!.model).toBeNull();
     const mapped = parseCsv(text, { mapping: { name: "Item Name" } });
     expect(mapped.rows[0]!.name).toBe("TD-14 TONER");
   });

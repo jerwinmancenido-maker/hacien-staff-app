@@ -1,0 +1,153 @@
+/**
+ * Layout profiles — full-scope staging plan §3.8 + §4.1.1.
+ *
+ * The corpus's sheets fall into seven layout profiles. A profile is
+ * DATA, declared here once: where a row's model comes from, and
+ * which section labels are unit sections (the row's own product is
+ * the model) versus compatibility sections (the row's product FITS
+ * the model). The parser never grows a per-sheet special case: a
+ * sheet whose layout matches no profile is a named exception that
+ * waits for a plan amendment adding its profile (§3.8's bar).
+ *
+ * P1 owns this data and pins it in fixtures against the real
+ * workbooks. The identity derivation that consumes the section
+ * classes (the §4.1.1 modelKey scoping) is P2's build; P1's parser
+ * captures the components — model, configuration, section — that
+ * the derivation reads.
+ */
+export type LayoutProfileId =
+  | "laser"
+  | "copier-consumables"
+  | "configurator"
+  | "lfp"
+  | "scanners"
+  | "server-block"
+  | "wsi-summary";
+
+/** Where a staged row's `model` value comes from when the sheet
+ * carries no MODEL column of its own (§3.1's capture sources):
+ * - "column": a MODEL column or nothing — the value is the column's.
+ * - "sheetTitle": the model family the sheet itself is titled for
+ *   (configurator sheets: "iF 1440", "iF C5150,C5160,C5170") — for
+ *   unit rows it is the product's model family; for accessory rows
+ *   it is compatibility context (§4.1.1).
+ * - "firstLineOfName": embedded in the first line of the
+ *   description text (Dell server sheets: the "210-xxxx" model SKU
+ *   line, or the "DellEMC PowerEdge® …" line that leads a code-less
+ *   unit's description). */
+export type ModelSource = "column" | "sheetTitle" | "firstLineOfName";
+
+export interface LayoutProfile {
+  id: LayoutProfileId;
+  /** The profile's name as §3.8 states it. */
+  label: string;
+  modelSource: ModelSource;
+  /** The class of a whole dedicated sheet, where the sheet's own
+   * structure decides it (§4.1.1: "on dedicated sheets the profile
+   * declares the whole sheet's class"). "mixed" = the section
+   * patterns below decide per block. */
+  sheetClass: "unit" | "compatibility" | "mixed";
+  /** Section labels (matched case-insensitively, as substrings)
+   * that open a UNIT block: rows under them are the model itself. */
+  unitSectionLabels: readonly string[];
+  /** Section labels that open a COMPATIBILITY block: rows under
+   * them fit the model; the model is context, never identity. */
+  compatibilitySectionLabels: readonly string[];
+}
+
+export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
+  laser: {
+    id: "laser",
+    label: "Canon laser (SS HW / SS CONS / SS ACCESSORIES)",
+    modelSource: "column",
+    sheetClass: "mixed",
+    // SS HW's single-cell rows are product-segment blocks of units
+    // ("MONOCHROME SFP (A4)", "COLOR MFP MACHINE", …).
+    unitSectionLabels: ["SFP", "MFP"],
+    // SS CONS's one section is the consumables block; SS
+    // ACCESSORIES' sections name accessory families.
+    compatibilitySectionLabels: ["CONSUMABLES", "ACCESSORIES", "MEMORY MODULES"],
+  },
+  "copier-consumables": {
+    id: "copier-consumables",
+    label: "Canon copier consumables (CS CONS)",
+    modelSource: "column",
+    // The whole sheet is toner/drum for machines named in its
+    // Description column — compatibility data (§4.1.1); the sheet
+    // carries no MODEL column, so staged model stays null and the
+    // compatibility text is not a capture field (plan §3.1).
+    sheetClass: "compatibility",
+    unitSectionLabels: [],
+    compatibilitySectionLabels: [],
+  },
+  configurator: {
+    id: "configurator",
+    label: "Canon copier configurator sheets (per-model / ACC)",
+    modelSource: "sheetTitle",
+    sheetClass: "mixed",
+    // A model block's unit rows sit under its configuration labels
+    // ("Single Tray Configuration", "2 Cassette Configuration", …).
+    unitSectionLabels: ["Configuration"],
+    compatibilitySectionLabels: ["Consumables", "Accessories", "Software", "Licence", "License", "Options"],
+  },
+  lfp: {
+    id: "lfp",
+    label: "Canon large-format (two sub-tables)",
+    modelSource: "column",
+    sheetClass: "mixed",
+    // The hardware sub-table's category rows name the series
+    // configuration blocks; the model designation itself rides in
+    // the Description text, which is the row's name (§3.1 lists no
+    // text-extraction source for this family, so model stays null
+    // unless a sheet carries a MODEL column).
+    unitSectionLabels: ["Configuration"],
+    compatibilitySectionLabels: ["Consumables"],
+  },
+  scanners: {
+    id: "scanners",
+    label: "Canon scanners (two-row price band)",
+    modelSource: "column",
+    // Standalone products throughout (the model designation rides
+    // in the Description text, as for LFP); no folded codes exist
+    // in this family, so no per-section scoping arises.
+    sheetClass: "unit",
+    unitSectionLabels: [],
+    compatibilitySectionLabels: [],
+  },
+  "server-block": {
+    id: "server-block",
+    label: "Dell / Lenovo server-block sheets",
+    modelSource: "firstLineOfName",
+    // One sheet = one server model: its priced unit rows are the
+    // model; its option rows are compatibility context. In-sheet
+    // blocks (Dell's Custkit / WARRANTY headings) hold options.
+    sheetClass: "mixed",
+    unitSectionLabels: [],
+    compatibilitySectionLabels: ["Custkit", "WARRANTY", "Options"],
+  },
+  "wsi-summary": {
+    id: "wsi-summary",
+    label: "WSI summary (two-row merged header)",
+    modelSource: "column",
+    sheetClass: "unit",
+    unitSectionLabels: [],
+    compatibilitySectionLabels: [],
+  },
+};
+
+export function getLayoutProfile(id: LayoutProfileId): LayoutProfile {
+  return LAYOUT_PROFILES[id];
+}
+
+export function isLayoutProfileId(value: string): value is LayoutProfileId {
+  return Object.prototype.hasOwnProperty.call(LAYOUT_PROFILES, value);
+}
+
+/** The model a sheetTitle-source profile derives from the sheet's
+ * own name: the workbook's sheet names carry the model family,
+ * with a trailing speed-licence qualifier ("(SL)" / " SL") that is
+ * a sheet grouping, not part of the model. Anything else in the
+ * name is the family's own text and is kept verbatim. */
+export function modelFromSheetTitle(sheetName: string): string {
+  return sheetName.replace(/\s*\(SL\)\s*$/i, "").replace(/\s+SL$/i, "").trim();
+}

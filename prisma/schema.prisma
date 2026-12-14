@@ -3038,10 +3038,20 @@ model PricelistImportRow {
   rowNumber           Int?
   section             String?           @db.VarChar(191)
   name                String?           @db.VarChar(2000)
+  // Parser v2 (full-scope plan §3.1): the row's product model and
+  // configuration, captured as their own fields — the first half of
+  // per-row identity (model + configuration + part code). The plan
+  // names VarChar(1000) for both; the parser caps + flags at parse
+  // time so a longer cell can never kill a staging write.
+  model               String?           @db.VarChar(1000)
+  configuration       String?           @db.VarChar(1000)
   distributorPartCode String?           @db.VarChar(120)
   normalizedMpn       String?           @db.VarChar(120)
   dp                  Decimal?          @db.Decimal(15, 2)
   dpRaw               String?           @db.VarChar(100)
+  // Parser v2 §3.1: the sheet's SRP for the row — evidence only
+  // (Step B / conflict checks), never a selling price.
+  srp                 Decimal?          @db.Decimal(15, 2)
   checkPrice          Boolean           @default(false)
   vatIncluded         Boolean           @default(true)
   vatUnsure           Boolean           @default(false)
