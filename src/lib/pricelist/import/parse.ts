@@ -327,8 +327,18 @@ function resolveBandColumns(
   const isTierLabel = (i: number): boolean => superAt(i) !== "" && !isGenericPriceText(superAt(i));
   const dealerNamed = normalized.some((_, i) => namesDealer(i) && isPriceColumn(i));
   const srpNamed = normalized.some((_, i) => namesSrp(i) && isPriceColumn(i));
-  aliasResolve("dp", (i) => (isTierLabel(i) && !namesDealer(i)) || (dealerNamed && !namesDealer(i)));
-  aliasResolve("srp", (i) => (isTierLabel(i) && !namesSrp(i)) || (srpNamed && !namesSrp(i)));
+  // A label naming a tier this parser does not deal in (Wholesale,
+  // Distributor, a promo note mistaken for a label) poisons the
+  // fallback entirely: with an unknown tier in play, a price field
+  // resolves ONLY by its own tier pick or an operator pin — never
+  // by falling back to whichever price column happens to be
+  // unlabelled, which is how a labelled note silently repriced a
+  // sheet in panel round 3.
+  const unknownLabel = normalized.some(
+    (_, i) => isPriceColumn(i) && isTierLabel(i) && !namesDealer(i) && !namesSrp(i),
+  );
+  aliasResolve("dp", (i) => unknownLabel || (isTierLabel(i) && !namesDealer(i)) || (dealerNamed && !namesDealer(i)));
+  aliasResolve("srp", (i) => unknownLabel || (isTierLabel(i) && !namesSrp(i)) || (srpNamed && !namesSrp(i)));
 
   const missing = REQUIRED_FIELDS.filter((f) => !out.has(f));
   if (missing.length) {
@@ -650,16 +660,28 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       // super-header: one that names tiers this parser does not
       // deal in (Wholesale, List) labels price columns with
       // non-generic text and leaves the identity columns empty.
-      // The label must be SHORT — a long sentence over a price
-      // column is a letterhead/note line (SS ACCESSORIES parks its
-      // effectivity sentence over the SRP column), not a label.
+      // The label must be label-shaped: no digits and at most ten
+      // words — a dated sentence over a price column is a
+      // letterhead/note line (SS ACCESSORIES parks its effectivity
+      // sentence, with dates, over the SRP column), not a label.
       const labelsPrice =
         identityAt.every((i) => (row[i] ?? "").trim() === "") &&
         filledAt.some((i) => {
-          const cell = normalizeHeader(row[i] ?? "");
-          return isPriceLikeHeader(bandNorm[i] ?? "") && cell.length <= 32 && /[a-z]/.test(cell) && !isGenericPriceText(cell);
+          const raw = (row[i] ?? "").trim();
+          const cell = normalizeHeader(raw);
+          return (
+            isPriceLikeHeader(bandNorm[i] ?? "") &&
+            !/\d/.test(raw) &&
+            raw.split(/\s+/).length <= 10 &&
+            /[a-z]/.test(cell) &&
+            !isGenericPriceText(cell)
+          );
         });
       if (labelsPrice) return row;
+      // A multi-cell row carrying values in the identity columns
+      // is a DATA row of another block: the walk never crosses it
+      // into that block's super-header.
+      if (identityAt.some((i) => (row[i] ?? "").trim() !== "")) return null;
       if (crossedSingle) return null;
     }
     return null;
@@ -716,13 +738,13 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
    * merge counts — and a DP that is a number or a check-price
    * token). A band with a DIFFERENT mapping must WIN the window:
    * over the next six data rows, its STRONG parses must outnumber
-   * the current mapping's. A strong parse also needs a part code
-   * that looks like a code (empty, or carrying a digit) — a
-   * spec-block header followed by the original table resuming
-   * parses weakly under the swapped mapping (its "codes" are
-   * product names) but strongly under the true one, so the false
-   * band never wins; a genuine reordered band wins because the
-   * resumed rows' codes are digit-bearing only under it. The scan
+   * the current mapping's. A strong parse also needs both cells
+   * in shape — a compact spaceless code and a name that reads
+   * like a name — so a spec-block header followed by the original
+   * table resuming parses weakly under the swapped mapping (its
+   * "codes" are product names, its "names" are codes) but
+   * strongly under the true one, and the false band never wins;
+   * a genuine reordered band wins on the same shapes. The scan
    * runs past unpriced lead rows (§3.7's bundled pattern). */
   const bandParsesNextRow = (band: Map<PricelistField, number>, fromIndex: number): boolean => {
     const nameOf = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): string | null => {
@@ -743,9 +765,20 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     };
     const strongParses = (map: Map<PricelistField, number>, entry: (typeof dataEntries)[number]): boolean => {
       if (!parses(map, entry)) return false;
+      // Shape test, both cells: the code cell must look like a
+      // code (empty, or a compact spaceless token) and the name
+      // cell must look like a name (carries a space, or is a word
+      // of five-plus characters). Digits alone decided nothing —
+      // digit-less codes (ABC) and digit-bearing names (Toner T13)
+      // both exist, and round 3's digit-only test failed in both
+      // directions. Under a swapped mapping at least one cell of
+      // every resumed row fails its shape.
       const codeCol = map.get("partCode");
       const code = codeCol === undefined ? null : (entry.raw[codeCol]?.trim() ?? null);
-      return code === null || code === "" || /\d/.test(code);
+      const codeLike = code === null || code === "" || (!/\s/.test(code) && code.length <= 20);
+      const name = nameOf(map, entry)?.trim() ?? "";
+      const nameLike = /\s/.test(name) || name.length >= 5;
+      return codeLike && nameLike;
     };
     const sameMapping =
       band.size === columns.size && [...band.entries()].every(([f, at]) => columns.get(f) === at);

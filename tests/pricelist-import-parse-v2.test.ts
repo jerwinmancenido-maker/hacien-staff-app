@@ -645,3 +645,62 @@ describe("panel round 3 — delta-hunt round-2 residuals", () => {
     expect(out.rows).toHaveLength(1);
   });
 });
+
+describe("panel round 4 — delta-hunt round-3 residuals", () => {
+  it("the band vote reads shapes, not digits: digit-less codes with digit-bearing names do not adopt a false band", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" +
+        "A-1,Widget,100\n" +
+        "Description,Part Number,DP\n" +
+        "Colour,Black,\n" +
+        "Weight,2kg,\n" +
+        "ABC,Toner T13,200\n" +
+        "DEF,Ink Cartridge 88,300\n" +
+        "GHI,Paper A4,400\n",
+    );
+    expect(out.headerBandRows).toEqual([]);
+    const resumed = out.rows.find((r) => r.distributorPartCode === "ABC");
+    expect(resumed).toBeDefined();
+    expect(resumed!.name).toBe("Toner T13");
+    expect(resumed!.dp?.toNumber()).toBe(200);
+  });
+
+  it("the band vote reads shapes, not digits: a genuine reordered band with digit-less codes adopts", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" + "A-1,Widget,100\n" + "Description,Part Number,DP\n" + "Gadget,ABC,200\n" + "Gizmo,DEF,300\n",
+    );
+    expect(out.headerBandRows).toEqual([3]);
+    const gadget = out.rows.find((r) => r.name === "Gadget");
+    expect(gadget).toBeDefined();
+    expect(gadget!.distributorPartCode).toBe("ABC");
+    expect(gadget!.dp?.toNumber()).toBe(200);
+  });
+
+  it("long unknown-tier labels (past the old 32-char bound) are still labels: DP refuses, never lands on them", () => {
+    expect(() =>
+      parseCsv(
+        ",,,Wholesale Pricing For Reseller Partners,List Pricing For All End User Customers Nationwide\n" +
+          "Item Code,Description,Notes,Unit Price,Unit Price\n" +
+          "X-1,Widget,x,300,500\n",
+        { headerRow: 2 },
+      ),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a short promo note over the DP column is an unknown label: the sheet refuses loudly instead of repricing onto the next column", () => {
+    expect(() =>
+      parseCsv(",,Internal,Now On Sale,\n" + "Item Code,Description,Notes,Unit Price,Price\n" + "X-1,Widget,x,300,500\n", {
+        headerRow: 2,
+      }),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("the super walk never crosses a data row into a previous table's tier row", () => {
+    const out = parseCsv(
+      ",,,SRP,Suggested Dealer Price\n" + "P-9,Old Widget,x,111,222\n" + "Item Code,Description,Notes,Price,Price\n" + "X-1,Widget,x,500,300\n",
+      { headerRow: 3 },
+    );
+    expect(out.rows[0]!.dp?.toNumber()).toBe(500);
+    expect(out.rows[0]!.srp).toBeNull();
+  });
+});
