@@ -771,3 +771,130 @@ describe("panel fix round — escaped names, lazy sheet resolution, defaults pre
     expect(out.rows[0]!.rowNumber).toBe(5);
   });
 });
+
+// --- Model column capture (Jerwin's catch, 2026-12-14) ---------------
+// Sheets whose product name column is a DESCRIPTION column and that
+// carry the model in its own column (the Canon laser sheet) staged
+// rows named by spec text alone — the model existed nowhere in the
+// staged data. The parser now captures a distinct model column and
+// leads the staged name with it. Sheets without a separate model
+// column must stage byte-identically to before.
+
+describe("model column capture — the staged name leads with the model", () => {
+  const LASER_HEADER = "Model,Product Code,Product Segment,Description,CRG,Suggested Reseller Price (Vat-Inc)\n";
+
+  it("Canon laser shape (CSV): MODEL beside DESCRIPTION combines into the name", () => {
+    const out = parseCsv(
+      LASER_HEADER +
+        "MONOCHROME SFP (A4),,,,,\n" +
+        "LBP6030,8468B008AA,BW SFP MACHINE,\"18ppm (A4), UFR II LT\",325,6868\n" +
+        "LBP6030w,8468B009AA,BW SFP MACHINE,\"18ppm (A4), UFR II LT, WiFi\",325,7810\n",
+      { mapping: { dp: "Suggested Reseller Price (Vat-Inc)" } },
+    );
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("LBP6030 — 18ppm (A4), UFR II LT");
+    expect(out.rows[0]!.distributorPartCode).toBe("8468B008AA");
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("6868.00");
+    expect(out.rows[0]!.section).toBe("MONOCHROME SFP (A4)");
+    expect(out.rows[1]!.name).toBe("LBP6030w — 18ppm (A4), UFR II LT, WiFi");
+  });
+
+  it("Canon laser shape (XLSX, header on row 3): same combination, sheet row numbers kept", () => {
+    const shared = [
+      "Laser Printer Hardware Q4 December 2026 Pricelist",
+      "MODEL",
+      "PRODUCT CODE",
+      "PRODUCT SEGMENT",
+      "DESCRIPTION",
+      "CRG",
+      "Suggested Reseller Price (Vat-Inc)",
+      "MONOCHROME SFP (A4)",
+      "LBP6030",
+      "8468B008AA",
+      "BW SFP MACHINE",
+      "18ppm (A4), UFR II LT",
+      "325",
+    ];
+    const sheet =
+      SHEET_OPEN +
+      `<row r="1"><c r="A1" t="s"><v>0</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>1</v></c><c r="B3" t="s"><v>2</v></c><c r="C3" t="s"><v>3</v></c><c r="D3" t="s"><v>4</v></c><c r="E3" t="s"><v>5</v></c><c r="F3" t="s"><v>6</v></c></row>` +
+      `<row r="4"><c r="A4" t="s"><v>7</v></c></row>` +
+      `<row r="5"><c r="A5" t="s"><v>8</v></c><c r="B5" t="s"><v>9</v></c><c r="C5" t="s"><v>10</v></c><c r="D5" t="s"><v>11</v></c><c r="E5" t="s"><v>12</v></c><c r="F5"><v>6868</v></c></row>` +
+      SHEET_CLOSE;
+    const out = parseXlsx(xlsxBytes(sheet, shared), {
+      headerRow: 3,
+      mapping: { dp: "Suggested Reseller Price (Vat-Inc)" },
+    });
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.name).toBe("LBP6030 — 18ppm (A4), UFR II LT");
+    expect(out.rows[0]!.rowNumber).toBe(5);
+    expect(out.rows[0]!.section).toBe("MONOCHROME SFP (A4)");
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("6868.00");
+  });
+
+  it("a blank description cell falls back to the model instead of rejecting the row", () => {
+    const out = parseCsv(LASER_HEADER + "LBP6030,8468B008AA,BW SFP MACHINE,,325,6868\n", {
+      mapping: { dp: "Suggested Reseller Price (Vat-Inc)" },
+    });
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("LBP6030");
+  });
+
+  it("no duplication when the description already starts with the model (any case)", () => {
+    const out = parseCsv(
+      "Model,Product Code,Description,DP\n" +
+        "LBP6030,8468B008AA,LBP6030 wireless mono printer,6868\n" +
+        "LBP6030w,8468B009AA,lbp6030w with WiFi,7810\n",
+    );
+    expect(out.rows[0]!.name).toBe("LBP6030 wireless mono printer");
+    expect(out.rows[1]!.name).toBe("lbp6030w with WiFi");
+  });
+
+  it("plotters shape (no model column; Description carries the model name): unchanged", () => {
+    const out = parseCsv(
+      "Category,Item Code,Description,DP\n" +
+        "TC MKII Series,,,\n" +
+        ",7058C006AA,TC-21M,67800\n" +
+        "Optional Stand,3085C004AB,SD-24,14500\n",
+    );
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]!.name).toBe("TC-21M");
+    expect(out.rows[0]!.section).toBe("TC MKII Series");
+    expect(out.rows[1]!.name).toBe("SD-24");
+  });
+
+  it("scanners shape (no model column; Description is the model name): unchanged", () => {
+    const out = parseCsv("Category,Item Code,Description,DP\n" + ",3149C003AE,DR-G2140,461200\n");
+    expect(out.rows[0]!.name).toBe("DR-G2140");
+    expect(out.rows[0]!.distributorPartCode).toBe("3149C003AE");
+  });
+
+  it("copiers shape (operator maps the Model column AS the name column): unchanged", () => {
+    const out = parseCsv(
+      "Item,Type,Segment,Model,Configuration,DP\n" + "1,Mono,A4,iF 1440,Single Tray,37000\n",
+      { mapping: { name: "Model", partCode: "Model" } },
+    );
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("iF 1440");
+    expect(out.rows[0]!.distributorPartCode).toBe("iF 1440");
+  });
+
+  it("WSI shape (a Model header exists but its cells are empty): unchanged", () => {
+    const out = parseCsv(
+      "Type,Part Number,Model,Config Name,DP\n" + "Server#1,2288 V8,,2P 2U 16core,852000\n",
+      { mapping: { name: "Config Name", partCode: "Part Number" } },
+    );
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("2P 2U 16core");
+    expect(out.rows[0]!.distributorPartCode).toBe("2288 V8");
+  });
+
+  it("a model prefix that pushes the name past the storage limit rejects the row loudly", () => {
+    const longDesc = "x".repeat(1995);
+    const out = parseCsv("Model,Product Code,Description,DP\n" + `LBP6030,8468B008AA,${longDesc},6868\n`);
+    expect(out.rows[0]!.rejected).toMatch(/too long to store/i);
+    expect(out.rows[0]!.unpriced).toBe(true);
+  });
+});

@@ -25,6 +25,7 @@ import { readSheet, type SheetSelection } from "./xlsx";
 export type PricelistField =
   | "partCode"
   | "name"
+  | "model"
   | "dp"
   | "quoteDate"
   | "validUntil"
@@ -98,6 +99,7 @@ const HEADER_ALIASES: Record<PricelistField, readonly string[]> = {
     "part",
   ],
   name: ["description", "productname", "itemdescription", "name", "itemname", "product", "particulars"],
+  model: ["model", "modelno", "modelnumber", "modelname"],
   dp: ["dp", "dealerprice", "dealerunitprice", "unitprice", "netprice", "price", "unitcost", "cost"],
   quoteDate: ["quotedate", "listdate", "pricedate", "effectivedate", "date"],
   validUntil: ["validuntil", "validity", "expirydate", "expirationdate", "validto"],
@@ -370,7 +372,26 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       section = text;
       return;
     }
-    const name = cell(raw, "name");
+    const model = cell(raw, "model");
+    let name = cell(raw, "name");
+    // Some distributors carry the model in its own column beside
+    // the description (the Canon laser sheet: MODEL | PRODUCT
+    // CODE | DESCRIPTION) — the name column then holds spec text
+    // alone and the model itself would exist nowhere in the
+    // staged data, so the staged name leads with the model:
+    // "LBP6030 — 18ppm (A4), UFR II LT". The combination fires
+    // only when the model column is a different column from the
+    // name column (an operator mapping that names the model
+    // column AS the name column keeps the old behaviour exactly),
+    // the model cell is non-empty, and the name does not already
+    // start with the model.
+    if (model !== null && columns.get("model") !== columns.get("name")) {
+      if (name === null) {
+        name = model;
+      } else if (!name.toLowerCase().startsWith(model.toLowerCase())) {
+        name = `${model} — ${name}`;
+      }
+    }
     const partCode = cell(raw, "partCode");
     const dpText = cell(raw, "dp");
 
@@ -404,6 +425,13 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     if (dpOutcome.rounded) flags.push("dp-rounded");
     if (rejected === null && !dpOutcome.checkPrice && dpOutcome.problem) rejected = dpOutcome.problem;
     if (rejected === null && name === null) rejected = "the row has no product name";
+    if (rejected === null && name !== null && name.length > 2000) {
+      // The staged row stores the name in a VarChar(2000) column;
+      // a model prefix can push a near-limit description past it.
+      // Reject the row loudly instead of letting the staging
+      // write die on a raw database error.
+      rejected = "the product name is too long to store (over 2000 characters)";
+    }
     if (rejected === null && partCode !== null && partCode.length > 120) {
       rejected = "the part number is too long to store (over 120 characters)";
     }
