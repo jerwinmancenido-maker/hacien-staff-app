@@ -476,3 +476,92 @@ describe("§3.8 — layout profiles as data", () => {
     expect(out.rows[1]!.model).toBeNull();
   });
 });
+
+describe("panel round 2 — delta-hunt + cold-review residuals", () => {
+  it("a tier named outside the known vocabulary (Wholesale) is still another tier: DP refuses, never lands on it", () => {
+    expect(() =>
+      parseCsv(
+        ",,,Wholesale Price,SRP\n" +
+          "Item Code,Description,Notes,Unit Price,Unit Price\n" +
+          "X-1,Widget,x,300,500\n",
+        { headerRow: 2 },
+      ),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a note row between the super-header and the header does not lose the tiers", () => {
+    const out = parseCsv(
+      ",,,SRP,Suggested Dealer Price\n" +
+        ",,,,(all prices in PHP)\n" +
+        "Item Code,Description,Notes,Price,Price\n" +
+        "X-1,Widget,x,500,300\n",
+      { headerRow: 3 },
+    );
+    expect(out.rows[0]!.dp?.toNumber()).toBe(300);
+    expect(out.rows[0]!.srp?.toNumber()).toBe(500);
+  });
+
+  it("a genuine band whose first product is unpriced still adopts; the sub-table reads under the new mapping", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" +
+        "A-1,Widget,100\n" +
+        "Description,Part Number,DP\n" +
+        "Bundled Stand,STAND-1,\n" +
+        "Gadget,B-2,200\n",
+    );
+    expect(out.headerBandRows).toEqual([3]);
+    const last = out.rows[out.rows.length - 1]!;
+    expect(last.distributorPartCode).toBe("B-2");
+    expect(last.name).toBe("Gadget");
+    expect(last.dp?.toNumber()).toBe(200);
+  });
+
+  it("the widened total labels (Sub-Total:, Total Amount Due, Total Payable) count as totals, never candidates", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" + "A-1,Widget,100\n" + ",Sub-Total:,500\n" + ",Total Amount Due,500\n" + ",Total Payable,500\n",
+    );
+    expect(out.totalRows).toEqual([3, 4, 5]);
+    expect(out.rows).toHaveLength(1);
+  });
+
+  it("a tier pick never lands on a non-price column (a super-header merged over Yield + Price)", () => {
+    const out = parseCsv(
+      ",,Suggested Dealer Price,Suggested Dealer Price\n" + "Item Code,Description,Yield,Price\n" + "X-1,Widget,43000,4700\n",
+      { headerRow: 2 },
+    );
+    expect(out.rows[0]!.dp?.toNumber()).toBe(4700);
+  });
+
+  it("a header-shaped row resolving only two of three required fields is not a band: it stages visibly, never silently remaps", () => {
+    const out = parseCsv("Part Number,Description,DP\n" + "A-1,Widget,100\n" + "Item Code,Product Name,Dealer Cost\n" + "X-9,New Widget,250\n");
+    expect(out.headerBandRows).toEqual([]);
+    const bandShaped = out.rows.find((r) => r.name === "Product Name");
+    expect(bandShaped).toBeDefined();
+    expect(bandShaped!.rejected).not.toBeNull();
+  });
+
+  it("a band headed 'Product Description' adopts under the new name alias", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" + "A-1,Widget,100\n" + "Item Code,Product Description,Dealer Price\n" + "X-9,New Widget,250\n",
+    );
+    expect(out.headerBandRows).toEqual([3]);
+    const last = out.rows[out.rows.length - 1]!;
+    expect(last.distributorPartCode).toBe("X-9");
+    expect(last.name).toBe("New Widget");
+    expect(last.dp?.toNumber()).toBe(250);
+  });
+
+  it("an SRP that rounds UP across the DECIMAL(15,2) bound reads as unreadable, never a staging killer", () => {
+    const out = parseCsv("Part Number,Description,DP,SRP\n" + "X-1,Widget,100,9999999999999.999\n");
+    expect(out.rows[0]!.srp).toBeNull();
+    expect(out.rows[0]!.flags).toContain("srp-unreadable");
+  });
+
+  it("a section from the previous band does not leak into the next band's rows", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" + "Hardware\n" + "A-1,Widget,100\n" + "Part Number,Description,DP\n" + "B-2,Gadget,200\n",
+    );
+    expect(out.headerBandRows).toEqual([4]);
+    expect(out.rows[1]!.section).toBeNull();
+  });
+});
