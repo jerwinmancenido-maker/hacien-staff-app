@@ -116,6 +116,7 @@ export {
   identityComponentsForRecord,
   modelKeyScopedIn,
   normalizeIdentityText,
+  normalizeModelKey,
   provisionalKeyOf,
   rowClassFor,
   type IdentityComponents,

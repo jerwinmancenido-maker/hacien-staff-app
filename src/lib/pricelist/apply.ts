@@ -896,7 +896,7 @@ export class PricelistApplyService {
     });
     const activeRecords = await tx.itemCostRecord.findMany({
       where: { status: "ACTIVE" },
-      include: { item: { select: { brand: true } } },
+      include: { item: { select: { brand: true, name: true } } },
     });
     const foldedCodes = computeFoldedCodes([
       ...stagedUniverse.map((r) =>
@@ -913,7 +913,9 @@ export class PricelistApplyService {
           { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
         ),
       ),
-      ...activeRecords.map((r) => identityComponentsForRecord(r, batch.vendorBrand)),
+      ...activeRecords
+        .filter((r) => brandInScope(r.item.brand, batch.vendorBrand))
+        .map((r) => identityComponentsForRecord(r, batch.vendorBrand)),
     ]);
     const itemIdentityById = new Map<string, IdentityComponents>();
     const recordBackedItems = new Set<string>();
@@ -926,7 +928,10 @@ export class PricelistApplyService {
         }
       }
       for (const [itemId, rec] of latestByItem) {
-        itemIdentityById.set(itemId, identityComponentsForRecord(rec, batch.vendorBrand));
+        itemIdentityById.set(
+          itemId,
+          identityComponentsForRecord({ ...rec, itemName: rec.item.name }, batch.vendorBrand),
+        );
         recordBackedItems.add(itemId);
       }
     }
@@ -1051,7 +1056,6 @@ export class PricelistApplyService {
       });
       if (sku) brandSkuKeys.add(normalizeMpn(sku));
       itemIdentityById.set(created.id, identity);
-      recordBackedItems.add(created.id);
       itemsCreated += 1;
       effects.push({ type: "item-created", itemId: created.id });
       allItems.push(created);

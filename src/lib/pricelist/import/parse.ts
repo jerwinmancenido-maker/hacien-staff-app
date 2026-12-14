@@ -106,6 +106,12 @@ export interface ParsedRow {
    * prefers it over a fresh profile derivation). The parser itself
    * never sets this. */
   rowClass?: RowClass | null;
+  /** A configuration key derived earlier and carried through, with
+   * the row class (identity.ts prefers it over a fresh derivation —
+   * a configurator row's configuration lives in its section label,
+   * which the re-classification cannot re-derive without the
+   * sheet's profile). The parser itself never sets this. */
+  configKey?: string | null;
   /** §5.1 rule 1: rejected, check_price, VAT-unsure, or missing a date. */
   unpriced: boolean;
   /** The source row was hidden in the sheet (§3.5). Hidden rows

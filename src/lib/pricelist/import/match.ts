@@ -38,8 +38,10 @@ import { findNearNameMatches } from "../../duplicates";
 import { normalizeCatalogText } from "../../quotes/catalog-resolution";
 import {
   composeItemName,
+  computeFoldedCodes,
   identityComponentsFor,
   identityComponentsForRecord,
+  normalizeMpn,
   provisionalKeyOf,
   type IdentityComponents,
 } from "./identity";
@@ -48,10 +50,9 @@ import type { LayoutProfileId, RowClass } from "./profiles";
 
 export type RowClassification = PricelistRowClass;
 
-/** §3.1.1(a)(1): trim, upper-case, remove spaces/hyphens/dots. */
-export function normalizeMpn(value: string): string {
-  return value.trim().toUpperCase().replace(/[\s\-.]+/g, "");
-}
+/** §3.1.1(a)(1) — defined in identity.ts (the lower-level module)
+ * and re-exported here, its historical home. */
+export { normalizeMpn } from "./identity";
 
 export interface MatchableItem {
   id: string;
@@ -278,8 +279,6 @@ export interface ClassifyInput {
   allRecords?: readonly ExistingRecord[];
 }
 
-const NO_FOLDED: ReadonlySet<string> = new Set();
-
 /** Whether two identities' models may be read as the same product:
  * model separates products only between two UNIT identities
  * (§4.1.1); a compatibility identity's model is context, and a
@@ -300,10 +299,29 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     identityComponentsFor(row, { supplierCode: input.supplierCode, brand, profile: input.profile ?? null }),
   );
 
+  // The folded-code set over this call's universe (§4.1.1, computed
+  // — never an external list): a code is folded when UNIT-class
+  // rows/records carry more than one distinct model for it. Model
+  // separates products ONLY on a folded code; on any other code a
+  // model-string difference is capture variation, and the match
+  // proceeds on the provisional identity exactly as v1 matched on
+  // the MPN.
+  const universe = input.allRecords ?? [...input.previousRecords, ...input.otherRecords];
+  const foldedCodes = computeFoldedCodes([
+    ...rowComponents,
+    ...universe.map((rec) => identityComponentsForRecord(rec, brand)),
+  ]);
+  const isFolded = (c: IdentityComponents): boolean => foldedCodes.has(c.codeKey);
+  /** Whether a staged row's identity COVERS a previous record's
+   * (presence, for REMOVED): the provisional key already matched;
+   * on a folded code between two unit identities, the models must
+   * also agree — a sibling's row never covers this product. */
+  const covers = (rowC: IdentityComponents, recC: IdentityComponents): boolean =>
+    !isFolded(rowC) || rowC.rowClass !== "unit" || recC.rowClass !== "unit" || modelsCompatible(rowC, recC);
+
   // Item identities: an Item IS the product its latest ACTIVE cost
   // record describes (the record carries the full composed
   // identity); a record-less Item's identity is its SKU, as before.
-  const universe = input.allRecords ?? [...input.previousRecords, ...input.otherRecords];
   const recordsByItem = new Map<string, ExistingRecord[]>();
   for (const rec of universe) {
     const list = recordsByItem.get(rec.itemId) ?? [];
@@ -361,7 +379,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   }
 
   const presence = new Map<string, IdentityComponents[]>();
-  const seenInBatch = new Map<string, number>();
+  const seenInBatch = new Map<string, { rowNumber: number; components: IdentityComponents }>();
   const out: ClassifiedRow[] = [];
 
   input.rows.forEach((row, idx) => {
@@ -419,13 +437,13 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     // configuration (or, at classification, a different scoped
     // model) is a different product and never lands here.
     const first = seenInBatch.get(identityKey);
-    if (first !== undefined) {
+    if (first !== undefined && covers(c, first.components)) {
       base.classification = "CONFLICT";
-      base.conflict = { kind: "in-batch", firstRowNumber: first };
+      base.conflict = { kind: "in-batch", firstRowNumber: first.rowNumber };
       out.push(base);
       return;
     }
-    seenInBatch.set(identityKey, row.rowNumber);
+    if (first === undefined) seenInBatch.set(identityKey, { rowNumber: row.rowNumber, components: c });
 
     // Primary: the composed provisional identity, brand-scoped.
     const candidates = identityIndex.get(identityKey) ?? [];
@@ -434,16 +452,18 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     if (candidates.length === 1) {
       const only = candidates[0]!;
       const oc = itemComponents.get(only.id)!;
-      // A single candidate whose model provably differs from a
-      // unit row's model is the row's folded SIBLING, not the row's
-      // product: never silently match it (§4.2's fence).
-      if (c.rowClass === "unit" && oc.rowClass === "unit" && c.modelKey && oc.modelKey && c.modelKey !== oc.modelKey) {
+      // On a FOLDED code, a single candidate whose model provably
+      // differs from a unit row's model is the row's folded
+      // SIBLING, not the row's product: never silently match it
+      // (§4.2's fence). On any other code the model is not
+      // identity — the candidate is the match (v1).
+      if (isFolded(c) && c.rowClass === "unit" && oc.rowClass === "unit" && c.modelKey && oc.modelKey && c.modelKey !== oc.modelKey) {
         ambiguous = [only];
       } else {
         matched = only;
       }
     } else if (candidates.length > 1) {
-      if (c.rowClass === "unit" && c.modelKey) {
+      if (isFolded(c) && c.rowClass === "unit" && c.modelKey) {
         const byModel = candidates.filter((it) => itemComponents.get(it.id)?.modelKey === c.modelKey);
         if (byModel.length === 1) {
           matched = byModel[0]!;
@@ -451,11 +471,14 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
         } else {
           ambiguous = candidates;
         }
-      } else if (c.rowClass === "unit") {
+      } else if (isFolded(c) && c.rowClass === "unit") {
+        // Folded, but this row carries no model to separate the
+        // siblings by: a person decides.
         ambiguous = candidates;
       } else {
-        // A compatibility row's model is context: the first
-        // candidate by creation is its product, as before.
+        // Not folded (or a compatibility row, whose model is
+        // context): the first candidate by creation is the match,
+        // the rest are listed as near-matches — v1's outcome.
         matched = candidates[0]!;
         ambiguous = candidates.slice(1);
       }
@@ -498,7 +521,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       const clash =
         rowDp === null
           ? undefined
-          : others.find((o) => o.dp !== rowDp && modelsCompatible(c, otherComponents.get(o.id)!));
+          : others.find((o) => o.dp !== rowDp && covers(c, otherComponents.get(o.id)!));
       if (clash) {
         base.classification = "CONFLICT";
         base.conflict = { kind: "cross-source", supplierCode: clash.supplierCode, batchId: clash.batchId, dp: clash.dp };
@@ -518,7 +541,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     // a person still confirms, never an automatic attach.
     if (row.name) {
       const keys = new Set<string>([normalizeCatalogText(row.name)]);
-      const composed = composeItemName(c, NO_FOLDED, row.name, row.configuration ?? row.section);
+      const composed = composeItemName(c, foldedCodes, row.name, row.configuration ?? row.section);
       if (composed) keys.add(normalizeCatalogText(composed));
       const named = input.items
         .filter((it) => it.active && keys.has(normalizeCatalogText(it.name)))
@@ -566,7 +589,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   for (const rec of input.previousRecords) {
     const rc = identityComponentsForRecord(rec, brand);
     const key = provisionalKeyOf(rc);
-    const present = (presence.get(key) ?? []).some((c) => modelsCompatible(c, rc));
+    const present = (presence.get(key) ?? []).some((c) => covers(c, rc));
     if (present) continue;
     out.push({
       rowNumber: null,

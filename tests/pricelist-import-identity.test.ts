@@ -45,6 +45,20 @@ describe("code keys (§4.1)", () => {
     expect(key.startsWith("name:")).toBe(true);
     expect(key).toContain("r360");
   });
+
+  it("keys a code-less row on the MODEL when it carries one — the basis a cost record can reproduce", () => {
+    const key = codeKeyFor({
+      distributorPartCode: null,
+      model: "DellEMC PowerEdge® R360 | 8C | 32GB | H355",
+      name: "A much longer marketing description of the same server",
+    });
+    expect(key).toBe("name:dellemc poweredge® r360 | 8c | 32gb | h355");
+  });
+
+  it("falls back to the name for a code-less row with no model (the WAP continuation shape)", () => {
+    const key = codeKeyFor({ distributorPartCode: null, model: null, name: "imagePROGRAF PRO-6600" });
+    expect(key).toBe("name:imageprograf pro-6600");
+  });
 });
 
 describe("configuration keys and row classes (§4.1)", () => {
@@ -128,6 +142,20 @@ describe("folded codes and the final identity (§4.1.1)", () => {
     expect(finalKeyOf(laserOccurrence, folded)).toBe(finalKeyOf(ifOccurrence, folded));
   });
 
+  it("does not fold a code on compatibility rows' models — an accessory's model is context", () => {
+    const a = comp(
+      { distributorPartCode: "5143B002AA", model: "Barcode Printing Kit-E1E", section: "RAM / ROM / HARD DISK / OTHER MEMORY MODULES", name: "Barcode Printing Kit-E1E" },
+      "laser",
+    );
+    const b = comp(
+      { distributorPartCode: "5143B002AA", model: "imageFORCE 1440", section: "Print Option", name: "Barcode Printing Kit-E1E" },
+      "configurator",
+    );
+    expect(a.rowClass).toBe("compatibility");
+    expect(b.rowClass).toBe("compatibility");
+    expect(computeFoldedCodes([a, b]).size).toBe(0);
+  });
+
   it("computeFinalIdentities composes the two folded sheets' unit rows apart in one pass", () => {
     const rows: IdentityRowInput[] = [
       { distributorPartCode: "7230C008AA", model: "iF 4125", configuration: null, name: "imageFORCE 4100 series", section: "Standard Configuration" },
@@ -195,6 +223,22 @@ describe("Item SKU composition (§4.2)", () => {
     expect(composeItemSku(c, NO_FOLDED, new Set([normalizeMpn(plain)]))).toBe(collided);
   });
 
+  it("extends the deterministic tail when the hash-tailed SKU is itself taken", () => {
+    const c = comp({
+      distributorPartCode: "7188C003AA",
+      model: "imageFORCE 1440",
+      configuration: "A very long configuration description that runs well past the sixty character column limit",
+      name: "imageFORCE 1440",
+    });
+    const plain = composeItemSku(c, NO_FOLDED, new Set())!;
+    const tailed = composeItemSku(c, NO_FOLDED, new Set([normalizeMpn(plain)]))!;
+    const extended = composeItemSku(c, NO_FOLDED, new Set([normalizeMpn(plain), normalizeMpn(tailed)]))!;
+    expect(extended).not.toBe(tailed);
+    expect(extended.length).toBeLessThanOrEqual(60);
+    expect(/-[0-9a-f]{16}$/.test(extended)).toBe(true);
+    expect(composeItemSku(c, NO_FOLDED, new Set([normalizeMpn(plain), normalizeMpn(tailed)]))).toBe(extended);
+  });
+
   it("slugs a code-less product from its model + name basis", () => {
     const c = comp({
       distributorPartCode: null,
@@ -253,5 +297,15 @@ describe("Item name composition (§4.1.1 identity convention)", () => {
     const name = composeItemName(c, NO_FOLDED, "N".repeat(300), "Single Tray Configuration");
     expect(name.length).toBeLessThanOrEqual(191);
     expect(name.endsWith("Single Tray Configuration")).toBe(true);
+  });
+
+  it("caps the name even when the discriminator suffix alone exceeds the column", () => {
+    const longConfig = "C".repeat(300);
+    const c = comp(
+      { distributorPartCode: "7188C003AA", model: "imageFORCE 1440", configuration: longConfig, name: "imageFORCE 1440" },
+      "configurator",
+    );
+    const name = composeItemName(c, NO_FOLDED, "imageFORCE 1440", longConfig);
+    expect(name.length).toBeLessThanOrEqual(191);
   });
 });

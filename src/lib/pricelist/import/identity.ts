@@ -63,7 +63,6 @@
  */
 import { createHash } from "node:crypto";
 import { normalizeCatalogText } from "../../quotes/catalog-resolution";
-import { normalizeMpn } from "./match";
 import {
   getLayoutProfile,
   sectionMatchesLabels,
@@ -86,6 +85,11 @@ export interface IdentityRowInput {
    * at staging time; the lineage re-classification passes it back so
    * a stored row keeps the class its own staging derived). */
   rowClass?: RowClass | null;
+  /** A configuration key already derived for this row (same
+   * carry-through as rowClass: the re-classification has no profile
+   * to re-derive a section-carried configuration from, so the stored
+   * key is authoritative). */
+  configKey?: string | null;
 }
 
 export interface IdentityComponents {
@@ -114,6 +118,23 @@ export function normalizeIdentityText(value: string): string {
   return normalizeCatalogText(value);
 }
 
+/** §3.1.1(a)(1): trim, upper-case, remove spaces/hyphens/dots.
+ * Defined here (and re-exported by match.ts, its historical home)
+ * so identity.ts — the lower-level module — imports nothing from
+ * match.ts. */
+export function normalizeMpn(value: string): string {
+  return value.trim().toUpperCase().replace(/[\s\-.]+/g, "");
+}
+
+/** The identity form of a model string: normalised text with
+ * spaces/hyphens/dots removed — the same punctuation-insensitivity
+ * as the part-code normalisation, so one product's model captured
+ * with different punctuation across list generations keys
+ * identically (and never phantom-folds its code). */
+export function normalizeModelKey(value: string): string {
+  return normalizeIdentityText(value).replace(/[\s\-.]+/g, "");
+}
+
 export function codeKeyFor(input: {
   distributorPartCode: string | null;
   normalizedMpn?: string | null;
@@ -122,16 +143,14 @@ export function codeKeyFor(input: {
 }): string {
   const mpn = input.normalizedMpn ?? (input.distributorPartCode ? normalizeMpn(input.distributorPartCode) : null);
   if (mpn) return mpn;
-  // Model + name, deduped: a single-line code-less row's model IS
-  // its name (firstLineOfName capture), and the key must not carry
-  // the text twice.
-  const parts: string[] = [];
-  for (const v of [input.model, input.name]) {
-    if (!v || v.trim().length === 0) continue;
-    const n = normalizeIdentityText(v);
-    if (n && !parts.includes(n)) parts.push(n);
-  }
-  return `name:${parts.join(" ")}`;
+  // Code-less basis: the model when the row carries one (the
+  // server-block family embeds it as the description's first line,
+  // so it IS the product's name-line), else the name itself (the
+  // WAP continuation shape). The cost record stores the model, so
+  // the record side reproduces this key exactly; the name alone
+  // could not be reproduced (a created Item's name is composed).
+  const basis = input.model && input.model.trim().length > 0 ? input.model : input.name;
+  return `name:${basis ? normalizeIdentityText(basis) : ""}`;
 }
 
 /** The row's class under its sheet's profile (§4.1.1): the section
@@ -187,9 +206,9 @@ export function identityComponentsFor(
     brand: scope.brand,
     codeKey,
     partCode: row.distributorPartCode,
-    configKey: configKeyFor({ configuration: row.configuration, section: row.section, rowClass, profile }),
+    configKey: row.configKey ?? configKeyFor({ configuration: row.configuration, section: row.section, rowClass, profile }),
     model: row.model,
-    modelKey: row.model ? normalizeIdentityText(row.model) || null : null,
+    modelKey: row.model ? normalizeModelKey(row.model) || null : null,
     rowClass,
     codeLess: codeKey.startsWith("name:"),
   };
@@ -210,17 +229,36 @@ export function identityComponentsForRecord(
     configuration: string | null;
     rowClass: string | null;
     supplierCode: string;
+    /** The Item's name — the code-less fallback basis (see below). */
+    itemName?: string | null;
   },
   brand: string,
 ): IdentityComponents {
+  let codeKey = rec.normalizedMpn;
+  if (!codeKey) {
+    // A code-less product's record: rebuild the row's name key.
+    // The model is stored, so it reproduces the basis exactly;
+    // without a model, the Item's name is the basis with the
+    // composed configuration suffix stripped (a code-less row's
+    // composed name can carry only that one suffix part).
+    let basis: string | null = rec.model && rec.model.trim().length > 0 ? rec.model : null;
+    if (!basis && rec.itemName) {
+      basis = rec.itemName;
+      if (rec.configuration) {
+        const suffix = ` — ${rec.configuration}`;
+        if (basis.endsWith(suffix)) basis = basis.slice(0, basis.length - suffix.length);
+      }
+    }
+    codeKey = basis ? `name:${normalizeIdentityText(basis)}` : "";
+  }
   return {
     supplierCode: rec.supplierCode,
     brand,
-    codeKey: rec.normalizedMpn,
+    codeKey,
     partCode: rec.distributorPartCode ?? null,
     configKey: rec.configuration ? normalizeIdentityText(rec.configuration) || "" : "",
     model: rec.model,
-    modelKey: rec.model ? normalizeIdentityText(rec.model) || null : null,
+    modelKey: rec.model ? normalizeModelKey(rec.model) || null : null,
     rowClass: rec.rowClass === "compatibility" ? "compatibility" : "unit",
     codeLess: rec.normalizedMpn === "",
   };
@@ -241,10 +279,11 @@ export function provisionalKeyOf(c: Pick<IdentityComponents, "codeKey" | "config
  * caller supplies (the classification pass: every staged row of
  * the programme; apply: the brand's staged rows + cost records). */
 export function computeFoldedCodes(
-  rows: readonly { codeKey: string; modelKey: string | null }[],
+  rows: readonly { codeKey: string; modelKey: string | null; rowClass?: RowClass | null }[],
 ): Set<string> {
   const modelsByCode = new Map<string, Set<string>>();
   for (const row of rows) {
+    if (row.rowClass != null && row.rowClass !== "unit") continue;
     if (!row.modelKey) continue;
     const set = modelsByCode.get(row.codeKey) ?? new Set<string>();
     set.add(row.modelKey);
@@ -352,9 +391,12 @@ export function composeItemSku(
   if (!slug) return null;
   if (slug.length > ITEM_SKU_LIMIT) slug = slug.slice(0, ITEM_SKU_LIMIT).replace(/-+$/, "");
   if (!brandSkuKeys.has(normalizeMpn(slug))) return slug;
-  const suffix = createHash("sha256").update(fullIdentityString(c, foldedCodes)).digest("hex").slice(0, 8);
-  const tailed = `${slug.slice(0, ITEM_SKU_LIMIT - 9).replace(/-+$/, "")}-${suffix}`;
-  return tailed;
+  const hash = createHash("sha256").update(fullIdentityString(c, foldedCodes)).digest("hex");
+  const tailed = `${slug.slice(0, ITEM_SKU_LIMIT - 9).replace(/-+$/, "")}-${hash.slice(0, 8)}`;
+  if (!brandSkuKeys.has(normalizeMpn(tailed))) return tailed;
+  // A second collision (the tailed form is itself taken): extend
+  // the deterministic tail rather than duplicate the SKU.
+  return `${slug.slice(0, ITEM_SKU_LIMIT - 17).replace(/-+$/, "")}-${hash.slice(0, 16)}`;
 }
 
 /**
@@ -389,7 +431,11 @@ export function composeItemName(
     if (!normalizeIdentityText(base).includes(normalizeIdentityText(configText))) parts.push(configText);
   }
   if (!parts.length) return base.slice(0, 191);
-  const suffix = ` — ${parts.join(" · ")}`;
+  let suffix = ` — ${parts.join(" · ")}`;
+  // The configuration field runs to 1000 chars; a suffix longer
+  // than the name column is truncated itself (the identity lives
+  // on the cost record and in the SKU — the name is display).
+  if (suffix.length > 191) suffix = suffix.slice(0, 191);
   if ((base + suffix).length <= 191) return base + suffix;
   return base.slice(0, Math.max(0, 191 - suffix.length)).trimEnd() + suffix;
 }

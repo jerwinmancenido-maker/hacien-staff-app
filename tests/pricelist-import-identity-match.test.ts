@@ -286,6 +286,133 @@ describe("folded codes (§4.1.1)", () => {
   });
 });
 
+describe("folded scoping gates the model rules (§4.1.1)", () => {
+  it("two unit rows of one folded code with different models in ONE batch do not conflict", () => {
+    const out = classifyRows({
+      ...BASE,
+      items: [],
+      previousRecords: [],
+      otherRecords: [],
+      profile: "configurator",
+      rows: [
+        row({ rowNumber: 1, distributorPartCode: "7230C008AA", model: "iF 4125", section: "Standard Configuration", name: "imageFORCE 4100 series", dp: new Prisma.Decimal("249900") }),
+        row({ rowNumber: 2, distributorPartCode: "7230C008AA", model: "iF 4135,4145", section: "Standard Configuration", name: "imageFORCE 4100 series", dp: new Prisma.Decimal("331500") }),
+      ],
+    });
+    expect(out.map((r) => r.classification)).toEqual(["CANDIDATE", "CANDIDATE"]);
+  });
+
+  it("a model-string variation on a NON-folded code still matches its record (capture variation, v1 reach)", () => {
+    const it1 = item({ id: "item-w1", name: "Widget One", sku: "W-1" });
+    const rec = record({
+      itemId: "item-w1",
+      normalizedMpn: "W1",
+      distributorPartCode: "W-1",
+      model: "ABC-1000",
+      rowClass: "unit",
+    });
+    const out = classifyRows({
+      ...BASE,
+      items: [it1],
+      previousRecords: [rec],
+      otherRecords: [],
+      allRecords: [rec],
+      rows: [row({ distributorPartCode: "W-1", model: "ABC 1000", name: "Widget One" })],
+    });
+    expect(out[0]!.classification).toBe("MATCHED_UNCHANGED");
+    expect(out[0]!.matchedItemId).toBe("item-w1");
+  });
+
+  it("with several identity-equal candidates and no fold, the first by creation matches (v1) and the rest are listed", () => {
+    const first = item({ id: "item-first", name: "Widget", sku: "W-1", createdAt: new Date(2026, 0, 1) });
+    const second = item({ id: "item-second", name: "Widget", sku: "W-1", createdAt: new Date(2026, 0, 2) });
+    const recA = record({ itemId: "item-first", normalizedMpn: "W1", distributorPartCode: "W-1" });
+    const recB = record({ itemId: "item-second", normalizedMpn: "W1", distributorPartCode: "W-1" });
+    const out = classifyRows({
+      ...BASE,
+      items: [second, first],
+      previousRecords: [recA],
+      otherRecords: [],
+      allRecords: [recA, recB],
+      rows: [row({ distributorPartCode: "W-1", name: "Widget" })],
+    });
+    expect(out[0]!.classification).toBe("MATCHED_UNCHANGED");
+    expect(out[0]!.matchedItemId).toBe("item-first");
+    expect(out[0]!.nearMatches.map((n) => n.itemId)).toContain("item-second");
+  });
+
+  it("a code-less product matches the record its first apply wrote — and is not REMOVED while present", () => {
+    const server = item({ id: "item-r360", name: "DellEMC PowerEdge® R360 | 8C | 32GB | H355", brand: "Dell", sku: null });
+    const rec = record({
+      itemId: "item-r360",
+      itemName: "DellEMC PowerEdge® R360 | 8C | 32GB | H355",
+      itemBrand: "Dell",
+      supplierCode: "DELL-PH",
+      normalizedMpn: "",
+      distributorPartCode: null,
+      model: "DellEMC PowerEdge® R360 | 8C | 32GB | H355",
+      rowClass: "unit",
+      dp: "325000.00",
+    });
+    const out = classifyRows({
+      brand: "Dell",
+      supplierCode: "DELL-PH",
+      items: [server],
+      previousRecords: [rec],
+      otherRecords: [],
+      allRecords: [rec],
+      profile: "server-block",
+      rows: [
+        row({
+          rowNumber: 7,
+          distributorPartCode: null,
+          model: "DellEMC PowerEdge® R360 | 8C | 32GB | H355",
+          name: "DellEMC PowerEdge® R360 | 8C | 32GB | H355",
+          dp: new Prisma.Decimal("325000.00"),
+        }),
+      ],
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0]!.classification).toBe("MATCHED_UNCHANGED");
+    expect(out[0]!.matchedItemId).toBe("item-r360");
+  });
+
+  it("a folded sibling's row does not cover the other variant's record — it is REMOVED-flagged for a person", () => {
+    const siblingItem2 = item({ id: "item-4125b", name: "imageFORCE 4100 — iF 4125", sku: "7230C008AA-IF-4125" });
+    const siblingRecord2 = record({
+      itemId: "item-4125b",
+      normalizedMpn: "7230C008AA",
+      distributorPartCode: "7230C008AA",
+      model: "iF 4125",
+      configuration: "Standard Configuration",
+      rowClass: "unit",
+      dp: "249900.00",
+    });
+    const out = classifyRows({
+      ...BASE,
+      items: [siblingItem2],
+      previousRecords: [siblingRecord2],
+      otherRecords: [],
+      allRecords: [siblingRecord2],
+      profile: "configurator",
+      rows: [
+        row({
+          rowNumber: 5,
+          distributorPartCode: "7230C008AA",
+          model: "iF 4135,4145",
+          section: "Standard Configuration",
+          name: "imageFORCE 4100 series (4145/4135/4125) 230V",
+          dp: new Prisma.Decimal("331500.00"),
+        }),
+      ],
+    });
+    const removed = out.find((r) => r.classification === "REMOVED");
+    expect(removed?.matchedItemId).toBe("item-4125b");
+    const staged = out.find((r) => r.rowNumber === 5)!;
+    expect(staged.classification).toBe("NEAR_MATCH");
+  });
+});
+
 describe("cross-source and REMOVED under composed identity", () => {
   it("conflicts cross-source on the composed identity, not the bare code", () => {
     const other = record({

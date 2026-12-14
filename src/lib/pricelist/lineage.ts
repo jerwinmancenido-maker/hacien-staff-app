@@ -707,6 +707,7 @@ export async function reclassifyBatchInTx(
       flags: (r.flags as string[] | null) ?? [],
       unpriced: r.unpriced,
       rowClass: (r.rowClass as RowClass | null) ?? null,
+      configKey: r.configKey,
       hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
     }));
 
