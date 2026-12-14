@@ -87,6 +87,7 @@ import {
 } from "../lineage";
 import { lockPairBatchRows } from "../pair-lock";
 import { parsePricelistFile, type ColumnMapping } from "./parse";
+import type { LayoutProfileId } from "./profiles";
 import type { SheetSelection } from "./xlsx";
 import { classifyRows, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
 
@@ -105,6 +106,11 @@ export interface StageImportInput {
   sheet?: SheetSelection;
   /** The 1-based row number of the header row. Default 1. */
   headerRow?: number;
+  /** The sheet's layout profile (full-scope plan §3.8), where the
+   * staging programme's manifest declares one. */
+  profile?: LayoutProfileId;
+  /** §3.5: the explicit confirmation to stage a HIDDEN sheet. */
+  includeHidden?: boolean;
   /** §3.1.1(a)(6): section text → governed category slug suggestions. */
   categoryBySection?: Record<string, string>;
   /** The lineage choice (amendment §4). Omitted = the default: the
@@ -162,6 +168,17 @@ export interface ImportReport {
   /** Single-cell rows the parser skipped as notes (disclaimer /
    * footnote blocks too long to be section headers). Never staged. */
   noteRows: { rowNumber: number; chars: number }[];
+  /** XLSX: the sheet's declared visibility ("visible" | "hidden" |
+   * "veryHidden"), so a sheet staged under the §3.5 confirmation
+   * is named as hidden in the report. CSV: null. */
+  sheetState: string | null;
+  /** Repeated header bands the parser re-resolved mid-sheet (§3.3):
+   * counted here, never staged as rows. */
+  headerBandRows: number[];
+  /** Total / subtotal footer rows (§3.4): counted, never staged. */
+  totalRows: number[];
+  /** Staged rows that came from rows hidden in the sheet (§3.5). */
+  hiddenRowCount: number;
   /** Batch counters (§3.1's six), as stored on the batch record. */
   batchCounts: {
     newCount: number;
@@ -312,6 +329,8 @@ export class PricelistImportStagingService {
       mapping: input.mapping,
       sheet: input.sheet,
       headerRow: input.headerRow,
+      profile: input.profile,
+      includeHidden: input.includeHidden,
       fallbackQuoteDate: input.listDate,
       fallbackValidUntil: input.validUntil ?? null,
       today: input.today ?? new Date(),
@@ -457,6 +476,10 @@ export class PricelistImportStagingService {
           redirectOffer: lineage.redirectOffer,
           warnings,
           noteRows: parsed.noteRows,
+          sheetState: parsed.sheetState,
+          headerBandRows: parsed.headerBandRows,
+          totalRows: parsed.totalRows,
+          hiddenRowCount: parsed.hiddenRowCount,
           batchCounts,
           counts,
           entries,
@@ -490,10 +513,13 @@ export class PricelistImportStagingService {
             rowNumber: row.rowNumber,
             section: row.section,
             name: row.name,
+            model: row.model,
+            configuration: row.configuration,
             distributorPartCode: row.distributorPartCode,
             normalizedMpn: row.normalizedMpn,
             dp: row.dp,
             dpRaw: row.dpRaw,
+            srp: row.srp,
             checkPrice: row.checkPrice,
             vatIncluded: row.vatIncluded,
             vatUnsure: row.vatUnsure,
@@ -545,6 +571,9 @@ export class PricelistImportStagingService {
             // audit consequence).
             sheet: input.sheet ?? null,
             sheetName: parsed.sheetName,
+            sheetState: parsed.sheetState,
+            profile: input.profile ?? null,
+            includeHidden: input.includeHidden ?? false,
             headerRow: parsed.headerRow,
             mapping: input.mapping ?? null,
             lineageLabel: lineage.label,
@@ -631,6 +660,11 @@ export function formatImportReport(report: ImportReport): string {
   lines.push(`File SHA-256: ${report.sourceFileHash}`);
   if (report.sheetName !== null) {
     lines.push(`Sheet: ${escapeReportText(report.sheetName)} — header row ${report.headerRow}`);
+    if (report.sheetState !== null && report.sheetState !== "visible") {
+      lines.push(
+        `This sheet is ${report.sheetState} in the workbook — staged under the explicit hidden-sheet confirmation (§3.5).`,
+      );
+    }
   } else if (report.headerRow !== 1) {
     lines.push(`Header row: ${report.headerRow}`);
   }
@@ -661,6 +695,25 @@ export function formatImportReport(report: ImportReport): string {
     for (const n of report.noteRows) {
       lines.push(`  row ${n.rowNumber} — ${n.chars} characters`);
     }
+  }
+  if (report.headerBandRows.length) {
+    lines.push(
+      `Header bands skipped: ${report.headerBandRows.length} (a repeated header row opening a new sub-table — the mapping re-resolved under it; not staged)`,
+    );
+    for (const n of report.headerBandRows) {
+      lines.push(`  row ${n}`);
+    }
+  }
+  if (report.totalRows.length) {
+    lines.push(`Total rows skipped: ${report.totalRows.length} (a total / subtotal footer — counted, never staged as a product)`);
+    for (const n of report.totalRows) {
+      lines.push(`  row ${n}`);
+    }
+  }
+  if (report.hiddenRowCount) {
+    lines.push(
+      `Hidden rows staged: ${report.hiddenRowCount} (rows hidden in the sheet — staged, and flagged "row-hidden" on the row)`,
+    );
   }
   lines.push("Entries:");
   for (const e of report.entries) {

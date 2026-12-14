@@ -771,3 +771,233 @@ describe("panel fix round — escaped names, lazy sheet resolution, defaults pre
     expect(out.rows[0]!.rowNumber).toBe(5);
   });
 });
+
+// --- Model column capture (Jerwin's catch, 2026-12-14) ---------------
+// Sheets whose product name column is a DESCRIPTION column and that
+// carry the model in its own column (the Canon laser sheet) staged
+// rows named by spec text alone — the model existed nowhere in the
+// staged data. The parser now captures a distinct model column and
+// leads the staged name with it. Sheets without a separate model
+// column must stage byte-identically to before.
+
+describe("model capture (parser v2 §3.1) — the model is its own field; the name stays the sheet's text", () => {
+  const LASER_HEADER = "Model,Product Code,Product Segment,Description,CRG,Suggested Reseller Price (Vat-Inc)\n";
+
+  it("Canon laser shape (CSV): MODEL captures to the model field; DESCRIPTION stages as the name, verbatim", () => {
+    const out = parseCsv(
+      LASER_HEADER +
+        "MONOCHROME SFP (A4),,,,,\n" +
+        "LBP6030,8468B008AA,BW SFP MACHINE,\"18ppm (A4), UFR II LT\",325,6868\n" +
+        "LBP6030w,8468B009AA,BW SFP MACHINE,\"18ppm (A4), UFR II LT, WiFi\",325,7810\n",
+      { mapping: { dp: "Suggested Reseller Price (Vat-Inc)" } },
+    );
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.model).toBe("LBP6030");
+    expect(out.rows[0]!.name).toBe("18ppm (A4), UFR II LT");
+    expect(out.rows[0]!.distributorPartCode).toBe("8468B008AA");
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("6868.00");
+    expect(out.rows[0]!.section).toBe("MONOCHROME SFP (A4)");
+    expect(out.rows[1]!.model).toBe("LBP6030w");
+    expect(out.rows[1]!.name).toBe("18ppm (A4), UFR II LT, WiFi");
+  });
+
+  it("Canon laser shape (XLSX, header on row 3): same capture, sheet row numbers kept", () => {
+    const shared = [
+      "Laser Printer Hardware Q4 December 2026 Pricelist",
+      "MODEL",
+      "PRODUCT CODE",
+      "PRODUCT SEGMENT",
+      "DESCRIPTION",
+      "CRG",
+      "Suggested Reseller Price (Vat-Inc)",
+      "MONOCHROME SFP (A4)",
+      "LBP6030",
+      "8468B008AA",
+      "BW SFP MACHINE",
+      "18ppm (A4), UFR II LT",
+      "325",
+    ];
+    const sheet =
+      SHEET_OPEN +
+      `<row r="1"><c r="A1" t="s"><v>0</v></c></row>` +
+      `<row r="3"><c r="A3" t="s"><v>1</v></c><c r="B3" t="s"><v>2</v></c><c r="C3" t="s"><v>3</v></c><c r="D3" t="s"><v>4</v></c><c r="E3" t="s"><v>5</v></c><c r="F3" t="s"><v>6</v></c></row>` +
+      `<row r="4"><c r="A4" t="s"><v>7</v></c></row>` +
+      `<row r="5"><c r="A5" t="s"><v>8</v></c><c r="B5" t="s"><v>9</v></c><c r="C5" t="s"><v>10</v></c><c r="D5" t="s"><v>11</v></c><c r="E5" t="s"><v>12</v></c><c r="F5"><v>6868</v></c></row>` +
+      SHEET_CLOSE;
+    const out = parseXlsx(xlsxBytes(sheet, shared), {
+      headerRow: 3,
+      mapping: { dp: "Suggested Reseller Price (Vat-Inc)" },
+    });
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.model).toBe("LBP6030");
+    expect(out.rows[0]!.name).toBe("18ppm (A4), UFR II LT");
+    expect(out.rows[0]!.rowNumber).toBe(5);
+    expect(out.rows[0]!.section).toBe("MONOCHROME SFP (A4)");
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("6868.00");
+  });
+
+  it("a blank description cell does NOT borrow the model as the name — rejected, model still captured", () => {
+    // Parser v2 never guesses identity: the model is not the name.
+    // The row rejects in plain words; the model capture still lands
+    // on the staged row for a person to see.
+    const out = parseCsv(LASER_HEADER + "LBP6030,8468B008AA,BW SFP MACHINE,,325,6868\n", {
+      mapping: { dp: "Suggested Reseller Price (Vat-Inc)" },
+    });
+    expect(out.rows[0]!.rejected).toBe("the row has no product name");
+    expect(out.rows[0]!.model).toBe("LBP6030");
+    expect(out.rows[0]!.name).toBeNull();
+  });
+
+  it("a description that already starts with the model is stored verbatim — no combination, no duplication", () => {
+    const out = parseCsv(
+      "Model,Product Code,Description,DP\n" +
+        "LBP6030,8468B008AA,LBP6030 wireless mono printer,6868\n" +
+        "LBP6030w,8468B009AA,lbp6030w with WiFi,7810\n",
+    );
+    expect(out.rows[0]!.name).toBe("LBP6030 wireless mono printer");
+    expect(out.rows[0]!.model).toBe("LBP6030");
+    expect(out.rows[1]!.name).toBe("lbp6030w with WiFi");
+    expect(out.rows[1]!.model).toBe("LBP6030w");
+  });
+
+  it("plotters shape (no model column; Description carries the model name): name unchanged, model null", () => {
+    const out = parseCsv(
+      "Category,Item Code,Description,DP\n" +
+        "TC MKII Series,,,\n" +
+        ",7058C006AA,TC-21M,67800\n" +
+        "Optional Stand,3085C004AB,SD-24,14500\n",
+    );
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]!.name).toBe("TC-21M");
+    expect(out.rows[0]!.model).toBeNull();
+    expect(out.rows[0]!.section).toBe("TC MKII Series");
+    expect(out.rows[1]!.name).toBe("SD-24");
+  });
+
+  it("scanners shape (no model column; Description is the model name): name unchanged, model null", () => {
+    const out = parseCsv("Category,Item Code,Description,DP\n" + ",3149C003AE,DR-G2140,461200\n");
+    expect(out.rows[0]!.name).toBe("DR-G2140");
+    expect(out.rows[0]!.model).toBeNull();
+    expect(out.rows[0]!.distributorPartCode).toBe("3149C003AE");
+  });
+
+  it("copiers shape (operator maps the Model column AS the name column): name kept; model shares the pinned column; configuration captures", () => {
+    const out = parseCsv(
+      "Item,Type,Segment,Model,Configuration,DP\n" + "1,Mono,A4,iF 1440,Single Tray,37000\n",
+      { mapping: { name: "Model", partCode: "Model" } },
+    );
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("iF 1440");
+    expect(out.rows[0]!.model).toBe("iF 1440");
+    expect(out.rows[0]!.configuration).toBe("Single Tray");
+    expect(out.rows[0]!.distributorPartCode).toBe("iF 1440");
+  });
+
+  it("WSI shape under the old operator mapping: name kept; the Config Name also captures as configuration", () => {
+    const out = parseCsv(
+      "Type,Part Number,Model,Config Name,DP\n" + "Server#1,2288 V8,,2P 2U 16core,852000\n",
+      { mapping: { name: "Config Name", partCode: "Part Number" } },
+    );
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("2P 2U 16core");
+    expect(out.rows[0]!.configuration).toBe("2P 2U 16core");
+    expect(out.rows[0]!.model).toBeNull();
+    expect(out.rows[0]!.distributorPartCode).toBe("2288 V8");
+  });
+
+  it("a name past the storage limit caps at parse time and flags the cut (the M1 treatment, carried into v2)", () => {
+    // Staging persists every parsed row verbatim (rejected rows
+    // included), so an over-long name must be made storable at parse
+    // time — rejecting the row would still write the name and die on
+    // the database. The cap cuts the description tail and flags the
+    // row so the cut is loud; the model field is untouched.
+    const longDesc = "x".repeat(2005);
+    const out = parseCsv("Model,Product Code,Description,DP\n" + `LBP6030,8468B008AA,${longDesc},6868\n`, {
+      limits: resolveImportLimits({ maxCellChars: 5000 }),
+    });
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toHaveLength(2000);
+    expect(out.rows[0]!.model).toBe("LBP6030");
+    expect(out.rows[0]!.flags).toContain("name-truncated");
+    expect(out.rows[0]!.unpriced).toBe(false);
+  });
+
+  it("a name at exactly the storage limit is stored untouched, unflagged", () => {
+    const desc = "y".repeat(2000);
+    const out = parseCsv("Model,Product Code,Description,DP\n" + `LBP6030,8468B008AA,${desc},6868\n`);
+    expect(out.rows[0]!.name).toBe(desc);
+    expect(out.rows[0]!.flags).not.toContain("name-truncated");
+  });
+});
+
+// --- Layout families across the 7 rehearsal workbooks ----------------
+// Jerwin's bar (2026-12-14): the sheets do NOT share one table layout,
+// so the model-capture design is pinned against every distinct layout
+// family the census found. A layout the design cannot handle is a
+// NAMED exception here with its handling stated — never silently
+// forced or skipped.
+
+describe("layout families — every distinct sheet layout in the 7 workbooks", () => {
+  it("Dell family (PRODUCT CODE | DESCRIPTION config text | Dealer Price): unchanged, auto-resolved", () => {
+    // No model column exists on this family — the model lives inside
+    // the description text — so the description stages verbatim.
+    // Both the part-code and DP headers auto-resolve on this family.
+    const out = parseCsv(
+      "PRODUCT CODE,DESCRIPTION,Availability,Dealer Price,SRP\n" +
+        "210-BLHN,DellEMC PowerEdge T160 | 16GB | 1TB | no controller,On Stock,207000,232000\n",
+    );
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("DellEMC PowerEdge T160 | 16GB | 1TB | no controller");
+    expect(out.rows[0]!.distributorPartCode).toBe("210-BLHN");
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("207000.00");
+  });
+
+  it("Lenovo family (Part Number | Description | DP | Remarks): unchanged", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP,Remarks\n" + "7DH5A001WW,ThinkSystem ST45 V3 Tower Server,85000,On stock\n",
+    );
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("ThinkSystem ST45 V3 Tower Server");
+    expect(out.rows[0]!.distributorPartCode).toBe("7DH5A001WW");
+  });
+
+  it("EX-1 — Canon laser SS CONS family (MODEL column, no name column): refused without a mapping, stages on the model with one", () => {
+    const text =
+      "Model,Product Code,Product Segment,Machine Models,Page Yield,Suggested Reseller Price (Vat-Inc)\n" +
+      "Cartridge 325,3484B003AA,BW CARTRIDGE,LBP6000 / LBP6030,1600 Pages,3850\n";
+    // No header on this sheet resolves as the product name (Machine
+    // Models is not a name alias and the model column is not one
+    // either), so the file is refused in plain words — the refusal
+    // itself names the remedy. Same behaviour as before this fix.
+    expect(() => parseCsv(text, { mapping: { dp: "Suggested Reseller Price (Vat-Inc)" } })).toThrow(
+      /no column found for: name/i,
+    );
+    // The handling: the operator maps the model column AS the name
+    // column; the same-column guard then suppresses any combination.
+    const out = parseCsv(text, {
+      mapping: { dp: "Suggested Reseller Price (Vat-Inc)", name: "Model" },
+    });
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[0]!.name).toBe("Cartridge 325");
+    expect(out.rows[0]!.distributorPartCode).toBe("3484B003AA");
+  });
+
+  it("EX-2 — Canon copiers CS CONS family: v2 alias priority takes Item Name, not the compatibility Description", () => {
+    // The mined run preserved v1's behaviour here (Description won,
+    // because "description" preceded "itemname" in the alias list)
+    // and left handling to an operator name mapping. Parser v2
+    // fixes the priority itself (plan §3.1 capture, census EX-2):
+    // Item Name is the product's name; the Description column —
+    // compatible-machine text — is not captured as any identity
+    // field on this family.
+    const text =
+      "No.,Item Code,Item Name,Description,Yield,DP\n" +
+      "1,0279B004AA,TD-14 TONER,iR 5000/6000/5570/6570,43000,4700\n";
+    const auto = parseCsv(text);
+    expect(auto.rows[0]!.name).toBe("TD-14 TONER");
+    expect(auto.rows[0]!.model).toBeNull();
+    const mapped = parseCsv(text, { mapping: { name: "Item Name" } });
+    expect(mapped.rows[0]!.name).toBe("TD-14 TONER");
+  });
+});

@@ -35,9 +35,12 @@ function row(overrides: Partial<ParsedRow> = {}): ParsedRow {
     rowNumber: 1,
     section: null,
     name: "Some Product",
+    model: null,
+    configuration: null,
     distributorPartCode: "PART-1",
     dp: null,
     dpRaw: null,
+    srp: null,
     checkPrice: false,
     vatIncluded: true,
     vatUnsure: false,
@@ -49,6 +52,7 @@ function row(overrides: Partial<ParsedRow> = {}): ParsedRow {
     rejected: null,
     flags: [],
     unpriced: false,
+    hiddenRow: false,
   };
   const merged = { ...base, ...overrides };
   if (merged.dp === null && merged.dpRaw !== null) {
