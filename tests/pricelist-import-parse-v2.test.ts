@@ -704,3 +704,59 @@ describe("panel round 4 — delta-hunt round-3 residuals", () => {
     expect(out.rows[0]!.srp).toBeNull();
   });
 });
+
+describe("panel round 5 — delta-hunt round-4 residuals", () => {
+  it("a genuine band whose rows the vote cannot score (short names) refuses loudly, never stages swapped", () => {
+    expect(() =>
+      parseCsv("Part Number,Description,DP\n" + "A-1,Widget,100\n" + "Description,Part Number,DP\n" + "Pen,ABC,200\n" + "Mug,DEF,300\n" + "Cup,GHI,400\n"),
+    ).toThrow(/cannot tell which column order/);
+  });
+
+  it("a genuine band whose codes carry spaces refuses loudly, never stages swapped", () => {
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" + "A-1,Widget,100\n" + "Description,Part Number,DP\n" + "Blue Widget,AB 123,200\n" + "Red Gadget,CD 456,300\n",
+      ),
+    ).toThrow(/cannot tell which column order/);
+  });
+
+  it("dated unknown-tier labels are labels all the same: DP refuses, never lands on the Wholesale column", () => {
+    expect(() =>
+      parseCsv(",,,Wholesale Pricing 2026,List Pricing 2026\n" + "Item Code,Description,Notes,Unit Price,Unit Price\n" + "X-1,Widget,x,300,500\n", {
+        headerRow: 2,
+      }),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("wordy unknown-tier labels (over ten words) are labels all the same: DP refuses", () => {
+    expect(() =>
+      parseCsv(
+        ",,,Wholesale Pricing For All Authorized Reseller Partners Across The Entire Country This Year,List Pricing For All Authorized Reseller Partners Across The Entire Country This Year\n" +
+          "Item Code,Description,Notes,Unit Price,Unit Price\n" +
+          "X-1,Widget,x,300,500\n",
+        { headerRow: 2 },
+      ),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a letterhead row (name text, no code, no price numbers) does not hide the tier row above it", () => {
+    const out = parseCsv(
+      ",,,SRP,Suggested Dealer Price\n" +
+        ",Hacien Solutions Incorporated,Cambridge Village Cainta Rizal,,\n" +
+        "Item Code,Description,Notes,Price,Price\n" +
+        "X-1,Widget,x,500,300\n",
+      { headerRow: 3 },
+    );
+    expect(out.rows[0]!.dp?.toNumber()).toBe(300);
+    expect(out.rows[0]!.srp?.toNumber()).toBe(500);
+  });
+
+  it("an unknown label does not ban a self-declaring Dealer Price column (the B1 shape)", () => {
+    const out = parseCsv(
+      ",,,Wholesale,SRP,\n" + "Item Code,Description,Notes,Unit Price,Unit Price,Dealer Price\n" + "X-1,Widget,x,300,500,250\n",
+      { headerRow: 2 },
+    );
+    expect(out.rows[0]!.dp?.toNumber()).toBe(250);
+    expect(out.rows[0]!.srp?.toNumber()).toBe(500);
+  });
+});
