@@ -825,3 +825,45 @@ describe("panel round 7 — delta-hunt round-6 residuals", () => {
     ).toThrow(/cannot tell which column order/);
   });
 });
+
+describe("panel round 8 — delta-hunt round-7 residuals", () => {
+  it("short code-shaped product names (PEN, T13) under a genuine band refuse loudly, never stage swapped", () => {
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" + "A-1,Long Widget Name,100\n" + "Description,Part Number,DP\n" + "PEN,ABC,200\n" + "MUG,DEF,300\n" + "CUP,GHI,400\n",
+      ),
+    ).toThrow(/cannot tell which column order/);
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" + "A-1,Long Widget Name,100\n" + "Description,Part Number,DP\n" + "T13,ABC,200\n" + "T14,DEF,300\n" + "T15,GHI,400\n",
+      ),
+    ).toThrow(/cannot tell which column order/);
+  });
+
+  it("an effectivity SENTENCE naming the dealer tier over the SRP column is not a tier label: the sheet refuses, never prices DP off it", () => {
+    expect(() =>
+      parseCsv(
+        ",,ALL ORDER BASIS,,,Dealer rates effective from 01 December 2026 until further notice\n" +
+          "Item Code,Description,Model,Notes,Unit Price,Unit Price\n" +
+          "X-1,Widget,M1,x,250,500\n",
+        { headerRow: 2 },
+      ),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a short genuine sub-band is judged on its own rows, not the next table's: it refuses loudly instead of staging swapped", () => {
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" +
+          "A-1,Long Widget Name,100\n" +
+          "Description,Part Number,DP\n" +
+          "Pen,ABC,200\n" +
+          "Mug,DEF,300\n" +
+          "Part Number,Description,DP\n" +
+          "XYZ,Long Product Name,500\n" +
+          "XYZ2,Another Long Name,600\n" +
+          "XYZ3,Third Long Name,700\n",
+      ),
+    ).toThrow(/cannot tell which column order/);
+  });
+});

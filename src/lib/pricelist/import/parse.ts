@@ -284,10 +284,15 @@ function resolveBandColumns(
   }
   // 3. Price fields: super-header tiers first (§3.2).
   const superAt = (i: number): string => superNorm[i] ?? "";
-  const namesDealer = (i: number): boolean => superAt(i).includes("dealer");
+  // A super cell names a tier only when it is label-shaped — a
+  // short noun phrase. A whole SENTENCE that happens to contain
+  // the word "dealer" (an effectivity note parked over the SRP
+  // column) does not make that column the dealer tier; it is an
+  // unknown label, and step 4 treats it as one.
+  const namesDealer = (i: number): boolean => superAt(i).length <= 32 && superAt(i).includes("dealer");
   const namesSrp = (i: number): boolean => {
     const s = superAt(i);
-    return s === "srp" || s === "srpvatinc" || s.includes("retail");
+    return s === "srp" || s === "srpvatinc" || (s.length <= 32 && s.includes("retail"));
   };
   const anyTier = normalized.some((_, i) => namesDealer(i) || namesSrp(i));
   // A tier pick may only land on a PRICE column: a super-header
@@ -832,10 +837,25 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     let currentStrong = 0;
     let candidateScore = 0;
     let currentScore = 0;
+    let candidateWeak = 0;
+    const candidateGridIndex = dataEntries[fromIndex]!.gridIndex;
     for (let j = fromIndex + 1; j < dataEntries.length && scanned < 6; j++) {
       const next = dataEntries[j]!;
       if (next.raw.filter((c) => c.trim() !== "").length < 2) continue;
+      // The window ends at the next header band: a row that itself
+      // resolves as a band opens a new block, and its rows are not
+      // evidence about this candidate (a short genuine sub-band
+      // must not be judged by the next table's rows).
+      if (
+        resolveBandColumns(next.raw, superHeadersFor(next.gridIndex, candidateGridIndex, next.raw), input.mapping, {
+          soft: true,
+          allowLetterPins: false,
+        }).columns !== null
+      ) {
+        break;
+      }
       scanned++;
+      if (parses(band, next)) candidateWeak++;
       if (sameMapping) {
         if (parses(band, next)) return true;
         continue;
@@ -858,6 +878,20 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
     // spec block, the original table resuming) scores zero and
     // simply falls through.
     if (candidateStrong === 0 && candidateScore > 0 && (candidateScore > currentScore || currentStrong === 0)) {
+      throw new PricelistRuleError(
+        `Row ${bandRowNumber} looks like a second header band, and the rows under it read as products, ` +
+          `but the parser cannot tell which column order they use. Fix the sheet so the repeated header's ` +
+          `products carry their part codes in the code column, or stage the sub-table as its own sheet. Nothing was staged.`,
+      );
+    }
+    // The deeper ambiguity: the rows read as products under the
+    // candidate, but EVERY name is code-shaped under BOTH readings
+    // (short all-caps or digit-bearing product names — PEN, T13):
+    // neither mapping scores anything, and staging under either
+    // would be a coin flip. Refuse, as above. (When the current
+    // mapping scores or strong-parses the rows, they are the
+    // original table resuming and this does not fire.)
+    if (candidateStrong === 0 && currentStrong === 0 && candidateScore === 0 && currentScore === 0 && candidateWeak > 0) {
       throw new PricelistRuleError(
         `Row ${bandRowNumber} looks like a second header band, and the rows under it read as products, ` +
           `but the parser cannot tell which column order they use. Fix the sheet so the repeated header's ` +
