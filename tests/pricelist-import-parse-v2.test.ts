@@ -867,3 +867,37 @@ describe("panel round 8 — delta-hunt round-7 residuals", () => {
     ).toThrow(/cannot tell which column order/);
   });
 });
+
+describe("panel round 9 — delta-hunt round-8 residuals", () => {
+  it("a mixed-order stretch with no header repeat refuses: both mappings strong-read different rows", () => {
+    expect(() =>
+      parseCsv(
+        "Part Number,Description,DP\n" +
+          "A-1,Long Widget Name,100\n" +
+          "Description,Part Number,DP\n" +
+          "Long Pen Name,ABC,200\n" +
+          "Long Mug Name,DEF,300\n" +
+          "B-2,Another Long Name,600\n" +
+          "B-3,Yet Another Name,700\n" +
+          "B-4,Third Long Name,800\n",
+      ),
+    ).toThrow(/mix two column orders/);
+  });
+
+  it("a clause-shaped dealer note over the SRP column ('Dealer rates from Dec 2026') is not a tier label: the sheet refuses", () => {
+    expect(() =>
+      parseCsv(
+        ",,,,,Dealer rates from Dec 2026\n" + "Item Code,Description,Model,Notes,Unit Price,Unit Price\n" + "X-1,Widget,M1,x,250,500\n",
+        { headerRow: 2 },
+      ),
+    ).toThrow(/no column found for: dp/);
+  });
+
+  it("a genuine 32-char dealer label still picks its tier (the boundary, locked)", () => {
+    const out = parseCsv(",,,Suggested Dealer Price VAT Inclusive,SRP\n" + "Item Code,Description,Notes,Unit Price,Unit Price\n" + "X-1,Widget,x,250,500\n", {
+      headerRow: 2,
+    });
+    expect(out.rows[0]!.dp?.toNumber()).toBe(250);
+    expect(out.rows[0]!.srp?.toNumber()).toBe(500);
+  });
+});

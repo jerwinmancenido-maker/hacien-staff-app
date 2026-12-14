@@ -285,14 +285,17 @@ function resolveBandColumns(
   // 3. Price fields: super-header tiers first (§3.2).
   const superAt = (i: number): string => superNorm[i] ?? "";
   // A super cell names a tier only when it is label-shaped — a
-  // short noun phrase. A whole SENTENCE that happens to contain
-  // the word "dealer" (an effectivity note parked over the SRP
-  // column) does not make that column the dealer tier; it is an
-  // unknown label, and step 4 treats it as one.
-  const namesDealer = (i: number): boolean => superAt(i).length <= 32 && superAt(i).includes("dealer");
+  // short noun phrase. A SENTENCE that happens to contain the
+  // word "dealer" (an effectivity note parked over the SRP
+  // column — long, or clause-shaped with words like "rates" /
+  // "from" / "effective") does not make that column the dealer
+  // tier; it is an unknown label, and step 4 treats it as one.
+  const TIER_SENTENCE = /(rates|from|effective|valid|applies|apply|starting|until|onwards|notice)/;
+  const namesDealer = (i: number): boolean =>
+    superAt(i).length <= 32 && superAt(i).includes("dealer") && !TIER_SENTENCE.test(superAt(i));
   const namesSrp = (i: number): boolean => {
     const s = superAt(i);
-    return s === "srp" || s === "srpvatinc" || (s.length <= 32 && s.includes("retail"));
+    return s === "srp" || s === "srpvatinc" || (s.length <= 32 && s.includes("retail") && !TIER_SENTENCE.test(s));
   };
   const anyTier = normalized.some((_, i) => namesDealer(i) || namesSrp(i));
   // A tier pick may only land on a PRICE column: a super-header
@@ -866,6 +869,17 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       if (strongParses(columns, next)) currentStrong++;
     }
     if (sameMapping) return false;
+    // Both mappings convincingly read DIFFERENT rows in the
+    // window: the stretch mixes two column orders with no header
+    // repeat between them. Adopting either mapping misreads the
+    // other block's rows silently — the sheet refuses.
+    if (candidateStrong > 0 && currentStrong > 0) {
+      throw new PricelistRuleError(
+        `Row ${bandRowNumber} looks like a second header band, but the rows under it mix two column orders ` +
+          `with no header of their own. Split the sub-tables with their own header rows, or stage them as ` +
+          `separate sheets. Nothing was staged.`,
+      );
+    }
     if (candidateStrong > currentStrong && candidateStrong > 0) return true;
     // The candidate never wins the strong vote, yet the rows read
     // as products under it with names that do not look like codes
