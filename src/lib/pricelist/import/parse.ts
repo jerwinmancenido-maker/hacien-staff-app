@@ -1012,22 +1012,23 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       // its own super-header is not "not a band": it is a band
       // this parser cannot price, and letting its rows fall
       // through to the PREVIOUS band's mapping would stage them
-      // under the wrong column order (panel rounds 11–12). The
+      // under the wrong column order (panel rounds 11–13). The
       // first band refuses on the same evidence; a later band
-      // refuses too — whether or not the NAME field is also
-      // missing, because with an unknown tier in play no price
-      // read under any mapping can be trusted. The part-code
-      // field must RESOLVE, though: that is what makes the row a
-      // header at all — a row with no code column is a data row
-      // or a footer reaching this probe, and it keeps the
-      // fall-through below. (A band with no label evidence, or
-      // whose DP resolves, likewise falls through.)
+      // refuses too — whether the other missing field is the
+      // name or the part code, because with an unknown tier in
+      // play no price read under any mapping can be trusted.
+      // At least one identity field must RESOLVE, though: that
+      // is what makes the row a header at all — a row resolving
+      // neither code nor name is a data row or a footer reaching
+      // this probe, and it keeps the fall-through below. (A band
+      // with no label evidence, or whose DP resolves, likewise
+      // falls through.)
       if (
         band === null &&
         bandSuper !== null &&
         probe.unknownLabel &&
         probe.missing.includes("dp") &&
-        !probe.missing.includes("partCode")
+        !(probe.missing.includes("partCode") && probe.missing.includes("name"))
       ) {
         throw new PricelistRuleError(
           `Row ${rowNumber} looks like a repeated header, but its price columns are labelled with a price tier this parser does not deal in, so its DP cannot be read. ` +

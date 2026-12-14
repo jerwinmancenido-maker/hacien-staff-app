@@ -1033,3 +1033,28 @@ describe("panel round 13 — delta-hunt round-12 residual", () => {
     expect(headerRow?.rejected).not.toBeNull();
   });
 });
+
+describe("panel round 14 — delta-hunt round-13 residual", () => {
+  it("a poisoned band with NO code column (name resolves) refuses too — its rows never stage name-as-code under the previous mapping", () => {
+    expect(() =>
+      parseCsv(
+        "Item Code,Description,Unit Price,Unit Price\n" +
+          "X-1,Widget,300,500\n" +
+          ",,Wholesale Price,\n" +
+          "Description,Unit Price,Unit Price\n" +
+          "Long Gadget Name,400,450\n",
+      ),
+    ).toThrow(/price tier this parser does not deal in/);
+  });
+
+  it("the identical no-code band WITHOUT the label keeps the visible fall-through (no refusal)", () => {
+    const out = parseCsv(
+      "Item Code,Description,Unit Price,Unit Price\n" +
+        "X-1,Widget,300,500\n" +
+        "Description,Unit Price,Unit Price\n" +
+        "Long Gadget Name,400,450\n",
+    );
+    const headerRow = out.rows.find((r) => r.distributorPartCode === "Description");
+    expect(headerRow?.rejected).not.toBeNull();
+  });
+});
