@@ -104,6 +104,23 @@ export {
 } from "./ingestion-notes";
 export { classifyRows, normalizeMpn, type ClassifiedRow } from "./import/match";
 export {
+  codeKeyFor,
+  composeItemName,
+  composeItemSku,
+  computeFinalIdentities,
+  computeFoldedCodes,
+  configKeyFor,
+  finalKeyOf,
+  fullIdentityString,
+  identityComponentsFor,
+  identityComponentsForRecord,
+  modelKeyScopedIn,
+  normalizeIdentityText,
+  provisionalKeyOf,
+  rowClassFor,
+  type IdentityComponents,
+} from "./import/identity";
+export {
   INTERIM_FLOOR_DIVISOR,
   checkItemPriceFloor,
   floorPriceFor,

@@ -125,6 +125,16 @@ import {
 } from "./lineage";
 import { lockPairBatchRows } from "./pair-lock";
 import { normalizeMpn } from "./import/match";
+import {
+  composeItemName,
+  composeItemSku,
+  computeFoldedCodes,
+  finalKeyOf,
+  identityComponentsFor,
+  identityComponentsForRecord,
+  normalizeIdentityText,
+  type IdentityComponents,
+} from "./import/identity";
 import { setReviewFlag } from "./review-flag";
 
 /** One row's person decision. Every actionable staged row needs exactly
@@ -318,6 +328,10 @@ export function canonicalRows(rows: PricelistImportRow[]): string {
       rowNumber: r.rowNumber,
       classification: r.classification,
       name: r.name,
+      model: r.model,
+      configuration: r.configuration,
+      rowClass: r.rowClass,
+      configKey: r.configKey,
       distributorPartCode: r.distributorPartCode,
       normalizedMpn: r.normalizedMpn,
       dp: r.dp?.toFixed(2) ?? null,
@@ -844,6 +858,105 @@ export class PricelistApplyService {
     for (const list of activeByKey.values()) list.sort(byCreation);
     const reviewedPairs = await loadReviewedDuplicatePairs(tx);
 
+    // Identity composition (full-scope plan §4, slice P2): apply
+    // composes each row's FINAL identity — the folded-code set is
+    // derived from the brand's whole staged universe plus its
+    // ACTIVE cost records (the classification pass's set, recomputed
+    // here from the same stored components), and each existing
+    // Item's identity is its latest ACTIVE record's. The staged
+    // row's STORED configKey is authoritative (staging derived it
+    // with the sheet's profile; apply does not re-derive it).
+    const identityOfRow = (row: PricelistImportRow): IdentityComponents => {
+      const c = identityComponentsFor(
+        {
+          distributorPartCode: row.distributorPartCode,
+          normalizedMpn: row.normalizedMpn,
+          model: row.model,
+          configuration: row.configuration,
+          name: row.name,
+          section: row.section,
+          rowClass: (row.rowClass as IdentityComponents["rowClass"] | null) ?? null,
+        },
+        { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+      );
+      return row.configKey !== null ? { ...c, configKey: row.configKey } : c;
+    };
+    const stagedUniverse = await tx.pricelistImportRow.findMany({
+      where: { batch: { vendorBrand: batch.vendorBrand } },
+      select: {
+        distributorPartCode: true,
+        normalizedMpn: true,
+        model: true,
+        configuration: true,
+        name: true,
+        section: true,
+        rowClass: true,
+        configKey: true,
+      },
+    });
+    const activeRecords = await tx.itemCostRecord.findMany({
+      where: { status: "ACTIVE" },
+      include: { item: { select: { brand: true } } },
+    });
+    const foldedCodes = computeFoldedCodes([
+      ...stagedUniverse.map((r) =>
+        identityComponentsFor(
+          {
+            distributorPartCode: r.distributorPartCode,
+            normalizedMpn: r.normalizedMpn,
+            model: r.model,
+            configuration: r.configuration,
+            name: r.name,
+            section: r.section,
+            rowClass: (r.rowClass as IdentityComponents["rowClass"] | null) ?? null,
+          },
+          { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+        ),
+      ),
+      ...activeRecords.map((r) => identityComponentsForRecord(r, batch.vendorBrand)),
+    ]);
+    const itemIdentityById = new Map<string, IdentityComponents>();
+    const recordBackedItems = new Set<string>();
+    {
+      const latestByItem = new Map<string, (typeof activeRecords)[number]>();
+      for (const rec of activeRecords) {
+        const cur = latestByItem.get(rec.itemId);
+        if (!cur || rec.createdAt.getTime() > cur.createdAt.getTime() || (rec.createdAt.getTime() === cur.createdAt.getTime() && rec.id > cur.id)) {
+          latestByItem.set(rec.itemId, rec);
+        }
+      }
+      for (const [itemId, rec] of latestByItem) {
+        itemIdentityById.set(itemId, identityComponentsForRecord(rec, batch.vendorBrand));
+        recordBackedItems.add(itemId);
+      }
+    }
+    // A record-less Item's identity is its SKU, exactly as in
+    // classification — the CONFLICT winner resolution (and the
+    // G-2 guard) must reach Items a person created by hand, not
+    // only Items carrying cost records.
+    for (const item of allItems) {
+      if (!item.sku || itemIdentityById.has(item.id)) continue;
+      itemIdentityById.set(
+        item.id,
+        identityComponentsFor(
+          { distributorPartCode: item.sku, model: null, configuration: null, name: item.name, section: null },
+          { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+        ),
+      );
+    }
+    const brandSkuKeys = new Set<string>();
+    for (const item of allItems) {
+      if (item.sku && brandInScope(item.brand, batch.vendorBrand)) brandSkuKeys.add(normalizeMpn(item.sku));
+    }
+    /** The configuration text a cost record carries (§4.2: the full
+     * identity stays on the record): the captured field, or the
+     * section that supplied the row's stored configuration key. */
+    const effectiveConfigurationOf = (row: PricelistImportRow): string | null => {
+      if (row.configuration) return row.configuration;
+      if (row.configKey && row.section && normalizeIdentityText(row.section) === row.configKey) return row.section;
+      return null;
+    };
+
     const effects: JournalEffect[] = [];
     const snapshots = new Map<string, ItemSnapshot>();
     const touchedOrder: string[] = [];
@@ -877,14 +990,34 @@ export class PricelistApplyService {
           "decisions",
         );
       }
-      const name = (create.name ?? row.name ?? "").trim();
+      const identity = identityOfRow(row);
+      const rowFinalKey = finalKeyOf(identity, foldedCodes);
+      // Identity convention (§4.1.1 + the typed-product plan): a
+      // defaulted name carries the identity's discriminator, so two
+      // variants of one code are distinct products with distinct
+      // names. A person's explicit name stands exactly as given.
+      const name = create.name
+        ? create.name.trim()
+        : composeItemName(identity, foldedCodes, row.name, effectiveConfigurationOf(row));
       const kind = create.kind ?? "GOODS";
       const unit = create.unit.trim();
       const key = catalogMatchKey(name, kind, unit);
       const hits = activeByKey.get(key) ?? [];
-      if (hits.length) {
-        const target = hits[0]!;
-        const others = hits.slice(1).filter((m) => !reviewedPairs.has(duplicatePairKey(target.id, m.id)));
+      // The G-2 pre-create match attaches only where the hit is the
+      // SAME product: a hit carrying a RECORD-BACKED identity (a
+      // real pricelist identity) whose final identity differs from
+      // this row's is a sibling variant — never attach (§4.2's
+      // fence); the row creates its own product instead. A
+      // record-less hit's SKU is an internal code, not a pricelist
+      // identity — the name-key attach stands for it, as designed.
+      const attachable = hits.filter((hit) => {
+        if (!recordBackedItems.has(hit.id)) return true;
+        const hitIdentity = itemIdentityById.get(hit.id);
+        return !hitIdentity || finalKeyOf(hitIdentity, foldedCodes) === rowFinalKey;
+      });
+      if (attachable.length) {
+        const target = attachable[0]!;
+        const others = attachable.slice(1).filter((m) => !reviewedPairs.has(duplicatePairKey(target.id, m.id)));
         if (others.length) {
           await writeAudit(tx, {
             userId: actor.id,
@@ -899,8 +1032,10 @@ export class PricelistApplyService {
         }
         return target;
       }
-      const sku =
-        row.distributorPartCode && row.distributorPartCode.trim().length <= 60 ? row.distributorPartCode.trim() : null;
+      // §4.2: the SKU is composed from the identity (bare code, or
+      // the distinguishing slug with the deterministic hash tail on
+      // a within-brand collision).
+      const sku = composeItemSku(identity, foldedCodes, brandSkuKeys);
       const created = await tx.item.create({
         data: {
           name,
@@ -914,6 +1049,9 @@ export class PricelistApplyService {
           active: true,
         },
       });
+      if (sku) brandSkuKeys.add(normalizeMpn(sku));
+      itemIdentityById.set(created.id, identity);
+      recordBackedItems.add(created.id);
       itemsCreated += 1;
       effects.push({ type: "item-created", itemId: created.id });
       allItems.push(created);
@@ -967,11 +1105,19 @@ export class PricelistApplyService {
           return resolveOrCreateItem(row, decision);
         case "CONFLICT": {
           if (row.matchedItemId) return byId(row.matchedItemId); // cross-source winner
-          // In-batch winner: resolve the way staging would have for the
-          // first row — the brand-scoped normalised-MPN match.
-          if (row.normalizedMpn) {
+          // In-batch winner: resolve the way staging would have for
+          // the first row — the composed-identity match (§4), so the
+          // winner lands on ITS OWN variant's product, never on a
+          // sibling sharing its part code.
+          {
+            const fKey = finalKeyOf(identityOfRow(row), foldedCodes);
             const candidates = allItems
-              .filter((it) => it.sku && brandInScope(it.brand, batch.vendorBrand) && normalizeMpn(it.sku) === row.normalizedMpn)
+              .filter(
+                (it) =>
+                  brandInScope(it.brand, batch.vendorBrand) &&
+                  itemIdentityById.get(it.id) !== undefined &&
+                  finalKeyOf(itemIdentityById.get(it.id)!, foldedCodes) === fKey,
+              )
               .sort(byCreation);
             if (candidates.length) return candidates[0]!;
           }
@@ -1035,6 +1181,10 @@ export class PricelistApplyService {
               supplierCode: batch.supplierCode,
               distributorPartCode: row.distributorPartCode,
               normalizedMpn: row.normalizedMpn ?? "",
+              // §4.2: the full composed identity stays on the record.
+              model: row.model,
+              configuration: effectiveConfigurationOf(row),
+              rowClass: row.rowClass,
               dp: row.dp,
               vatIncluded: row.vatIncluded,
               vatUnsure: row.vatUnsure,

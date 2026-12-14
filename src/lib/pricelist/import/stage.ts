@@ -90,6 +90,7 @@ import { parsePricelistFile, type ColumnMapping } from "./parse";
 import type { LayoutProfileId } from "./profiles";
 import type { SheetSelection } from "./xlsx";
 import { classifyRows, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
+import type { RowClass } from "./profiles";
 
 export type PricelistActor = PermissionUser & { id: string };
 
@@ -216,6 +217,11 @@ function toExisting(rec: {
   supplierCode: string;
   batchId: string;
   normalizedMpn: string;
+  model: string | null;
+  configuration: string | null;
+  rowClass: string | null;
+  distributorPartCode: string | null;
+  createdAt: Date;
   dp: Prisma.Decimal;
   vatIncluded: boolean;
   vatUnsure: boolean;
@@ -234,6 +240,11 @@ function toExisting(rec: {
     batchId: rec.batchId,
     supplierCode: rec.supplierCode,
     normalizedMpn: rec.normalizedMpn,
+    model: rec.model,
+    configuration: rec.configuration,
+    rowClass: (rec.rowClass as RowClass | null) ?? null,
+    distributorPartCode: rec.distributorPartCode,
+    createdAt: rec.createdAt,
     dp: rec.dp.toFixed(2),
     vatIncluded: rec.vatIncluded,
     vatUnsure: rec.vatUnsure,
@@ -424,6 +435,16 @@ export class PricelistImportStagingService {
             include: recordInclude,
           })
         ).map(toExisting);
+        // Identity composition (P2): every ACTIVE record, any
+        // supplier or lineage — used ONLY to derive each Item's
+        // composed identity for matching (an Item may hold records
+        // under several lineages; its identity is its latest one's).
+        const allRecords: ExistingRecord[] = (
+          await tx.itemCostRecord.findMany({
+            where: { status: "ACTIVE" },
+            include: recordInclude,
+          })
+        ).map(toExisting);
 
         const classified = classifyRows({
           rows: parsed.rows,
@@ -432,6 +453,8 @@ export class PricelistImportStagingService {
           supplierCode,
           previousRecords,
           otherRecords,
+          profile: input.profile,
+          allRecords,
         });
 
         const counts = Object.fromEntries(ALL_CLASSES.map((c) => [c, 0])) as Record<RowClassification, number>;
@@ -529,6 +552,8 @@ export class PricelistImportStagingService {
             quoteDate: row.quoteDate,
             validUntil: row.validUntil,
             unpriced: row.unpriced,
+            rowClass: row.rowClass,
+            configKey: row.configKey,
             classification: row.classification,
             changeKinds: row.changeKinds.length ? row.changeKinds : undefined,
             flags: row.flags.length ? row.flags : undefined,

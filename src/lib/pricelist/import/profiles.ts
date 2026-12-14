@@ -24,6 +24,24 @@ export type LayoutProfileId =
   | "server-block"
   | "wsi-summary";
 
+/** A staged row's class under its sheet's layout profile (§4.1.1):
+ * "unit" — the row's own product IS the model it carries (main units,
+ * printers, scanners, standalone products), so the model may enter
+ * the row's identity where the folded-code scoping scopes it in;
+ * "compatibility" — the row's product FITS the model it carries
+ * (accessories, CALs, options, consumables on a model's sheet), so
+ * the model is context and never identity. The derivation lives in
+ * identity.ts (slice P2); this type lives here because the class is
+ * a function of profile data. */
+export type RowClass = "unit" | "compatibility";
+
+/** Case-insensitive substring match of a section label against a
+ * profile's label list (the profiles' own matching rule). */
+export function sectionMatchesLabels(section: string, labels: readonly string[]): boolean {
+  const hay = section.toLowerCase();
+  return labels.some((label) => hay.includes(label.toLowerCase()));
+}
+
 /** Where a staged row's `model` value comes from when the sheet
  * carries no MODEL column of its own (§3.1's capture sources):
  * - "column": a MODEL column or nothing — the value is the column's.
@@ -88,7 +106,13 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     // A model block's unit rows sit under its configuration labels
     // ("Single Tray Configuration", "2 Cassette Configuration", …).
     unitSectionLabels: ["Configuration"],
-    compatibilitySectionLabels: ["Consumables", "Accessories", "Software", "Licence", "License", "Options"],
+    // "Option" (singular) is deliberate: the real configurator sheets
+    // title their accessory blocks "Print Option", "System Option",
+    // "Accessibility Option", "Heater Option" (verified on the iF 1440
+    // / iF C1333 / iR 2425 II sheets) — none contains the plural
+    // "Options". No unit section carries "Option", so the singular
+    // label cannot swallow a unit block.
+    compatibilitySectionLabels: ["Consumables", "Accessories", "Software", "Licence", "License", "Options", "Option"],
   },
   lfp: {
     id: "lfp",
@@ -123,7 +147,11 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     // blocks (Dell's Custkit / WARRANTY headings) hold options.
     sheetClass: "mixed",
     unitSectionLabels: [],
-    compatibilitySectionLabels: ["Custkit", "WARRANTY", "Options"],
+    // The priced unit rows on a server sheet carry no section; the
+    // option blocks carry category titles — on the real Dell sheets:
+    // "HARD DRIVE", "MS WINDOWS R2 ROK", "NIC", "OPTICAL DRIVE",
+    // "WARRANTY" (verified on the T160 / R470 sheets).
+    compatibilitySectionLabels: ["Custkit", "WARRANTY", "Options", "HARD DRIVE", "MS WINDOWS", "NIC", "OPTICAL DRIVE"],
   },
   "wsi-summary": {
     id: "wsi-summary",

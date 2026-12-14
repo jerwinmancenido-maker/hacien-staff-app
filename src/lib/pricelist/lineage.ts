@@ -37,6 +37,7 @@ import { can } from "../permissions";
 import { catalogMatchKey, normalizeCatalogText } from "../quotes/catalog-resolution";
 import type { RowDecision } from "./apply";
 import { PricelistRuleError } from "./errors";
+import type { RowClass } from "./import/profiles";
 import {
   classifyRows,
   normalizeMpn,
@@ -614,6 +615,11 @@ function toExistingRecord(rec: {
   supplierCode: string;
   batchId: string;
   normalizedMpn: string;
+  model: string | null;
+  configuration: string | null;
+  rowClass: string | null;
+  distributorPartCode: string | null;
+  createdAt: Date;
   dp: Prisma.Decimal;
   vatIncluded: boolean;
   vatUnsure: boolean;
@@ -632,6 +638,11 @@ function toExistingRecord(rec: {
     batchId: rec.batchId,
     supplierCode: rec.supplierCode,
     normalizedMpn: rec.normalizedMpn,
+    model: rec.model,
+    configuration: rec.configuration,
+    rowClass: (rec.rowClass as RowClass | null) ?? null,
+    distributorPartCode: rec.distributorPartCode,
+    createdAt: rec.createdAt,
     dp: rec.dp.toFixed(2),
     vatIncluded: rec.vatIncluded,
     vatUnsure: rec.vatUnsure,
@@ -695,6 +706,7 @@ export async function reclassifyBatchInTx(
       rejected: r.rejectReason,
       flags: (r.flags as string[] | null) ?? [],
       unpriced: r.unpriced,
+      rowClass: (r.rowClass as RowClass | null) ?? null,
       hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
     }));
 
@@ -713,6 +725,16 @@ export async function reclassifyBatchInTx(
     })
   ).map(toExistingRecord);
 
+  // The pair's records (all lineages of this supplier+brand) —
+  // loaded before classification: the identity derivation reads
+  // them, and the re-basing below reuses the same set.
+  const pairRecords: ExistingRecord[] = (
+    await tx.itemCostRecord.findMany({
+      where: { status: "ACTIVE", batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand } },
+      include: RECORD_INCLUDE,
+    })
+  ).map(toExistingRecord);
+
   let classified = classifyRows({
     rows: parsedRows,
     items,
@@ -720,6 +742,7 @@ export async function reclassifyBatchInTx(
     supplierCode: batch.supplierCode,
     previousRecords,
     otherRecords,
+    allRecords: [...previousRecords, ...otherRecords, ...pairRecords],
   });
 
   // Re-basing: an untouched record-writing row whose determinable
@@ -728,12 +751,6 @@ export async function reclassifyBatchInTx(
   // baseline, and proceeds through review on a seen diff. Row-scoped:
   // the batch's REMOVED universe stays lineage-scoped (classifyRows
   // computed it against the predecessor alone).
-  const pairRecords: ExistingRecord[] = (
-    await tx.itemCostRecord.findMany({
-      where: { status: "ACTIVE", batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand } },
-      include: RECORD_INCLUDE,
-    })
-  ).map(toExistingRecord);
   const pairRecordByItem = new Map<string, ExistingRecord>();
   for (const rec of pairRecords) {
     if (!pairRecordByItem.has(rec.itemId)) pairRecordByItem.set(rec.itemId, rec);
@@ -805,6 +822,8 @@ export async function reclassifyBatchInTx(
     quoteDate: row.quoteDate,
     validUntil: row.validUntil,
     unpriced: row.unpriced,
+    rowClass: row.rowClass,
+    configKey: row.configKey,
     classification: row.classification,
     // An update must CLEAR a Json field the new classification no
     // longer carries (undefined would leave the old value standing).
