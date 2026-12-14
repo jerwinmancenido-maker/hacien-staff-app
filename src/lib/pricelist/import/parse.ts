@@ -1008,21 +1008,26 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
         allowLetterPins: false,
       });
       const band = probe.columns;
-      // A band whose identity fields resolve but whose DP is
-      // blocked ONLY by an unknown tier label in its own
-      // super-header is not "not a band": it is a band this parser
-      // cannot price, and letting its rows fall through to the
-      // PREVIOUS band's mapping would stage them under the wrong
-      // column order (panel round 11). The first band refuses on
-      // the same evidence; a later band refuses too. (A band
-      // missing identity fields, or DP for any other reason, keeps
-      // the fall-through below.)
+      // A band whose DP is blocked by an unknown tier label in
+      // its own super-header is not "not a band": it is a band
+      // this parser cannot price, and letting its rows fall
+      // through to the PREVIOUS band's mapping would stage them
+      // under the wrong column order (panel rounds 11–12). The
+      // first band refuses on the same evidence; a later band
+      // refuses too — whether or not the NAME field is also
+      // missing, because with an unknown tier in play no price
+      // read under any mapping can be trusted. The part-code
+      // field must RESOLVE, though: that is what makes the row a
+      // header at all — a row with no code column is a data row
+      // or a footer reaching this probe, and it keeps the
+      // fall-through below. (A band with no label evidence, or
+      // whose DP resolves, likewise falls through.)
       if (
         band === null &&
         bandSuper !== null &&
         probe.unknownLabel &&
-        probe.missing.length > 0 &&
-        probe.missing.every((f) => f === "dp")
+        probe.missing.includes("dp") &&
+        !probe.missing.includes("partCode")
       ) {
         throw new PricelistRuleError(
           `Row ${rowNumber} looks like a repeated header, but its price columns are labelled with a price tier this parser does not deal in, so its DP cannot be read. ` +

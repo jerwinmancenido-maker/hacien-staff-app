@@ -996,3 +996,40 @@ describe("panel round 12 — delta-hunt round-11 residual", () => {
     expect(row?.rejected).toBeNull();
   });
 });
+
+describe("panel round 13 — delta-hunt round-12 residual", () => {
+  it("a poisoned band missing the name field too still refuses — its rows never stage under the previous mapping", () => {
+    expect(() =>
+      parseCsv(
+        "Item Code,Description,Unit Price,Unit Price\n" +
+          "X-1,Widget,300,500\n" +
+          ",,Wholesale Price,\n" +
+          "Item Code,Unit Price,Unit Price\n" +
+          "Y-2,400,450\n",
+      ),
+    ).toThrow(/price tier this parser does not deal in/);
+  });
+
+  it("a poisoned band whose name slot is a Model column refuses the same way", () => {
+    expect(() =>
+      parseCsv(
+        "Item Code,Description,Unit Price,Unit Price\n" +
+          "X-1,Widget,300,500\n" +
+          ",,Wholesale Price,\n" +
+          "Item Code,Model,Unit Price,Unit Price\n" +
+          "Y-2,M9,400,450\n",
+      ),
+    ).toThrow(/price tier this parser does not deal in/);
+  });
+
+  it("the identical band WITHOUT the label keeps the visible fall-through (no refusal): the band header stages rejected", () => {
+    const out = parseCsv(
+      "Item Code,Description,Unit Price,Unit Price\n" +
+        "X-1,Widget,300,500\n" +
+        "Item Code,Unit Price,Unit Price\n" +
+        "Y-2,400,450\n",
+    );
+    const headerRow = out.rows.find((r) => r.distributorPartCode === "Item Code");
+    expect(headerRow?.rejected).not.toBeNull();
+  });
+});
