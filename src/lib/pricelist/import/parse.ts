@@ -253,7 +253,7 @@ function resolveBandColumns(
   superHeaders: string[] | null,
   mapping: ColumnMapping | undefined,
   opts: { soft: boolean; allowLetterPins: boolean },
-): { columns: Map<PricelistField, number> | null; missing: PricelistField[] } {
+): { columns: Map<PricelistField, number> | null; missing: PricelistField[]; unknownLabel: boolean } {
   const normalized = headers.map(normalizeHeader);
   const superNorm = (superHeaders ?? []).map(normalizeHeader);
   const out = new Map<PricelistField, number>();
@@ -382,13 +382,13 @@ function resolveBandColumns(
 
   const missing = REQUIRED_FIELDS.filter((f) => !out.has(f));
   if (missing.length) {
-    if (opts.soft) return { columns: null, missing };
+    if (opts.soft) return { columns: null, missing, unknownLabel };
     throw new PricelistRuleError(
       `That file's columns cannot be read as a pricelist — no column found for: ${missing.join(", ")}. ` +
         `Name the columns for part number, description and DP (or pass a column mapping).`,
     );
   }
-  return { columns: out, missing: [] };
+  return { columns: out, missing: [], unknownLabel };
 }
 
 const MONTHS: Record<string, number> = {
@@ -1008,6 +1008,27 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
         allowLetterPins: false,
       });
       const band = probe.columns;
+      // A band whose identity fields resolve but whose DP is
+      // blocked ONLY by an unknown tier label in its own
+      // super-header is not "not a band": it is a band this parser
+      // cannot price, and letting its rows fall through to the
+      // PREVIOUS band's mapping would stage them under the wrong
+      // column order (panel round 11). The first band refuses on
+      // the same evidence; a later band refuses too. (A band
+      // missing identity fields, or DP for any other reason, keeps
+      // the fall-through below.)
+      if (
+        band === null &&
+        bandSuper !== null &&
+        probe.unknownLabel &&
+        probe.missing.length > 0 &&
+        probe.missing.every((f) => f === "dp")
+      ) {
+        throw new PricelistRuleError(
+          `Row ${rowNumber} looks like a repeated header, but its price columns are labelled with a price tier this parser does not deal in, so its DP cannot be read. ` +
+            `Fix that label in the file (or pin the columns) — nothing was staged.`,
+        );
+      }
       // A row that resolves only SOME required fields is not
       // adopted as a band: it falls through to the data path and
       // stages VISIBLY (as a rejected row) under the current

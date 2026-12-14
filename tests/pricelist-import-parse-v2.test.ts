@@ -968,3 +968,31 @@ describe("panel round 11 — delta-hunt round-10 residuals", () => {
     ).toThrow(/no column found for: dp/);
   });
 });
+
+describe("panel round 12 — delta-hunt round-11 residual", () => {
+  it("a lone unknown-tier label above a SWAPPED later band refuses the sheet — the band's rows never stage under the previous band's mapping", () => {
+    expect(() =>
+      parseCsv(
+        "Item Code,Description,Unit Price,Unit Price\n" +
+          "X-1,Widget,300,500\n" +
+          ",,Wholesale Price,\n" +
+          "Description,Item Code,Unit Price,Unit Price\n" +
+          "Long Gadget Name,Y-2,400,450\n" +
+          "Long Widget Name,Z-3,450,500\n",
+      ),
+    ).toThrow(/price tier this parser does not deal in/);
+  });
+
+  it("the same band without the label adopts cleanly (control)", () => {
+    const out = parseCsv(
+      "Item Code,Description,Unit Price,Unit Price\n" +
+        "X-1,Widget,300,500\n" +
+        "Description,Item Code,Unit Price,Unit Price\n" +
+        "Long Gadget Name,Y-2,400,450\n",
+    );
+    const row = out.rows.find((r) => r.distributorPartCode === "Y-2");
+    expect(row?.name).toBe("Long Gadget Name");
+    expect(row?.dp?.toString()).toBe("400");
+    expect(row?.rejected).toBeNull();
+  });
+});
