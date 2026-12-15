@@ -48,7 +48,8 @@ export type AuditEntityType =
   | "PricelistImportBatch"
   | "PricelistImportRow"
   | "PricelistLineage"
-  | "CommittedSourceDesignation";
+  | "CommittedSourceDesignation"
+  | "ItemOptionLink";
 
 type Plain = Record<string, unknown>;
 

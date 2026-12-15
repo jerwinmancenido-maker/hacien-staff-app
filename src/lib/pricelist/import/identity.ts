@@ -277,6 +277,57 @@ export function identityComponentsForRecord(
   };
 }
 
+/** The composed identity an Item carries on itself (slice P2-O,
+ * panel M3): written at creation from the creating row's composed
+ * components, so a RECORD-LESS Item — a check-price creation, or an
+ * Item whose records were all retired by a rollback — keeps its
+ * exact composed identity. Without it, a record-less Item's identity
+ * could only be re-derived from its SKU, and composeItemSku's
+ * suffixed forms (code + configuration slug, the name slug, the
+ * collision hash tail) do not reverse: a configured check-price
+ * product's successor row would never match it and would duplicate
+ * the product. The SKU derivation remains the fallback for Items
+ * that carry no snapshot (hand-created Items, pre-P2-O creations). */
+export interface StoredItemIdentity {
+  codeKey: string;
+  configKey: string;
+  partCode: string | null;
+  model: string | null;
+  rowClass: RowClass;
+}
+
+/** The snapshot to store for a row's composed components. */
+export function storedItemIdentityOf(c: IdentityComponents): StoredItemIdentity {
+  return { codeKey: c.codeKey, configKey: c.configKey, partCode: c.partCode, model: c.model, rowClass: c.rowClass };
+}
+
+/** Rebuild an Item's composed identity from its stored snapshot.
+ * Returns null for anything that is not a well-formed snapshot —
+ * the caller falls back to the SKU derivation. */
+export function identityComponentsForStoredItem(
+  stored: unknown,
+  scope: { supplierCode: string; brand: string },
+): IdentityComponents | null {
+  if (!stored || typeof stored !== "object") return null;
+  const v = stored as Record<string, unknown>;
+  if (typeof v.codeKey !== "string" || !v.codeKey) return null;
+  if (typeof v.configKey !== "string") return null;
+  const rowClass = v.rowClass === "compatibility" ? "compatibility" : "unit";
+  const model = typeof v.model === "string" && v.model ? v.model : null;
+  return {
+    supplierCode: scope.supplierCode,
+    brand: scope.brand,
+    codeKey: v.codeKey,
+    partCode: typeof v.partCode === "string" && v.partCode ? v.partCode : null,
+    configKey: v.configKey,
+    model,
+    modelKey: model ? normalizeModelKey(model) || null : null,
+    rowClass,
+    codeLess: v.codeKey.startsWith("name:"),
+    configUnknown: false,
+  };
+}
+
 /** The provisional key (§4.1): (supplier, brand, codeKey, configKey).
  * Supplier and brand are the scope every consumer already holds, so
  * the key string carries the row-varying components; two rows share

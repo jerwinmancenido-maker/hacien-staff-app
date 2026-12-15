@@ -32,6 +32,23 @@
  * disambiguates. The FINAL identity (with modelKey scoping) is a
  * classification-pass computation (identity.ts) — staging consumes
  * provisional keys only, per §4.1's order of operations.
+ *
+ * The §8 matching fence (full-scope plan §8 step 5, slice P2-O):
+ * an OPTION row (a compatibility row on a sheet whose profile
+ * declares its compatibility rows are unit options — server-block
+ * only) and a standalone row live on opposite sides of the fence.
+ * An option-flagged Item is an INELIGIBLE attach target for
+ * standalone rows: it never enters their identity index, their
+ * name suggestions or their near-matches, so a later list's
+ * standalone row with an option's code creates its own listing.
+ * Symmetrically, a standalone Item is invisible to option rows.
+ * Option rows keep matching option Items through the composed
+ * identity exactly as standalone rows match theirs. The fence is
+ * per-row and per-record side, carried on the row's stored
+ * `optionAttach` fact and the Item's `isOption` flag — in-batch
+ * conflict keys and REMOVED presence are side-scoped too, so the
+ * two sides of one code never collide and never cover for each
+ * other.
  */
 import { Prisma, type PricelistRowClass } from "@prisma/client";
 import { findNearNameMatches } from "../../duplicates";
@@ -42,12 +59,13 @@ import {
   foldScopeKeyOf,
   identityComponentsFor,
   identityComponentsForRecord,
+  identityComponentsForStoredItem,
   normalizeMpn,
   provisionalKeyOf,
   type IdentityComponents,
 } from "./identity";
 import type { ParsedRow } from "./parse";
-import type { LayoutProfileId, RowClass } from "./profiles";
+import { getLayoutProfile, type LayoutProfileId, type RowClass } from "./profiles";
 
 export type RowClassification = PricelistRowClass;
 
@@ -64,6 +82,16 @@ export interface MatchableItem {
   unit: string;
   active: boolean;
   createdAt: Date;
+  /** The §8 fence side of this Item (slice P2-O): an option-flagged
+   * Item is matchable by option rows only, never by standalone
+   * rows — and a non-option Item is matchable by standalone rows
+   * only. */
+  isOption: boolean;
+  /** The composed identity snapshot the Item was created with
+   * (slice P2-O, panel M3): a record-less Item's identity, used
+   * before the SKU fallback. Null/absent for Items not created by
+   * a pricelist apply. */
+  pricelistIdentity?: unknown;
 }
 
 /** An ACTIVE cost record from an already-applied batch, with its Item's
@@ -73,6 +101,10 @@ export interface ExistingRecord {
   itemId: string;
   itemName: string;
   itemBrand: string | null;
+  /** The §8 fence side of the record's Item (slice P2-O): the
+   * cross-source conflict check and the REMOVED synthesis read
+   * records on their own side of the fence only. */
+  itemIsOption: boolean;
   batchId: string;
   supplierCode: string;
   normalizedMpn: string;
@@ -149,6 +181,12 @@ export interface ClassifiedRow {
   rowClass: RowClass;
   configKey: string;
   identityKey: string;
+  /** The §8 fence side of this row (slice P2-O): true when the row
+   * is an option row — decided in the batch's Phase B decision set
+   * and landed by the Phase B apply. Persisted on the staged row
+   * beside rowClass/configKey. A synthesized REMOVED row carries
+   * the side of the record it removes. */
+  optionAttach: boolean;
   matchedItemId: string | null;
   /** The matched Item's active state at staging time (null when no
    * Item matched). §3.1.1(a)(4) matching runs against ALL Items, so an
@@ -327,6 +365,17 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     identityComponentsFor(row, { supplierCode: input.supplierCode, brand, profile: input.profile ?? null }),
   );
 
+  // Every row's fence side (§8, slice P2-O): a row carried through
+  // from a stored staged row keeps its stored fact (the lineage
+  // re-classification runs without the sheet's profile); a fresh
+  // row derives it — a compatibility row on a sheet whose profile
+  // declares its compatibility rows are unit options.
+  const profileDeclaresOptions = input.profile ? getLayoutProfile(input.profile).compatibilityRowsAreOptions : false;
+  const rowIsOption = input.rows.map(
+    (row, idx) => row.optionAttach ?? (rowComponents[idx]!.rowClass === "compatibility" && profileDeclaresOptions),
+  );
+  const sideKey = (isOption: boolean, key: string): string => (isOption ? `opt|${key}` : key);
+
   // The folded-code set over this call's universe (§4.1.1, computed
   // — never an external list): a code is folded when UNIT-class
   // rows/records carry more than one distinct model for it. Model
@@ -368,6 +417,14 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
         .slice()
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))[0]!;
       itemComponents.set(item.id, identityComponentsForRecord(latest, brand));
+    } else if (identityComponentsForStoredItem(item.pricelistIdentity, { supplierCode: input.supplierCode, brand })) {
+      // A record-less Item that carries its creation identity
+      // (panel M3): the snapshot is exact, where the SKU below is
+      // not (composeItemSku's suffixed forms do not reverse).
+      itemComponents.set(
+        item.id,
+        identityComponentsForStoredItem(item.pricelistIdentity, { supplierCode: input.supplierCode, brand })!,
+      );
     } else if (item.sku) {
       itemComponents.set(
         item.id,
@@ -378,38 +435,50 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       );
     }
   }
+  // The identity indexes are built PER FENCE SIDE (§8, slice
+  // P2-O): option Items are indexed for option rows only, and
+  // standalone Items for standalone rows only — neither side's
+  // primary match can ever land across the fence.
   const identityIndex = new Map<string, MatchableItem[]>();
+  const optionIdentityIndex = new Map<string, MatchableItem[]>();
   for (const item of input.items) {
     if (!brandInScope(item.brand, brand)) continue;
     const c = itemComponents.get(item.id);
     if (!c || !c.codeKey) continue;
+    const index = item.isOption ? optionIdentityIndex : identityIndex;
     const key = provisionalKeyOf(c);
-    const list = identityIndex.get(key) ?? [];
+    const list = index.get(key) ?? [];
     list.push(item);
-    identityIndex.set(key, list);
+    index.set(key, list);
   }
   for (const list of identityIndex.values()) list.sort(byCreation);
+  for (const list of optionIdentityIndex.values()) list.sort(byCreation);
 
   // Pre-P2 Items whose records never captured a configuration
   // (configUnknown): indexed by code alone, consulted only when
   // the exact composed key finds nothing — a configured successor
   // still finds its product instead of duplicating it (H-M3).
+  // Side-split like the primary index.
   const wildcardIndex = new Map<string, MatchableItem[]>();
+  const optionWildcardIndex = new Map<string, MatchableItem[]>();
   for (const item of input.items) {
     if (!brandInScope(item.brand, brand)) continue;
     const c = itemComponents.get(item.id);
     if (!c || !c.codeKey || !c.configUnknown) continue;
-    const list = wildcardIndex.get(c.codeKey) ?? [];
+    const index = item.isOption ? optionWildcardIndex : wildcardIndex;
+    const list = index.get(c.codeKey) ?? [];
     list.push(item);
-    wildcardIndex.set(c.codeKey, list);
+    index.set(c.codeKey, list);
   }
   for (const list of wildcardIndex.values()) list.sort(byCreation);
+  for (const list of optionWildcardIndex.values()) list.sort(byCreation);
 
   const prevByItem = new Map<string, ExistingRecord>();
   for (const rec of input.previousRecords) {
     if (!prevByItem.has(rec.itemId)) prevByItem.set(rec.itemId, rec);
   }
   const itemActiveById = new Map(input.items.map((it) => [it.id, it.active]));
+  const itemById = new Map(input.items.map((it) => [it.id, it]));
 
   // Cross-source records keyed by provisional identity (the
   // supplier is the scope difference, never part of the key).
@@ -431,6 +500,11 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     }
   }
 
+  // Presence (for REMOVED) and in-batch conflict keys are scoped
+  // by fence side as well as identity (§8, slice P2-O): an option
+  // occurrence and a standalone occurrence of one code are two
+  // products — they never conflict with each other, and neither
+  // covers for the other's records.
   const presence = new Map<string, IdentityComponents[]>();
   const seenInBatch = new Map<string, number>();
   /** The in-batch identity of a row: its provisional key, scoped
@@ -438,23 +512,28 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
    * folded siblings in one batch are different products and never
    * conflict with each other; every other repeat of an identity
    * is a true duplicate. */
-  const batchKeyOf = (c: IdentityComponents): string =>
-    isFolded(c) && c.rowClass === "unit" && c.modelKey ? `${provisionalKeyOf(c)}|m:${c.modelKey}` : provisionalKeyOf(c);
+  const batchKeyOf = (c: IdentityComponents, isOption: boolean): string =>
+    sideKey(
+      isOption,
+      isFolded(c) && c.rowClass === "unit" && c.modelKey ? `${provisionalKeyOf(c)}|m:${c.modelKey}` : provisionalKeyOf(c),
+    );
   const rowComponentsByCode = new Map<string, IdentityComponents[]>();
-  for (const rc of rowComponents) {
-    const list = rowComponentsByCode.get(rc.codeKey) ?? [];
+  rowComponents.forEach((rc, idx) => {
+    const key = sideKey(rowIsOption[idx]!, rc.codeKey);
+    const list = rowComponentsByCode.get(key) ?? [];
     list.push(rc);
-    rowComponentsByCode.set(rc.codeKey, list);
-  }
+    rowComponentsByCode.set(key, list);
+  });
   const out: ClassifiedRow[] = [];
 
   input.rows.forEach((row, idx) => {
     const c = rowComponents[idx]!;
+    const isOptionRow = rowIsOption[idx]!;
     const identityKey = provisionalKeyOf(c);
     const normalizedMpn = row.distributorPartCode ? normalizeMpn(row.distributorPartCode) || null : null;
-    const presentList = presence.get(identityKey) ?? [];
+    const presentList = presence.get(sideKey(isOptionRow, identityKey)) ?? [];
     presentList.push(c);
-    presence.set(identityKey, presentList);
+    presence.set(sideKey(isOptionRow, identityKey), presentList);
 
     const base: ClassifiedRow = {
       rowNumber: row.rowNumber,
@@ -483,6 +562,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       rowClass: c.rowClass,
       configKey: c.configKey,
       identityKey,
+      optionAttach: isOptionRow,
       matchedItemId: null,
       matchedItemActive: null,
       matchedCostRecordId: null,
@@ -502,7 +582,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     // duplicate disagreement; same code with a different
     // configuration (or, at classification, a different scoped
     // model) is a different product and never lands here.
-    const batchKey = batchKeyOf(c);
+    const batchKey = batchKeyOf(c, isOptionRow);
     const first = seenInBatch.get(batchKey);
     if (first !== undefined) {
       base.classification = "CONFLICT";
@@ -512,9 +592,10 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     }
     seenInBatch.set(batchKey, row.rowNumber);
 
-    // Primary: the composed provisional identity, brand-scoped.
-    let candidates = identityIndex.get(identityKey) ?? [];
-    if (candidates.length === 0) candidates = wildcardIndex.get(c.codeKey) ?? [];
+    // Primary: the composed provisional identity, brand-scoped —
+    // read from the row's own side of the §8 fence (slice P2-O).
+    let candidates = (isOptionRow ? optionIdentityIndex : identityIndex).get(identityKey) ?? [];
+    if (candidates.length === 0) candidates = (isOptionRow ? optionWildcardIndex : wildcardIndex).get(c.codeKey) ?? [];
     let matched: MatchableItem | null = null;
     let ambiguous: MatchableItem[] = [];
     if (candidates.length === 1) {
@@ -592,7 +673,13 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     // Cross-source: the same composed identity in another supplier's
     // active list at a different DP (§2 — never auto-pick silently).
     if (base.classification !== "CONFLICT") {
-      const others = [...(otherByKey.get(identityKey) ?? []), ...(otherWildcardByCode.get(c.codeKey) ?? [])];
+      // The cross-source check stays on the row's own side of the
+      // fence: another supplier's record for the same code on the
+      // OTHER side is a different product (§4.3 keeps both), never
+      // this row's conflict.
+      const others = [...(otherByKey.get(identityKey) ?? []), ...(otherWildcardByCode.get(c.codeKey) ?? [])].filter(
+        (o) => o.itemIsOption === isOptionRow,
+      );
       const rowDp = row.dp?.toFixed(2) ?? null;
       const clash =
         rowDp === null
@@ -620,7 +707,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       const composed = composeItemName(c, foldedCodes, row.name, row.configuration ?? row.section);
       if (composed) keys.add(normalizeCatalogText(composed));
       const named = input.items
-        .filter((it) => it.active && keys.has(normalizeCatalogText(it.name)))
+        .filter((it) => it.active && it.isOption === isOptionRow && keys.has(normalizeCatalogText(it.name)))
         .sort(byCreation);
       if (named.length) {
         base.classification = "SUGGESTED_MATCH";
@@ -636,6 +723,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     if (normalizedMpn) {
       for (const item of input.items) {
         if (!item.sku || !brandInScope(item.brand, brand)) continue;
+        if (item.isOption !== isOptionRow) continue;
         if (base.nearMatches.some((n) => n.itemId === item.id)) continue;
         const other = normalizeMpn(item.sku);
         if (!other || other === normalizedMpn) continue;
@@ -648,6 +736,8 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     }
     if (row.name) {
       for (const m of findNearNameMatches(input.items, row.name)) {
+        const candidate = itemById.get(m.id);
+        if (candidate && candidate.isOption !== isOptionRow) continue;
         if (!base.nearMatches.some((n) => n.itemId === m.id)) {
           base.nearMatches.push({ itemId: m.id, name: m.name, reason: "similar name" });
         }
@@ -666,8 +756,11 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     const rc = identityComponentsForRecord(rec, brand);
     const key = provisionalKeyOf(rc);
     const present =
-      (presence.get(key) ?? []).some((c) => covers(c, rc)) ||
-      (rc.configUnknown && (rowComponentsByCode.get(rc.codeKey) ?? []).some((c) => !isFolded(c) || modelsCompatible(c, rc)));
+      (presence.get(sideKey(rec.itemIsOption, key)) ?? []).some((c) => covers(c, rc)) ||
+      (rc.configUnknown &&
+        (rowComponentsByCode.get(sideKey(rec.itemIsOption, rc.codeKey)) ?? []).some(
+          (c) => !isFolded(c) || modelsCompatible(c, rc),
+        ));
     if (present) continue;
     out.push({
       rowNumber: null,
@@ -696,6 +789,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       rowClass: rc.rowClass,
       configKey: rc.configKey,
       identityKey: key,
+      optionAttach: rec.itemIsOption,
       matchedItemId: rec.itemId,
       matchedItemActive: itemActiveById.get(rec.itemId) ?? null,
       matchedCostRecordId: rec.id,

@@ -112,6 +112,14 @@ export interface ParsedRow {
    * which the re-classification cannot re-derive without the
    * sheet's profile). The parser itself never sets this. */
   configKey?: string | null;
+  /** The option-row fact derived earlier and carried through, with
+   * the row class (slice P2-O): the lineage re-classification
+   * rebuilds ParsedRows from STORED rows, whose option fact was
+   * derived and stored by their own staging (classifyRows prefers
+   * it over a fresh profile derivation, which the re-classification
+   * cannot make — it runs without the sheet's profile). The parser
+   * itself never sets this. */
+  optionAttach?: boolean | null;
   /** §5.1 rule 1: rejected, check_price, VAT-unsure, or missing a date. */
   unpriced: boolean;
   /** The source row was hidden in the sheet (§3.5). Hidden rows

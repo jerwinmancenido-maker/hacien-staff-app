@@ -71,6 +71,16 @@ export interface LayoutProfile {
   /** Section labels that open a COMPATIBILITY block: rows under
    * them fit the model; the model is context, never identity. */
   compatibilitySectionLabels: readonly string[];
+  /** Whether this profile's compatibility rows are unit OPTIONS
+   * (full-scope plan §7.4/§8, slice P2-O): they belong to the unit
+   * whose sheet carries them and land in Phase B as option
+   * products with unit links — never as standalone listings.
+   * Only server-block: one sheet is one server model and its
+   * compatibility blocks are that model's options. Every other
+   * profile's compatibility rows are standalone products in their
+   * own right (Canon accessories, consumables) and land in
+   * Phase A like any other listing. */
+  compatibilityRowsAreOptions: boolean;
 }
 
 export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
@@ -85,6 +95,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     // SS CONS's one section is the consumables block; SS
     // ACCESSORIES' sections name accessory families.
     compatibilitySectionLabels: ["CONSUMABLES", "ACCESSORIES", "MEMORY MODULES"],
+    compatibilityRowsAreOptions: false,
   },
   "copier-consumables": {
     id: "copier-consumables",
@@ -97,6 +108,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     sheetClass: "compatibility",
     unitSectionLabels: [],
     compatibilitySectionLabels: [],
+    compatibilityRowsAreOptions: false,
   },
   configurator: {
     id: "configurator",
@@ -113,6 +125,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     // "Options". No unit section carries "Option", so the singular
     // label cannot swallow a unit block.
     compatibilitySectionLabels: ["Consumables", "Accessories", "Software", "Licence", "License", "Options", "Option"],
+    compatibilityRowsAreOptions: false,
   },
   lfp: {
     id: "lfp",
@@ -126,6 +139,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     // unless a sheet carries a MODEL column).
     unitSectionLabels: ["Configuration"],
     compatibilitySectionLabels: ["Consumables"],
+    compatibilityRowsAreOptions: false,
   },
   scanners: {
     id: "scanners",
@@ -137,6 +151,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     sheetClass: "unit",
     unitSectionLabels: [],
     compatibilitySectionLabels: [],
+    compatibilityRowsAreOptions: false,
   },
   "server-block": {
     id: "server-block",
@@ -151,7 +166,49 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     // option blocks carry category titles — on the real Dell sheets:
     // "HARD DRIVE", "MS WINDOWS R2 ROK", "NIC", "OPTICAL DRIVE",
     // "WARRANTY" (verified on the T160 / R470 sheets).
-    compatibilitySectionLabels: ["Custkit", "WARRANTY", "Options", "HARD DRIVE", "MS WINDOWS", "NIC", "OPTICAL DRIVE"],
+    // P2-O census extension (2026-12-15, all 15 Dell + Lenovo
+    // sheets read row by row): the original list was verified on
+    // the Dell sheets only, and Lenovo's option blocks — "Network
+    // Adapter", "Optical Disk Drive(s)", "Mouse and Keyboard",
+    // "Video Port", "Others", "SATA SSD", "SAS HDD", the hot-swap
+    // HDD/SSD blocks, "Power Supply", "Power Cord" — plus two Dell
+    // PSU blocks ("SECONDARY POWER SUPPLY", "POWER CUPPLY" [sic])
+    // fell through to UNIT, which would have landed options as
+    // standalone listings and broken the plan's committed counts
+    // (161 option rows / 73 distinct options). The labels below are
+    // substring matches, so the short forms cover the variants:
+    // "Power" covers POWER SUPPLY / POWER CUPPLY / Power Cord;
+    // "Optical" covers OPTICAL DRIVE / Optical Disk Drive(s);
+    // "HDD" and "SSD" cover the drive blocks; "Network" covers
+    // Network Adapter (Dell's "NIC" stands). Safety, verified on
+    // the same census: every unit row's section on every server
+    // sheet is either null (Dell units), a model/MTM title
+    // ("Lenovo ThinkSystem SR630 V4", "ThinkSystem ST45 V3 AMD
+    // EPYC 4XXX Series MTM 7DH5 (Tower)", …), the R360 unit's
+    // polluted jumper-cord section text, or the Lenovo ROK and
+    // iSUPPORT sheets' "Windows Server ROK / CALS" (which must
+    // stay unit so ROK/iSUPPORT remain standalone listings) —
+    // none contains any of these labels. With the extension the
+    // census foots exactly: 25 unit rows (Dell 11 + Lenovo 10 +
+    // ROK 3 + iSUPPORT 1) and 161 compatibility rows.
+    compatibilitySectionLabels: [
+      "Custkit",
+      "WARRANTY",
+      "Options",
+      "HARD DRIVE",
+      "MS WINDOWS",
+      "NIC",
+      "OPTICAL DRIVE",
+      "Power",
+      "Optical",
+      "HDD",
+      "SSD",
+      "Network",
+      "Mouse and Keyboard",
+      "Video Port",
+      "Others",
+    ],
+    compatibilityRowsAreOptions: true,
   },
   "wsi-summary": {
     id: "wsi-summary",
@@ -160,6 +217,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     sheetClass: "unit",
     unitSectionLabels: [],
     compatibilitySectionLabels: [],
+    compatibilityRowsAreOptions: false,
   },
 };
 

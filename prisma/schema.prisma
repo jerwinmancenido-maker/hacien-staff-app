@@ -980,6 +980,22 @@ model Item {
   active           Boolean   @default(true)
   // Phase 4 #4: CSV import batch stamp (nullable; null = created manually).
   importBatchId    String?   @db.VarChar(40)
+  // Option records (full-scope plan §8 step 5 Phase B, slice P2-O):
+  // an option product — created only by a Phase B apply from an
+  // option row of a distributor list, flagged here so the §8
+  // matching fence can keep it out of standalone attach targets
+  // while future option rows still match it by composed identity.
+  // An option Item never carries a StoreCatalogueItem record: it is
+  // never catalogue-listed and never published; it attaches to its
+  // compatible units through ItemOptionLink.
+  isOption         Boolean   @default(false)
+  // Slice P2-O (panel M3): the composed pricelist identity this
+  // Item was created with (StoredItemIdentity JSON), so a
+  // record-less Item — a check-price creation, or one whose
+  // records a rollback retired — keeps its exact composed identity
+  // for future-list matching. Null for Items not created by a
+  // pricelist apply (hand-created Items match by SKU, as before).
+  pricelistIdentity Json?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   quoteItems       QuoteItem[]
@@ -994,6 +1010,8 @@ model Item {
   @@index([sku])
   costRecords      ItemCostRecord[]
   importRows       PricelistImportRow[]
+  optionLinks      ItemOptionLink[] @relation("OptionItemLinks")
+  unitOptionLinks  ItemOptionLink[] @relation("UnitItemLinks")
 }
 
 // Items are never deleted: a line removed in the editor gets `removedAt`.
@@ -2918,6 +2936,7 @@ model PricelistImportBatch {
 
   costRecords   ItemCostRecord[]
   importRows    PricelistImportRow[]
+  optionLinks   ItemOptionLink[]
   designations  CommittedSourceDesignation[]
   reviewFlagged StoreCatalogueItem[]       @relation("ReviewFlagBatch")
 
@@ -3016,6 +3035,39 @@ model ItemCostRecord {
   @@index([normalizedMpn])
 }
 
+/// Option → unit compatibility link (full-scope plan §8 step 5
+/// Phase B, slice P2-O): one row per (option product, compatible
+/// unit) pair, created by the Phase B apply of the batch that
+/// created the option Item — the link's journal owner is that
+/// batch (§8.1: links belong to the option's batch journal, never
+/// to the unit's batch). Links are never deleted: a rollback of
+/// the owning batch VOIDS its links (voidedAt/voidedById set, with
+/// the rollback's audit entry as the reference), so rollback-all
+/// leaves no live link web standing. `note` carries the
+/// compatibility/section note from the sheet block that carried
+/// the option (e.g. "HARD DRIVE").
+model ItemOptionLink {
+  id           String    @id @default(cuid())
+  optionItemId String
+  optionItem   Item      @relation("OptionItemLinks", fields: [optionItemId], references: [id], onDelete: Restrict)
+  unitItemId   String
+  unitItem     Item      @relation("UnitItemLinks", fields: [unitItemId], references: [id], onDelete: Restrict)
+  // The option's own source batch — the Phase B journal segment
+  // that created this link lives on this batch (§8.1).
+  batchId      String
+  batch        PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  note         String?   @db.Text
+  voidedAt     DateTime?
+  voidedById   String?   @db.VarChar(64)
+  createdById  String    @db.VarChar(64)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([optionItemId])
+  @@index([unitItemId])
+  @@index([batchId])
+}
+
 /// Jerwin's committed-source designation of one import batch (plan §3.3).
 /// A batch carries at most one ACTIVE designation at a time (revokedAt
 /// null), enforced by the designation service; revoked rows stay as the
@@ -3066,6 +3118,16 @@ model PricelistImportRow {
   // staged before P2.
   rowClass            String?           @db.VarChar(16)
   configKey           String?           @db.VarChar(1000)
+  // Option records (full-scope plan §7.4/§8, slice P2-O): this row
+  // is an OPTION row — a compatibility row on a sheet whose layout
+  // profile declares its compatibility rows are unit options
+  // (server-block only). Decided in the batch's Phase B decision set
+  // and landed by the Phase B apply, never by Phase A. Derived at
+  // staging from the profile + row class and stored, exactly like
+  // rowClass/configKey, so re-classification and apply read the
+  // stored fact instead of re-deriving it. False on rows staged
+  // before P2-O.
+  optionAttach        Boolean           @default(false)
   distributorPartCode String?           @db.VarChar(120)
   normalizedMpn       String?           @db.VarChar(120)
   dp                  Decimal?          @db.Decimal(15, 2)

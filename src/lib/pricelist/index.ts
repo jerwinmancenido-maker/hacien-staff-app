@@ -92,9 +92,12 @@ export {
   type ApplyDecisions,
   type ApplyOptions,
   type ApplyReport,
+  type PhaseBApplyReport,
+  type PhaseBReviewReport,
   type ReviewReport,
   type RollbackReport,
   type RowDecision,
+  type UnresolvedLink,
 } from "./apply";
 export {
   listIngestionNotes,
