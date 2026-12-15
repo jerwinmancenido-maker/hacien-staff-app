@@ -205,7 +205,8 @@ describe.skipIf(!hasDb)("pricelist P2-R — the retire act (AT-P4c)", () => {
     // While the selection is live, the service door refuses a dupe...
     await expect(stageBytes(admin, bytes, { supplierCode })).rejects.toThrow(/already imported/);
     // ...and the database itself refuses a transfer-shaped insert
-    // carrying the same stored key.
+    // of the same selection (the generated column computes its key;
+    // it cannot be named in the insert at all).
     await expect(
       db.pricelistImportBatch.create({
         data: {
@@ -215,7 +216,6 @@ describe.skipIf(!hasDb)("pricelist P2-R — the retire act (AT-P4c)", () => {
           sourceFileHash: firstBatch.sourceFileHash,
           sheetIdentity: firstBatch.sheetIdentity,
           headerRow: firstBatch.headerRow,
-          selectionKey: key,
           listDate: new Date("2027-01-05T00:00:00Z"),
           createdById: admin.id,
         },
@@ -346,7 +346,7 @@ describe.skipIf(!hasDb)("pricelist P2-R — the retire act (AT-P4c)", () => {
     await expect(stageBytes(admin, bytes, { supplierCode })).rejects.toThrow(/already imported/);
   });
 
-  it("panel M1: the database fills the selection key for out-of-band inserts — a key-less live batch cannot stand", async () => {
+  it("panel M1: the generated selectionKey column — no insert path stands outside the guarantee", async () => {
     const admin = await makeUser("costs");
     const supplierCode = `P2R-TRG-${tag()}`;
     const hash = `p2r-trg-${tag()}${tag()}`.slice(0, 64);
@@ -362,15 +362,20 @@ describe.skipIf(!hasDb)("pricelist P2-R — the retire act (AT-P4c)", () => {
       ...extra,
     });
     // A transfer-shaped insert that never names selectionKey: the
-    // fill trigger computes it, so the row stands INSIDE the index.
+    // generated column computes it, so the row stands INSIDE the
+    // index.
     const inserted = await db.pricelistImportBatch.create({ data: rawBatch("transfer-one.csv") });
     expect(inserted.selectionKey).toBe(selectionKeyFor(hash, "", 1));
     // A second key-less insert of the same selection now meets the
-    // database guarantee, exactly as if stage() had written it.
+    // database guarantee, exactly as if stage() had staged it.
     await expect(db.pricelistImportBatch.create({ data: rawBatch("transfer-two.csv") })).rejects.toThrow();
-    // The update trigger likewise refuses to leave a live batch
-    // key-less: nulling the key directly is repaired in the act.
-    await db.pricelistImportBatch.update({ where: { id: inserted.id }, data: { selectionKey: null } });
+    // The column accepts no written value at all: a raw UPDATE that
+    // tries to null the key is rejected by the database, and an
+    // ordinary update leaves the computed key standing.
+    await expect(
+      db.$executeRaw`UPDATE PricelistImportBatch SET selectionKey = NULL WHERE id = ${inserted.id}`,
+    ).rejects.toThrow();
+    await db.pricelistImportBatch.update({ where: { id: inserted.id }, data: { sourceFileName: "transfer-one-renamed.csv" } });
     expect((await batchOf(inserted.id)).selectionKey).toBe(selectionKeyFor(hash, "", 1));
     // But a RETIRED row is never forced into the index: its key
     // stays released.

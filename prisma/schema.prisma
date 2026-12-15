@@ -2879,24 +2879,26 @@ model PricelistImportBatch {
   // (sourceFileHash, sheetIdentity, headerRow) — one workbook may be
   // staged once per distinct sheet/header selection.
   sourceFileHash String               @db.VarChar(64)
-  // Slice P2-R (full-scope plan §6.2): the selection key as a stored
-  // column, so the uniqueness can be RELEASED by an act: the staging
-  // service writes `${sourceFileHash}|${sheetIdentity}|${headerRow}`
-  // at create; the retire act sets it NULL. MySQL/MariaDB unique
-  // indexes admit any number of NULLs, so a retired batch's selection
-  // no longer blocks a later batch or the §8 transfer carrying the
-  // same selection, while every live selection keeps the hard
-  // one-staging-per-selection guarantee. NULL on rows the retire act
-  // has released; the migration backfills every pre-P2-R row.
-  // ENFORCEMENT (panel M1): the guarantee must hold for writers that
+  // Slice P2-R (full-scope plan §6.2): the selection key as a
+  // GENERATED column, so the uniqueness can be RELEASED by an act:
+  // the database computes `${sourceFileHash}|${sheetIdentity}|${headerRow}`
+  // for every non-RETIRED row and NULL for a RETIRED one, from the
+  // row itself, on every insert and update. MySQL/MariaDB unique
+  // indexes admit any number of NULLs, so a retired batch's
+  // selection no longer blocks a later batch or the §8 transfer
+  // carrying the same selection, while every live selection keeps
+  // the hard one-staging-per-selection guarantee.
+  // ENFORCEMENT (panel M1): the guarantee holds for writers that
   // never pass through the staging service — above all the §8
-  // transfer, a raw payload insert. Out-of-band inserts SHOULD write
-  // this column (selectionKeyFor in import/stage.ts), and the
-  // database backstops them: migration 20261215180000's triggers fill
-  // the key on any insert/update that would otherwise leave a
-  // non-RETIRED batch key-less, so no live selection can stand
-  // outside the index by omission.
-  selectionKey   String?              @unique @db.VarChar(320)
+  // transfer, a raw payload insert — because a generated column
+  // accepts no written value at all: no insert path can omit the
+  // key, null it, or falsify it. (Fix round 3: an earlier trigger
+  // design, migration 20261215180000, was replaced by migration
+  // 20261215190000's generated column after the trigger creation
+  // failed with error 1419 on a binary-logging server — the
+  // generated column needs no trigger privilege and has no
+  // definer.)
+  selectionKey   String?              @unique @db.VarChar(320) @default(dbgenerated("CASE WHEN `status` <> 'RETIRED' THEN CONCAT(`sourceFileHash`, '|', `sheetIdentity`, '|', `headerRow`) ELSE NULL END"))
   // The resolved sheet identity the parse actually read (the
   // workbook's own sheet name; the concrete empty string for CSV —
   // never NULL, or CSV rows would stop colliding under the composite

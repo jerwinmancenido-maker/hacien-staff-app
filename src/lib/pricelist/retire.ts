@@ -16,15 +16,16 @@
 //   the REMOVED comparison (its predecessor is the lineage's latest
 //   APPLIED batch) and the folded-set universe loaders (their batch
 //   status filters exclude RETIRED) never see it.
-// - RELEASED from the selection-key guard: the retire NULLs the
-//   batch's stored selectionKey, so neither the staging service's
-//   guard lookup (which also filters RETIRED) nor the database
-//   unique index blocks a later batch — or the §8 transfer —
-//   carrying the same selection. The transfer's own rows are held
-//   to the same guarantee from the other side: out-of-band inserts
-//   write selectionKey (selectionKeyFor), and the database's fill
-//   triggers (migration 20261215180000) backstop any insert that
-//   omits it, so a transferred batch cannot stand key-less either.
+// - RELEASED from the selection-key guard: selectionKey is a
+//   GENERATED column — the database computes it from the batch's
+//   own triple for every non-RETIRED row and NULL for a RETIRED
+//   one — so this act's status flip releases the selection in the
+//   same statement: neither the staging service's guard lookup
+//   (which also filters RETIRED) nor the database unique index
+//   blocks a later batch — or the §8 transfer — carrying the same
+//   selection. No writer can stand outside the guarantee from the
+//   other side either: the column accepts no written value, so a
+//   transferred batch carries its computed key by construction.
 // - Two dispositions, stated so they are not mistaken for doors
 //   left open: a designation recorded while the batch was STAGED
 //   is NOT revoked by retirement (revoke is its own audited act;
@@ -101,7 +102,7 @@ export class PricelistRetireService {
       const retiredAt = new Date();
       await tx.pricelistImportBatch.update({
         where: { id: batchId },
-        data: { status: "RETIRED", retiredById: actor.id, retiredAt, selectionKey: null },
+        data: { status: "RETIRED", retiredById: actor.id, retiredAt },
       });
       await writeAudit(tx, {
         userId: actor.id,

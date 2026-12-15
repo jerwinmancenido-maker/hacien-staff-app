@@ -314,10 +314,11 @@ function duplicateRefusal(dupe: {
   );
 }
 
-/** The stored selection-guard key for one selection (slice P2-R):
- * written at staging, released (NULL) by the retire act. Exported
- * for the AT-P4c pins, which prove the database-level guarantee
- * directly. */
+/** The selection-guard key for one selection (slice P2-R): the
+ * database's generated selectionKey column computes exactly this
+ * value from the row's triple for every non-RETIRED batch (NULL
+ * for a RETIRED one — the release). Exported for the AT-P4c pins,
+ * which prove the database-level guarantee directly. */
 export function selectionKeyFor(sourceFileHash: string, sheetIdentity: string, headerRow: number): string {
   return `${sourceFileHash}|${sheetIdentity}|${headerRow}`;
 }
@@ -559,7 +560,6 @@ export class PricelistImportStagingService {
             vendorBrand,
             sourceFileName: input.sourceFileName,
             sourceFileHash,
-            selectionKey: selectionKeyFor(sourceFileHash, sheetIdentity, headerRow),
             sheetIdentity,
             headerRow,
             lineageLabel: lineage.label,
