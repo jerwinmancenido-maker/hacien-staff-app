@@ -1,0 +1,7 @@
+-- Rollback for 20261215180000_pricelist_p2r_selection_key_guard
+-- (slice P2-R): the migration ships as a deliberate no-op (see its
+-- migration.sql — the trigger design was superseded by migration
+-- 20261215190000's generated column before this PR shipped), so
+-- there is nothing to roll back. Databases that applied the
+-- pre-amendment trigger version during development lose those
+-- triggers through migration 20261215190000 itself.

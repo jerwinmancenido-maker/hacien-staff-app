@@ -935,9 +935,9 @@ export async function reclassifyBatchInTx(
   ).map(toExistingRecord);
 
   // N-H2: staged rows of OTHER batches of this brand (not
-  // REJECTED / not ROLLED_BACK) feed the folded-set computation
-  // only, exactly as at staging — this batch's own rows are
-  // excluded (they already enter as the input rows above).
+  // REJECTED / not ROLLED_BACK / not RETIRED) feed the folded-set
+  // computation only, exactly as at staging — this batch's own
+  // rows are excluded (they already enter as the input rows above).
   const foldedExtraComponents = await loadFoldedExtraComponents(tx, batch.vendorBrand, batch.id);
   const reclassifyInput = {
     rows: parsedRows,
