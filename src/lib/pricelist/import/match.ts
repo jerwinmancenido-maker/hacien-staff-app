@@ -512,9 +512,15 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       // On a FOLDED code, a single candidate whose model provably
       // differs from a unit row's model is the row's folded
       // SIBLING, not the row's product: never silently match it
-      // (§4.2's fence). On any other code the model is not
-      // identity — the candidate is the match (v1).
-      if (isFolded(c) && c.rowClass === "unit" && oc.rowClass === "unit" && c.modelKey && oc.modelKey && c.modelKey !== oc.modelKey) {
+      // (§4.2's fence). The same fence guards a unit row carrying
+      // NO model (N-H1): the candidate's identity is
+      // model-discriminated, and a model-less row cannot be told
+      // apart from the candidate's folded sibling — the row could
+      // be the other model's product, so it surfaces as ambiguous
+      // for a person's attach decision, symmetric with the
+      // multi-candidate branch below. On any other code the model
+      // is not identity — the candidate is the match (v1).
+      if (isFolded(c) && c.rowClass === "unit" && oc.rowClass === "unit" && oc.modelKey && (!c.modelKey || c.modelKey !== oc.modelKey)) {
         ambiguous = [only];
       } else {
         matched = only;

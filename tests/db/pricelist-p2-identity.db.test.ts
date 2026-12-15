@@ -432,18 +432,68 @@ describe.skipIf(!hasDb)("pricelist P2 — composed identity end to end", () => {
     expect(new Set(items.map((r) => r.itemId)).size).toBe(2);
   });
 
+  it("N-H1 pin: a model-less row on a folded code with only one sibling Item present is not silently matched onto it", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H8-${tag()}`;
+    const MH6 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    // Two models share one code (folded). Only Model One's batch is
+    // applied, so only Model One's Item exists.
+    const first = await stageCsv(admin, MH6 + "P2H8-1,P2H8 Folded Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H8-1" } });
+    // The successor list still carries the second model (the code
+    // stays folded in this classification universe: Model One's
+    // record + the Model Two row), plus a model-less row for the
+    // same code. The model-less row's only candidate is Model
+    // One's Item — but the row could be Model Two's product, so it
+    // must surface for a person's decision, never a clean match.
+    const successor = await stageCsv(
+      admin,
+      MH6 +
+        "P2H8-1,P2H8 Folded Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n" +
+        "P2H8-1,P2H8 Folded Widget Renewal,,Standard,150,2027-01-05,2027-01-31,\n",
+      { supplierCode, sourceFileName: "canon-feb.csv", listDate: new Date("2027-01-08T00:00:00Z"), confirmDifferentFileName: true },
+    );
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H8 Folded Widget Renewal")!;
+    expect(blindRow.classification).toBe("NEAR_MATCH");
+    expect(blindRow.matchedItemId).toBeNull();
+    const near = (blindRow.nearMatches as { itemId: string; reason: string }[] | null) ?? [];
+    const nearA = near.find((n) => n.itemId === recA.itemId);
+    expect(nearA).toBeDefined();
+    expect(nearA!.reason).toContain("carries no model to tell them apart");
+    // A create decision must not silently write onto Model One's
+    // Item either: the H-M6 apply-side fence refuses it.
+    await expect(
+      reviewAndApply(admin, successor.batchId!, {
+        rows: sRows.map((r) =>
+          r.id === blindRow.id
+            ? { rowId: r.id, action: "apply" as const, createItem: { unit: "unit" } }
+            : { rowId: r.id, action: "skip" as const },
+        ),
+      }),
+    ).rejects.toThrow(/shared by several models/);
+    const records = await db.itemCostRecord.findMany({ where: { distributorPartCode: "P2H8-1" } });
+    expect(records).toHaveLength(1);
+    expect(records[0]!.id).toBe(recA.id);
+    expect(records[0]!.status).toBe("ACTIVE");
+    expect(records[0]!.dp.toFixed(2)).toBe("100.00");
+  });
+
   it("H-M7 pin: a REMOVED row never retires the record a sibling row created inside the same apply", async () => {
     const admin = await makeUser("costs");
     const supplierCode = `P2HM7-${tag()}`;
-    const first = await stageCsv(admin, HEADER + "OLD-1,Shared Widget,,100,2027-01-05,2027-01-31,\n", { supplierCode });
+    const first = await stageCsv(admin, HEADER + "P2H7-OLD,Shared Widget,,100,2027-01-05,2027-01-31,\n", { supplierCode });
     await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
-    const shared = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "OLD-1" } });
-    const successor = await stageCsv(admin, HEADER + "NEW-1,Shared Widget,,150,2027-01-05,2027-01-31,\n", {
+    const shared = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H7-OLD" } });
+    const successor = await stageCsv(admin, HEADER + "P2H7-NEW,Shared Widget,,150,2027-01-05,2027-01-31,\n", {
       supplierCode,
       listDate: new Date("2027-01-08T00:00:00Z"),
     });
     const sRows = await rowsOf(successor.batchId!);
-    const writer = sRows.find((r) => r.distributorPartCode === "NEW-1")!;
+    const writer = sRows.find((r) => r.distributorPartCode === "P2H7-NEW")!;
     const removed = sRows.find((r) => r.classification === "REMOVED")!;
     expect(writer.classification).toBe("SUGGESTED_MATCH");
     const applied = await reviewAndApply(admin, successor.batchId!, {
@@ -453,7 +503,7 @@ describe.skipIf(!hasDb)("pricelist P2 — composed identity end to end", () => {
       ],
     });
     expect(applied.status).toBe("APPLIED");
-    const fresh = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "NEW-1" } });
+    const fresh = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H7-NEW" } });
     expect(fresh.status).toBe("ACTIVE");
     const old = await db.itemCostRecord.findUniqueOrThrow({ where: { id: shared.id } });
     expect(old.status).toBe("SUPERSEDED");
