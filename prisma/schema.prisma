@@ -2907,6 +2907,12 @@ model PricelistImportBatch {
   // Written atomically inside each act's transaction (§3.1.1(b));
   // rollback reverses exactly what the apply slice lists.
   applyJournal   Json?
+  /// The folded-code set (scope keys) the classification pass
+  /// computed for this batch, snapshotted at staging (H-M1):
+  /// apply composes identities from this set, never from a set
+  /// recomputed over state that moved after review. NULL on
+  /// batches staged before the snapshot existed.
+  foldedCodeKeys Json?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
@@ -2984,6 +2990,14 @@ model ItemCostRecord {
   supplierCode        String           @db.VarChar(60)
   distributorPartCode String?          @db.VarChar(120)
   normalizedMpn       String           @db.VarChar(120)
+  // Identity composition (full-scope plan §4.2, slice P2): the full
+  // composed identity stays on the cost record — the creating row's
+  // model, configuration and row class — so future-list matching
+  // matches on the composed identity, never the raw code alone.
+  // Null on records written before P2.
+  model               String?          @db.VarChar(1000)
+  configuration       String?          @db.VarChar(1000)
+  rowClass            String?          @db.VarChar(16)
   dp                  Decimal          @db.Decimal(15, 2)
   vatIncluded         Boolean          @default(true)
   vatUnsure           Boolean          @default(false)
@@ -3045,6 +3059,13 @@ model PricelistImportRow {
   // time so a longer cell can never kill a staging write.
   model               String?           @db.VarChar(1000)
   configuration       String?           @db.VarChar(1000)
+  // Identity composition (full-scope plan §4.1, slice P2): the row's
+  // class under its sheet's layout profile ("unit" | "compatibility",
+  // §4.1.1) and its derived configuration key — the stored identity
+  // components the provisional key is composed from. Null on rows
+  // staged before P2.
+  rowClass            String?           @db.VarChar(16)
+  configKey           String?           @db.VarChar(1000)
   distributorPartCode String?           @db.VarChar(120)
   normalizedMpn       String?           @db.VarChar(120)
   dp                  Decimal?          @db.Decimal(15, 2)

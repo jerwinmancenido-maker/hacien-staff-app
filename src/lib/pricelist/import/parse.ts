@@ -36,7 +36,7 @@ import { Prisma } from "@prisma/client";
 import { resolveImportLimits, type PricelistImportLimits } from "../import-limits";
 import { PricelistRuleError } from "../errors";
 import { readSheet, type SheetSelection } from "./xlsx";
-import { getLayoutProfile, modelFromSheetTitle, type LayoutProfileId } from "./profiles";
+import { getLayoutProfile, modelFromSheetTitle, type LayoutProfileId, type RowClass } from "./profiles";
 
 export type PricelistField =
   | "partCode"
@@ -100,6 +100,18 @@ export interface ParsedRow {
   /** §3.1.1(d) rejection reason, or null when the row is usable. */
   rejected: string | null;
   flags: string[];
+  /** A row class derived earlier and carried through (the lineage
+   * re-classification rebuilds ParsedRows from STORED rows, whose
+   * class was derived and stored by their own staging — identity.ts
+   * prefers it over a fresh profile derivation). The parser itself
+   * never sets this. */
+  rowClass?: RowClass | null;
+  /** A configuration key derived earlier and carried through, with
+   * the row class (identity.ts prefers it over a fresh derivation —
+   * a configurator row's configuration lives in its section label,
+   * which the re-classification cannot re-derive without the
+   * sheet's profile). The parser itself never sets this. */
+  configKey?: string | null;
   /** §5.1 rule 1: rejected, check_price, VAT-unsure, or missing a date. */
   unpriced: boolean;
   /** The source row was hidden in the sheet (§3.5). Hidden rows

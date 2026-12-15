@@ -89,7 +89,9 @@ import { lockPairBatchRows } from "../pair-lock";
 import { parsePricelistFile, type ColumnMapping } from "./parse";
 import type { LayoutProfileId } from "./profiles";
 import type { SheetSelection } from "./xlsx";
-import { classifyRows, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
+import { classifyRows, foldedCodesForClassification, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
+import { loadFoldedExtraComponents } from "./folded-universe";
+import type { RowClass } from "./profiles";
 
 export type PricelistActor = PermissionUser & { id: string };
 
@@ -216,6 +218,11 @@ function toExisting(rec: {
   supplierCode: string;
   batchId: string;
   normalizedMpn: string;
+  model: string | null;
+  configuration: string | null;
+  rowClass: string | null;
+  distributorPartCode: string | null;
+  createdAt: Date;
   dp: Prisma.Decimal;
   vatIncluded: boolean;
   vatUnsure: boolean;
@@ -234,6 +241,11 @@ function toExisting(rec: {
     batchId: rec.batchId,
     supplierCode: rec.supplierCode,
     normalizedMpn: rec.normalizedMpn,
+    model: rec.model,
+    configuration: rec.configuration,
+    rowClass: (rec.rowClass as RowClass | null) ?? null,
+    distributorPartCode: rec.distributorPartCode,
+    createdAt: rec.createdAt,
     dp: rec.dp.toFixed(2),
     vatIncluded: rec.vatIncluded,
     vatUnsure: rec.vatUnsure,
@@ -424,15 +436,42 @@ export class PricelistImportStagingService {
             include: recordInclude,
           })
         ).map(toExisting);
+        // Identity composition (P2): every ACTIVE record, any
+        // supplier or lineage — used ONLY to derive each Item's
+        // composed identity for matching (an Item may hold records
+        // under several lineages; its identity is its latest one's).
+        // The scan is universe-wide by design (matching is
+        // brand-scoped at the Item, not at the record); the two
+        // narrower sets above exist for diff/REMOVED semantics.
+        const allRecords: ExistingRecord[] = (
+          await tx.itemCostRecord.findMany({
+            where: { status: "ACTIVE" },
+            include: recordInclude,
+          })
+        ).map(toExisting);
 
-        const classified = classifyRows({
+        // N-H2: staged rows of OTHER batches of this brand (not
+        // REJECTED / not ROLLED_BACK) feed the folded-set
+        // computation only — a second model staged elsewhere still
+        // folds the code here, so a model-less row never silently
+        // matches the sole ACTIVE sibling. This batch does not
+        // exist yet, so there is no own batch to exclude.
+        const foldedExtraComponents = await loadFoldedExtraComponents(tx, vendorBrand);
+        const classifyInput = {
           rows: parsed.rows,
           items,
           brand: vendorBrand,
           supplierCode,
           previousRecords,
           otherRecords,
-        });
+          profile: input.profile,
+          allRecords,
+          foldedExtraComponents,
+        };
+        const classified = classifyRows(classifyInput);
+        // H-M1: snapshot the folded set this classification used;
+        // apply composes from the snapshot, not from live state.
+        const foldedCodeKeys = [...foldedCodesForClassification(classifyInput)].sort();
 
         const counts = Object.fromEntries(ALL_CLASSES.map((c) => [c, 0])) as Record<RowClassification, number>;
         for (const row of classified) counts[row.classification] += 1;
@@ -505,6 +544,7 @@ export class PricelistImportStagingService {
             classificationPredecessorId: prevBatch?.id ?? null,
             classificationBaseline: baseline as unknown as Prisma.InputJsonValue,
             classificationStale: false,
+            foldedCodeKeys,
           },
         });
         await tx.pricelistImportRow.createMany({
@@ -529,6 +569,8 @@ export class PricelistImportStagingService {
             quoteDate: row.quoteDate,
             validUntil: row.validUntil,
             unpriced: row.unpriced,
+            rowClass: row.rowClass,
+            configKey: row.configKey,
             classification: row.classification,
             changeKinds: row.changeKinds.length ? row.changeKinds : undefined,
             flags: row.flags.length ? row.flags : undefined,

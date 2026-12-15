@@ -37,14 +37,18 @@ import { can } from "../permissions";
 import { catalogMatchKey, normalizeCatalogText } from "../quotes/catalog-resolution";
 import type { RowDecision } from "./apply";
 import { PricelistRuleError } from "./errors";
+import type { RowClass } from "./import/profiles";
 import {
   classifyRows,
+  foldedCodesForClassification,
   normalizeMpn,
   rebaseRowOntoRecord,
   type ClassifiedRow,
   type ExistingRecord,
 } from "./import/match";
 import type { ParsedRow } from "./import/parse";
+import { loadFoldedExtraComponents } from "./import/folded-universe";
+import { foldScopeKeyOf, identityComponentsFor } from "./import/identity";
 import { lockPairBatchRows } from "./pair-lock";
 import type { PricelistActor } from "./designations";
 import { setReviewFlag } from "./review-flag";
@@ -325,6 +329,97 @@ export async function verifySnapshotLimbs(
   return { ok: true };
 }
 
+/** R4-S1 — the folded-set justification re-check. A model-less row's
+ * MATCHED_* / DATES_ONLY classification is justified only by the
+ * folded set's state at classification time: the code was NOT
+ * folded, so the row could only be the sole ACTIVE sibling's
+ * product. If a second model for that code has since appeared
+ * anywhere in the current universe (this batch's rows + ACTIVE
+ * records + other batches' staged rows, via the N-H2 extras
+ * loader), the code is folded NOW and the stored match is a guess
+ * — the same defect class as N-H1/N-H2, reached through timing
+ * instead of staging order. Returns true exactly when the batch
+ * carries a model-less UNIT row classified MATCHED_CHANGED,
+ * MATCHED_UNCHANGED or DATES_ONLY whose fold-scope key moved
+ * unfolded -> folded between the stored snapshot and a recompute
+ * over the current universe. Model-carrying rows (the H-M1 pin's
+ * shape), folded -> unfolded movement, and divergence on codes the
+ * batch carries no such row for never trip it. A null snapshot
+ * (legacy batch) keeps the existing fallback: no refusal. */
+const MODEL_LESS_MATCHED_CLASSES = new Set(["MATCHED_CHANGED", "MATCHED_UNCHANGED", "DATES_ONLY"]);
+
+export async function foldedSnapshotDivergenceMatters(
+  tx: Tx,
+  batch: PricelistImportBatch,
+): Promise<boolean> {
+  const snapshot = Array.isArray(batch.foldedCodeKeys) ? new Set(batch.foldedCodeKeys as string[]) : null;
+  if (!snapshot) return false;
+  const rows = await tx.pricelistImportRow.findMany({ where: { batchId: batch.id } });
+  const atRiskKeys: string[] = [];
+  for (const row of rows) {
+    if (!MODEL_LESS_MATCHED_CLASSES.has(row.classification)) continue;
+    const components = identityComponentsFor(
+      {
+        distributorPartCode: row.distributorPartCode,
+        normalizedMpn: row.normalizedMpn,
+        model: row.model,
+        configuration: row.configuration,
+        name: row.name,
+        section: row.section,
+        rowClass: (row.rowClass as RowClass | null) ?? null,
+        configKey: row.configKey,
+      },
+      { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+    );
+    if (components.modelKey || components.rowClass !== "unit") continue;
+    const key = foldScopeKeyOf(components);
+    if (!snapshot.has(key)) atRiskKeys.push(key);
+  }
+  if (atRiskKeys.length === 0) return false;
+  const parsedRows: ParsedRow[] = rows
+    .filter((r) => r.rowNumber !== null)
+    .map((r) => ({
+      rowNumber: r.rowNumber!,
+      section: r.section,
+      name: r.name,
+      model: r.model,
+      configuration: r.configuration,
+      distributorPartCode: r.distributorPartCode,
+      dp: r.dp,
+      dpRaw: r.dpRaw,
+      srp: r.srp,
+      checkPrice: r.checkPrice,
+      vatIncluded: r.vatIncluded,
+      vatUnsure: r.vatUnsure,
+      stockRemark: r.stockRemark,
+      orderBasis: r.orderBasis,
+      leadTimeDays: r.leadTimeDays,
+      quoteDate: r.quoteDate,
+      validUntil: r.validUntil,
+      rejected: r.rejectReason,
+      flags: (r.flags as string[] | null) ?? [],
+      unpriced: r.unpriced,
+      rowClass: (r.rowClass as RowClass | null) ?? null,
+      configKey: r.configKey,
+      hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
+    }));
+  const allRecords: ExistingRecord[] = (
+    await tx.itemCostRecord.findMany({ where: { status: "ACTIVE" }, include: RECORD_INCLUDE })
+  ).map(toExistingRecord);
+  const foldedExtraComponents = await loadFoldedExtraComponents(tx, batch.vendorBrand, batch.id);
+  const recomputed = foldedCodesForClassification({
+    rows: parsedRows,
+    items: [],
+    brand: batch.vendorBrand,
+    supplierCode: batch.supplierCode,
+    previousRecords: [],
+    otherRecords: [],
+    allRecords,
+    foldedExtraComponents,
+  });
+  return atRiskKeys.some((key) => recomputed.has(key));
+}
+
 /** The record-writing classes that touched no snapshot record sit
  * under limb (iii). REJECTED rows write nothing and sit outside both
  * limbs; MATCHED_UNCHANGED is a no-op; DATES_ONLY / REMOVED always
@@ -467,6 +562,40 @@ export async function verifyApplyLimbs(
     return decision?.action === "apply" && isUntouchedRecordWriting(row);
   });
   if (untouched.length === 0) return { ok: true };
+  // R6-S1: an EXPLICIT attach decision confers limb-(iii) cover for
+  // the target record it names. A gated row (SUGGESTED_MATCH /
+  // NEAR_MATCH with matchedCostRecordId null — the R4-S1/R5-S1 heal
+  // shape) can never enter decidedApplyTouchSet, which keys cover
+  // off a matched record the row does not carry; yet the fence
+  // family exists precisely to route this row's decision to a
+  // person, and the person's attach decision IS the seen decision
+  // for the named Item's pair record — the apply will supersede
+  // exactly that record. Cover is conferred ONLY by that decision:
+  // the attach target must be one of the row's own listed
+  // suggestions / near-matches (the same membership
+  // validateDecisions enforces), and it extends ONLY to that
+  // Item's ACTIVE pair records. No decision, no cover.
+  for (const row of untouched) {
+    if (row.classification !== "SUGGESTED_MATCH" && row.classification !== "NEAR_MATCH") continue;
+    const decision = decisionByRow.get(row.id)!;
+    const attachId = decision.attachToItemId;
+    if (!attachId) continue;
+    const listed = (
+      (row.classification === "SUGGESTED_MATCH" ? row.suggestions : row.nearMatches) as
+        | { itemId: string }[]
+        | null
+    ) ?? [];
+    if (!listed.some((s) => s.itemId === attachId)) continue;
+    const pairRecords = await tx.itemCostRecord.findMany({
+      where: {
+        itemId: attachId,
+        status: "ACTIVE",
+        batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand },
+      },
+      select: { id: true },
+    });
+    for (const r of pairRecords) touchSet.add(r.id);
+  }
   const items = await tx.item.findMany({
     select: { id: true, brand: true, sku: true, name: true, kind: true, unit: true, active: true, createdAt: true },
   });
@@ -614,6 +743,11 @@ function toExistingRecord(rec: {
   supplierCode: string;
   batchId: string;
   normalizedMpn: string;
+  model: string | null;
+  configuration: string | null;
+  rowClass: string | null;
+  distributorPartCode: string | null;
+  createdAt: Date;
   dp: Prisma.Decimal;
   vatIncluded: boolean;
   vatUnsure: boolean;
@@ -632,6 +766,11 @@ function toExistingRecord(rec: {
     batchId: rec.batchId,
     supplierCode: rec.supplierCode,
     normalizedMpn: rec.normalizedMpn,
+    model: rec.model,
+    configuration: rec.configuration,
+    rowClass: (rec.rowClass as RowClass | null) ?? null,
+    distributorPartCode: rec.distributorPartCode,
+    createdAt: rec.createdAt,
     dp: rec.dp.toFixed(2),
     vatIncluded: rec.vatIncluded,
     vatUnsure: rec.vatUnsure,
@@ -695,6 +834,8 @@ export async function reclassifyBatchInTx(
       rejected: r.rejectReason,
       flags: (r.flags as string[] | null) ?? [],
       unpriced: r.unpriced,
+      rowClass: (r.rowClass as RowClass | null) ?? null,
+      configKey: r.configKey,
       hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
     }));
 
@@ -713,14 +854,33 @@ export async function reclassifyBatchInTx(
     })
   ).map(toExistingRecord);
 
-  let classified = classifyRows({
+  // The pair's records (all lineages of this supplier+brand) —
+  // loaded before classification: the identity derivation reads
+  // them, and the re-basing below reuses the same set.
+  const pairRecords: ExistingRecord[] = (
+    await tx.itemCostRecord.findMany({
+      where: { status: "ACTIVE", batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand } },
+      include: RECORD_INCLUDE,
+    })
+  ).map(toExistingRecord);
+
+  // N-H2: staged rows of OTHER batches of this brand (not
+  // REJECTED / not ROLLED_BACK) feed the folded-set computation
+  // only, exactly as at staging — this batch's own rows are
+  // excluded (they already enter as the input rows above).
+  const foldedExtraComponents = await loadFoldedExtraComponents(tx, batch.vendorBrand, batch.id);
+  const reclassifyInput = {
     rows: parsedRows,
     items,
     brand: batch.vendorBrand,
     supplierCode: batch.supplierCode,
     previousRecords,
     otherRecords,
-  });
+    allRecords: [...previousRecords, ...otherRecords, ...pairRecords],
+    foldedExtraComponents,
+  };
+  let classified = classifyRows(reclassifyInput);
+  const foldedCodeKeys = [...foldedCodesForClassification(reclassifyInput)].sort();
 
   // Re-basing: an untouched record-writing row whose determinable
   // target Item holds the pair's current ACTIVE record re-bases on
@@ -728,19 +888,37 @@ export async function reclassifyBatchInTx(
   // baseline, and proceeds through review on a seen diff. Row-scoped:
   // the batch's REMOVED universe stays lineage-scoped (classifyRows
   // computed it against the predecessor alone).
-  const pairRecords: ExistingRecord[] = (
-    await tx.itemCostRecord.findMany({
-      where: { status: "ACTIVE", batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand } },
-      include: RECORD_INCLUDE,
-    })
-  ).map(toExistingRecord);
   const pairRecordByItem = new Map<string, ExistingRecord>();
   for (const rec of pairRecords) {
     if (!pairRecordByItem.has(rec.itemId)) pairRecordByItem.set(rec.itemId, rec);
   }
   let rebasedRowCount = 0;
+  const foldedSet = new Set(foldedCodeKeys);
   classified = classified.map((row) => {
     if (row.matchedCostRecordId) return row;
+    // R5-S1 (generalising R4-S1): a model-less unit row on a folded
+    // code is never re-based onto any record, whatever its fresh
+    // classification. The classification pass's verdict for such a
+    // row is honest — the row cannot be told apart from the folded
+    // sibling, so re-basing it onto the sole pair record would
+    // re-create the silent match the folded guard exists to
+    // prevent. R4-S1 exempted only the NEAR_MATCH limb, but the
+    // same row can instead classify SUGGESTED_MATCH when its
+    // composed name (name + config suffix, no model scoped in)
+    // exactly hits the sibling Item's name, and the SUGGESTED_MATCH
+    // limb would then re-base it onto that sibling's record. The
+    // gate therefore sits on the whole map entry, before the
+    // per-classification limb dispatch: the row keeps its fresh
+    // classification (and its null matched ids) for a person's
+    // attach decision at review.
+    const components = identityComponentsFor(row, {
+      supplierCode: batch.supplierCode,
+      brand: batch.vendorBrand,
+      profile: null,
+    });
+    if (!components.modelKey && components.rowClass === "unit" && foldedSet.has(foldScopeKeyOf(components))) {
+      return row;
+    }
     let targetItemIds: (string | null)[] = [];
     if (row.classification === "MATCHED_CHANGED" || row.classification === "CONFLICT") {
       targetItemIds = [row.matchedItemId];
@@ -805,6 +983,8 @@ export async function reclassifyBatchInTx(
     quoteDate: row.quoteDate,
     validUntil: row.validUntil,
     unpriced: row.unpriced,
+    rowClass: row.rowClass,
+    configKey: row.configKey,
     classification: row.classification,
     // An update must CLEAR a Json field the new classification no
     // longer carries (undefined would leave the old value standing).
@@ -868,6 +1048,7 @@ export async function reclassifyBatchInTx(
       classificationPredecessorId: predecessor?.id ?? null,
       classificationBaseline: baseline as unknown as Prisma.InputJsonValue,
       classificationStale: false,
+      foldedCodeKeys,
     },
   });
   await writeAudit(tx, {
