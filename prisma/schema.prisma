@@ -2888,6 +2888,14 @@ model PricelistImportBatch {
   // same selection, while every live selection keeps the hard
   // one-staging-per-selection guarantee. NULL on rows the retire act
   // has released; the migration backfills every pre-P2-R row.
+  // ENFORCEMENT (panel M1): the guarantee must hold for writers that
+  // never pass through the staging service — above all the §8
+  // transfer, a raw payload insert. Out-of-band inserts SHOULD write
+  // this column (selectionKeyFor in import/stage.ts), and the
+  // database backstops them: migration 20261215180000's triggers fill
+  // the key on any insert/update that would otherwise leave a
+  // non-RETIRED batch key-less, so no live selection can stand
+  // outside the index by omission.
   selectionKey   String?              @unique @db.VarChar(320)
   // The resolved sheet identity the parse actually read (the
   // workbook's own sheet name; the concrete empty string for CSV —

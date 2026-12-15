@@ -17,9 +17,14 @@ UPDATE `PricelistImportBatch`
   SET `selectionKey` = CONCAT(`sourceFileHash`, '|', `sheetIdentity`, '|', `headerRow`)
   WHERE `selectionKey` IS NULL;
 
-DROP INDEX `PricelistImportBatch_selectionKey_key` ON `PricelistImportBatch`;
-
+-- The composite unique is created BEFORE the selectionKey unique is
+-- dropped: if the precondition above is violated (a retired original
+-- and its same-selection successor both stand), the CREATE fails
+-- here with the selectionKey index still in place — the rollback
+-- stops, but the selection guard never stands down.
 CREATE UNIQUE INDEX `PricelistImportBatch_sourceFileHash_sheetIdentity_headerRow_key` ON `PricelistImportBatch`(`sourceFileHash`, `sheetIdentity`, `headerRow`);
+
+DROP INDEX `PricelistImportBatch_selectionKey_key` ON `PricelistImportBatch`;
 
 ALTER TABLE `PricelistImportBatch`
   DROP COLUMN `selectionKey`,

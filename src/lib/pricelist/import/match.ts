@@ -317,9 +317,9 @@ export interface ClassifyInput {
    * Defaults to previousRecords + otherRecords when not supplied. */
   allRecords?: readonly ExistingRecord[];
   /** N-H2: identity components of STAGED rows from OTHER batches
-   * of the brand (batches not REJECTED / not ROLLED_BACK — the
-   * apply.ts legacy fallback's query shape, loaded by
-   * folded-universe.ts). Used ONLY by the folded-set computation:
+   * of the brand (batches not REJECTED / not ROLLED_BACK / not
+   * RETIRED — the apply.ts legacy fallback's query shape, loaded
+   * by folded-universe.ts). Used ONLY by the folded-set computation:
    * a second model that exists only as another batch's staged
    * rows still folds the code, so a model-less row for it can
    * never silently match the sole ACTIVE sibling. Never part of

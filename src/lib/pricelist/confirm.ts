@@ -89,6 +89,12 @@ export class PricelistConfirmService {
   async listConfirmable(batchId: string): Promise<ConfirmSurfaceRow[]> {
     const batch = await db.pricelistImportBatch.findUnique({ where: { id: batchId } });
     if (!batch) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    // The read surface follows the act door (confirmMatches below):
+    // a batch that cannot be confirmed — a retired one above all
+    // (slice P2-R) — is not served for confirmation either.
+    if (batch.status !== "STAGED") {
+      throw new PricelistRuleError("This list is not waiting for review — only a staged list can be confirmed.", "batchId");
+    }
     const rows = await db.pricelistImportRow.findMany({
       where: { batchId },
       orderBy: [{ rowNumber: "asc" }, { createdAt: "asc" }],

@@ -20,7 +20,21 @@
 //   batch's stored selectionKey, so neither the staging service's
 //   guard lookup (which also filters RETIRED) nor the database
 //   unique index blocks a later batch — or the §8 transfer —
-//   carrying the same selection.
+//   carrying the same selection. The transfer's own rows are held
+//   to the same guarantee from the other side: out-of-band inserts
+//   write selectionKey (selectionKeyFor), and the database's fill
+//   triggers (migration 20261215180000) backstop any insert that
+//   omits it, so a transferred batch cannot stand key-less either.
+// - Two dispositions, stated so they are not mistaken for doors
+//   left open: a designation recorded while the batch was STAGED
+//   is NOT revoked by retirement (revoke is its own audited act;
+//   the designation can never be consumed — the batch can never
+//   apply — and a staged batch has no dependents to demote); and
+//   the lineage machinery's READS (pair lineage listings, merge
+//   previews) still count a retired batch — visibility, not
+//   action: its label and file name remain lineage history, which
+//   is what lets a later same-file staging join without a
+//   different-file-name confirmation.
 // - VISIBLE: the batch stays on the /pricelist page in its retired
 //   state (§6.4), and this act is audit-logged with actor + batch.
 //

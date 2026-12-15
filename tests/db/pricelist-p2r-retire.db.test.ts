@@ -36,7 +36,7 @@ import { pricelistApply, type ApplyDecisions, type RowDecision } from "@/lib/pri
 import { pricelistRetire } from "@/lib/pricelist/retire";
 import { pricelistRestore } from "@/lib/pricelist/restore";
 import { pricelistConfirm } from "@/lib/pricelist/confirm";
-import { pricelistLineage } from "@/lib/pricelist/lineage";
+import { latestAppliedBatchOfLineage, pricelistLineage } from "@/lib/pricelist/lineage";
 import { committedSourceDesignations } from "@/lib/pricelist/designations";
 import { PricelistRuleError } from "@/lib/pricelist/errors";
 import { makeUser, tag } from "./fixtures";
@@ -176,6 +176,7 @@ describe.skipIf(!hasDb)("pricelist P2-R — the retire act (AT-P4c)", () => {
       pricelistRestore.restore(batchId, [{ itemId: "any-item" }], admin),
     ).rejects.toThrow(/retired/);
     await expect(pricelistConfirm.confirmMatches(batchId, [rows[0]!.id], admin)).rejects.toThrow(PricelistRuleError);
+    await expect(pricelistConfirm.listConfirmable(batchId)).rejects.toThrow(PricelistRuleError);
     await expect(pricelistLineage.reclassify(batchId, admin)).rejects.toThrow(PricelistRuleError);
     await expect(
       pricelistLineage.relabel(batchId, { label: "Some Other Lineage", isNew: true }, admin),
@@ -318,5 +319,61 @@ describe.skipIf(!hasDb)("pricelist P2-R — the retire act (AT-P4c)", () => {
     expect(removed!.distributorPartCode).toBe("P2R-9");
     const succBatch = await batchOf(successor.batchId!);
     expect(succBatch.classificationPredecessorId).toBe(first.batchId);
+    // The machinery's own lookup, asked directly: the lineage's
+    // latest applied batch is the applied predecessor — the retired
+    // stray (staged later, never applied) is not a candidate.
+    const predecessor = await db.$transaction((tx) =>
+      latestAppliedBatchOfLineage(tx, supplierCode, "Canon", ""),
+    );
+    expect(predecessor?.id).toBe(first.batchId);
+  });
+
+  it("a ROLLED_BACK batch still holds its selection — RETIRED is the only release (guard-filter width pin)", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2R-RB-${tag()}`;
+    const bytes = new TextEncoder().encode(HEADER + "P2R-11,Rolled Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n");
+    const first = await stageBytes(admin, bytes, { supplierCode });
+    const decisions = decisionsFor(await rowsOf(first.batchId!));
+    await pricelistApply.reviewBatch(first.batchId!, decisions, admin);
+    await pricelistApply.applyBatch(first.batchId!, decisions, admin, { today: TODAY });
+    await pricelistApply.rollbackBatch(first.batchId!, admin);
+    expect((await batchOf(first.batchId!)).status).toBe("ROLLED_BACK");
+    // The amendment's rule stands for every non-RETIRED status: the
+    // same selection is still refused.
+    await expect(stageBytes(admin, bytes, { supplierCode })).rejects.toThrow(/already imported/);
+  });
+
+  it("panel M1: the database fills the selection key for out-of-band inserts — a key-less live batch cannot stand", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2R-TRG-${tag()}`;
+    const hash = `p2r-trg-${tag()}${tag()}`.slice(0, 64);
+    const rawBatch = (sourceFileName: string, extra: Record<string, unknown> = {}) => ({
+      supplierCode,
+      vendorBrand: "Canon",
+      sourceFileName,
+      sourceFileHash: hash,
+      sheetIdentity: "",
+      headerRow: 1,
+      listDate: new Date("2027-01-05T00:00:00Z"),
+      createdById: admin.id,
+      ...extra,
+    });
+    // A transfer-shaped insert that never names selectionKey: the
+    // fill trigger computes it, so the row stands INSIDE the index.
+    const inserted = await db.pricelistImportBatch.create({ data: rawBatch("transfer-one.csv") });
+    expect(inserted.selectionKey).toBe(selectionKeyFor(hash, "", 1));
+    // A second key-less insert of the same selection now meets the
+    // database guarantee, exactly as if stage() had written it.
+    await expect(db.pricelistImportBatch.create({ data: rawBatch("transfer-two.csv") })).rejects.toThrow();
+    // The update trigger likewise refuses to leave a live batch
+    // key-less: nulling the key directly is repaired in the act.
+    await db.pricelistImportBatch.update({ where: { id: inserted.id }, data: { selectionKey: null } });
+    expect((await batchOf(inserted.id)).selectionKey).toBe(selectionKeyFor(hash, "", 1));
+    // But a RETIRED row is never forced into the index: its key
+    // stays released.
+    const retired = await db.pricelistImportBatch.create({
+      data: rawBatch("already-retired.csv", { status: "RETIRED" }),
+    });
+    expect(retired.selectionKey).toBeNull();
   });
 });

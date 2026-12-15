@@ -476,11 +476,12 @@ export class PricelistImportStagingService {
         ).map(toExisting);
 
         // N-H2: staged rows of OTHER batches of this brand (not
-        // REJECTED / not ROLLED_BACK) feed the folded-set
-        // computation only — a second model staged elsewhere still
-        // folds the code here, so a model-less row never silently
-        // matches the sole ACTIVE sibling. This batch does not
-        // exist yet, so there is no own batch to exclude.
+        // REJECTED / not ROLLED_BACK / not RETIRED) feed the
+        // folded-set computation only — a second model staged
+        // elsewhere still folds the code here, so a model-less row
+        // never silently matches the sole ACTIVE sibling. This
+        // batch does not exist yet, so there is no own batch to
+        // exclude.
         const foldedExtraComponents = await loadFoldedExtraComponents(tx, vendorBrand);
         const classifyInput = {
           rows: parsed.rows,
