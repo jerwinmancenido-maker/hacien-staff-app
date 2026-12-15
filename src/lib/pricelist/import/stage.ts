@@ -293,9 +293,12 @@ function entryDetail(row: ClassifiedRow, itemNames: Map<string, string>, itemAct
 /** The §3.1.1(c) refusal under the amendment's selection key: it
  * names the prior staging and ITS stored selection (sheet identity
  * + header row, now columns on the batch), and states the
- * per-selection rule in the same message. There is no status
- * carve-out: a REJECTED or ROLLED_BACK staging holds its selection
- * exactly as a live one does. */
+ * per-selection rule in the same message. A REJECTED or ROLLED_BACK
+ * staging holds its selection exactly as a live one does; the one
+ * carve-out is RETIRED (slice P2-R, full-scope plan §6.2) — the
+ * retire act releases the selection, so a retired batch is never
+ * the dupe this refusal names (the guard lookups filter it, and
+ * its stored selectionKey stands NULL). */
 function duplicateRefusal(dupe: {
   id: string;
   sourceFileName: string;
@@ -309,6 +312,14 @@ function duplicateRefusal(dupe: {
     `That file is a duplicate of batch ${dupe.id} (${dupe.sourceFileName}) — the same selection was already imported from it (${selection}). ` +
       `The same file under the same sheet and header row is staged once; a different sheet of the same file, or the same sheet under a different header row, can be staged as its own import.`,
   );
+}
+
+/** The stored selection-guard key for one selection (slice P2-R):
+ * written at staging, released (NULL) by the retire act. Exported
+ * for the AT-P4c pins, which prove the database-level guarantee
+ * directly. */
+export function selectionKeyFor(sourceFileHash: string, sheetIdentity: string, headerRow: number): string {
+  return `${sourceFileHash}|${sheetIdentity}|${headerRow}`;
 }
 
 export class PricelistImportStagingService {
@@ -382,9 +393,11 @@ export class PricelistImportStagingService {
         await lockPairBatchRows(tx, supplierCode, vendorBrand);
 
         // §3.1.1(c) as amended: the same bytes under the same
-        // selection refuse — any status, no carve-out.
+        // selection refuse — any status, no carve-out, with ONE
+        // settled exception (slice P2-R, full-scope plan §6.2): a
+        // RETIRED batch has released its selection and never blocks.
         const dupe = await tx.pricelistImportBatch.findFirst({
-          where: { sourceFileHash, sheetIdentity, headerRow },
+          where: { sourceFileHash, sheetIdentity, headerRow, status: { not: "RETIRED" } },
           select: { id: true, sourceFileName: true, sheetIdentity: true, headerRow: true },
         });
         if (dupe) throw duplicateRefusal(dupe);
@@ -545,6 +558,7 @@ export class PricelistImportStagingService {
             vendorBrand,
             sourceFileName: input.sourceFileName,
             sourceFileHash,
+            selectionKey: selectionKeyFor(sourceFileHash, sheetIdentity, headerRow),
             sheetIdentity,
             headerRow,
             lineageLabel: lineage.label,
@@ -656,7 +670,7 @@ export class PricelistImportStagingService {
         // sequential guard gives, naming the batch that is there.
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
           const winner = await db.pricelistImportBatch.findFirst({
-            where: { sourceFileHash, sheetIdentity, headerRow },
+            where: { sourceFileHash, sheetIdentity, headerRow, status: { not: "RETIRED" } },
             select: { id: true, sourceFileName: true, sheetIdentity: true, headerRow: true },
           });
           if (winner) {

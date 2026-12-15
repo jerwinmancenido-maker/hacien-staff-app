@@ -724,7 +724,7 @@ async function composeApplyIdentities(
     return row.configKey !== null ? { ...c, configKey: row.configKey } : c;
   };
   const stagedUniverse = await tx.pricelistImportRow.findMany({
-    where: { batch: { vendorBrand: batch.vendorBrand, status: { notIn: ["REJECTED", "ROLLED_BACK"] } } },
+    where: { batch: { vendorBrand: batch.vendorBrand, status: { notIn: ["REJECTED", "ROLLED_BACK", "RETIRED"] } } },
     select: {
       distributorPartCode: true,
       normalizedMpn: true,

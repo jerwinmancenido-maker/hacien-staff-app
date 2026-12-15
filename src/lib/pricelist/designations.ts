@@ -87,6 +87,17 @@ export class CommittedSourceDesignationService {
         // the state the winner committed.
         const batchExists = await lockBatchRow(tx, input.batchId);
         if (!batchExists) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+        // Slice P2-R (full-scope plan §6.2): a retired batch is
+        // non-actionable — a designation against it could never be
+        // read by an apply (the batch can never apply), so the act
+        // refuses it at the door instead of recording a dead letter.
+        const batchRow = await tx.pricelistImportBatch.findUnique({
+          where: { id: input.batchId },
+          select: { status: true },
+        });
+        if (batchRow?.status === "RETIRED") {
+          throw new PricelistRuleError("That import batch is retired — a retired batch cannot be acted on.", "batchId");
+        }
         const active = await tx.committedSourceDesignation.findFirst({
           where: { batchId: input.batchId, revokedAt: null },
         });

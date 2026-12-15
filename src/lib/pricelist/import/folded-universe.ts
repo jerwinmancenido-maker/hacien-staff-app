@@ -17,7 +17,8 @@
  *
  * This loader mirrors apply.ts's legacy folded-set fallback
  * query shape exactly: every staged row of the brand whose batch
- * status is not REJECTED and not ROLLED_BACK. The scope loaded
+ * status is not REJECTED, not ROLLED_BACK and not RETIRED
+ * (slice P2-R: a retired batch is invisible to the machinery). The scope loaded
  * is brand-wide across suppliers — the same as apply's fallback —
  * which is harmless for classification because foldScopeKeyOf
  * namespaces every folded key by supplierCode, so another
@@ -34,7 +35,7 @@ import { identityComponentsFor, type IdentityComponents } from "./identity";
 import type { RowClass } from "./profiles";
 
 /** Identity components of staged rows from OTHER batches of the
- * brand (batches not REJECTED / not ROLLED_BACK), for the
+ * brand (batches not REJECTED / not ROLLED_BACK / not RETIRED), for the
  * folded-set computation only. `excludeBatchId` drops the
  * caller's own batch (re-classification: its rows already enter
  * the folded set as the classification input rows). */
@@ -45,7 +46,7 @@ export async function loadFoldedExtraComponents(
 ): Promise<IdentityComponents[]> {
   const stagedRows = await tx.pricelistImportRow.findMany({
     where: {
-      batch: { vendorBrand: brand, status: { notIn: ["REJECTED", "ROLLED_BACK"] } },
+      batch: { vendorBrand: brand, status: { notIn: ["REJECTED", "ROLLED_BACK", "RETIRED"] } },
       ...(excludeBatchId ? { batchId: { not: excludeBatchId } } : {}),
     },
     select: {

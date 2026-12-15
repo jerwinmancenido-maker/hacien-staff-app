@@ -193,6 +193,12 @@ export class PricelistRestoreService {
     const today = opts?.today ?? new Date();
     const batch = await db.pricelistImportBatch.findUnique({ where: { id: batchId } });
     if (!batch) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    // Slice P2-R (full-scope plan §6.2): a retired batch is
+    // non-actionable at every door, this one included — refused
+    // expressly rather than by the accident of an empty queue.
+    if (batch.status === "RETIRED") {
+      throw new PricelistRuleError("That import batch is retired — a retired batch cannot be acted on.", "batchId");
+    }
     const details = detailMapFor(batch.applyJournal as JournalShape | null);
 
     interface Plan {

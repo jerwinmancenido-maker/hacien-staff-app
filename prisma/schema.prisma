@@ -2838,6 +2838,7 @@ enum PricelistBatchStatus {
   APPLIED
   REJECTED
   ROLLED_BACK
+  RETIRED
 }
 
 enum CostRecordStatus {
@@ -2871,14 +2872,23 @@ model PricelistImportBatch {
   sourceFileName String               @db.VarChar(191)
   // SHA-256 of the source file (§11 item 8: batch records carry the hash).
   // The §3.1.1(c) same-hash backstop: the staging service's findFirst is
-  // the friendly refusal, this index is the guarantee — 3 simultaneous
-  // stagings of one file all landed before it existed (S2 hunt Major 2).
-  // The plan states the refusal with no status carve-out, so the
-  // constraint is unconditional. The hash-guard amendment (SETTLED
+  // the friendly refusal, the unique index on selectionKey below is the
+  // guarantee — 3 simultaneous stagings of one file all landed before
+  // it existed (S2 hunt Major 2). The hash-guard amendment (SETTLED
   // rev 15, 2026-12-13) rescopes the uniqueness to the SELECTION KEY:
   // (sourceFileHash, sheetIdentity, headerRow) — one workbook may be
   // staged once per distinct sheet/header selection.
   sourceFileHash String               @db.VarChar(64)
+  // Slice P2-R (full-scope plan §6.2): the selection key as a stored
+  // column, so the uniqueness can be RELEASED by an act: the staging
+  // service writes `${sourceFileHash}|${sheetIdentity}|${headerRow}`
+  // at create; the retire act sets it NULL. MySQL/MariaDB unique
+  // indexes admit any number of NULLs, so a retired batch's selection
+  // no longer blocks a later batch or the §8 transfer carrying the
+  // same selection, while every live selection keeps the hard
+  // one-staging-per-selection guarantee. NULL on rows the retire act
+  // has released; the migration backfills every pre-P2-R row.
+  selectionKey   String?              @unique @db.VarChar(320)
   // The resolved sheet identity the parse actually read (the
   // workbook's own sheet name; the concrete empty string for CSV —
   // never NULL, or CSV rows would stop colliding under the composite
@@ -2920,6 +2930,12 @@ model PricelistImportBatch {
   appliedAt      DateTime?
   rolledBackById String?              @db.VarChar(64)
   rolledBackAt   DateTime?
+  // Slice P2-R: the retire act's stamp (full-scope plan §6.2) — an
+  // audited admin act moves a STAGED batch to RETIRED: non-actionable
+  // at every door, invisible to the governing-set, ordering-guard and
+  // REMOVED machinery and to the selection-key guard above.
+  retiredById    String?              @db.VarChar(64)
+  retiredAt      DateTime?
   // Pricelist S3 (B3): the review/apply/rollback journal — the reviewed
   // decisions + digest, the apply effect list, the rollback record.
   // Written atomically inside each act's transaction (§3.1.1(b));
@@ -2942,7 +2958,6 @@ model PricelistImportBatch {
 
   @@index([supplierCode, listDate])
   @@index([status])
-  @@unique([sourceFileHash, sheetIdentity, headerRow])
 }
 
 /// One selection lineage of one (supplier, brand) pair (hash-guard

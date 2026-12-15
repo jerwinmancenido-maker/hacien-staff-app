@@ -43,6 +43,7 @@ export {
   type RestoredItem,
   type ReviewQueueRow,
 } from "./restore";
+export { pricelistRetire, PricelistRetireService, type RetireBatchResult } from "./retire";
 export {
   pricelistConfirm,
   PricelistConfirmService,
