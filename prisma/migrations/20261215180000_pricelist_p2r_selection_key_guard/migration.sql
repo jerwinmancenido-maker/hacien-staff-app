@@ -11,6 +11,14 @@
 -- own update sets status + NULL key in one statement; the trigger
 -- sees the RETIRED status and leaves the key released).
 -- Single-SET bodies: no BEGIN/END, so no DELIMITER handling.
+-- RELEASE NOTE (P4): CREATE TRIGGER needs the TRIGGER privilege on
+-- this table for the migration user (and, where binary logging is
+-- on, SUPER or log_bin_trust_function_creators — the error-1419
+-- class). The triggers' DEFINER is the migration user: that account
+-- must continue to exist with its privileges, or every INSERT and
+-- UPDATE on PricelistImportBatch fails. Prove the privilege before
+-- the live window; the failure mode is fail-closed (this migration
+-- errors, the release halts before any retire or transfer).
 
 CREATE TRIGGER `PricelistImportBatch_selkey_ins` BEFORE INSERT ON `PricelistImportBatch`
 FOR EACH ROW

@@ -7,7 +7,10 @@
 //   and a second retire;
 // - a retired batch refuses review / Phase B review / apply /
 //   Phase B apply / rollback / restore / bulk-confirm / re-classify
-//   / re-label / designation — every door — and stays untouched;
+//   / re-label / designate — every acting door — and stays
+//   untouched (designation REVOKE stays available on purpose: it is
+//   the designation's own audited cleanup act, and its demotion
+//   consequence is empty for a batch that never applied);
 // - the selection-key guard no longer sees it: the same file under
 //   the same selection stages again (the §8 transfer's shape), while
 //   the database guarantee still stands for a live selection;

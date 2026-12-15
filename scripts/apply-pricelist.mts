@@ -54,6 +54,13 @@ async function main(): Promise<void> {
   if (!actor) throw new Error(`No user with id ${actorId}.`);
   if (!actor.isAdmin) throw new Error("The actor must be an Admin — apply is an admin act.");
 
+  // --retire stands alone, checked before any act branch can consume
+  // a flag: combined with another act it refuses, never falls through
+  // to that act.
+  if (has("--retire") && (has("--rollback") || has("--review") || has("--phase-b") || arg("--decisions"))) {
+    throw new Error("--retire stands alone: it cannot be combined with --rollback, --review, --phase-b or --decisions.");
+  }
+
   if (has("--rollback")) {
     const report = await pricelistApply.rollbackBatch(batchId, actor);
     console.log(`Batch: ${report.batchId} → ${report.status}`);
@@ -63,9 +70,6 @@ async function main(): Promise<void> {
   }
 
   if (has("--retire")) {
-    if (has("--rollback") || has("--review") || has("--phase-b") || arg("--decisions")) {
-      throw new Error("--retire stands alone: it cannot be combined with --rollback, --review, --phase-b or --decisions.");
-    }
     const report = await pricelistRetire.retireBatch(batchId, actor);
     console.log(`Batch: ${report.batchId} → ${report.status}`);
     console.log("Its selection is released: the same file and sheet can be staged again.");
