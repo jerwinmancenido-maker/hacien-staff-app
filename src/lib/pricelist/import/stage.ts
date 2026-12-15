@@ -231,13 +231,14 @@ function toExisting(rec: {
   leadTimeDays: number | null;
   quoteDate: Date | null;
   validUntil: Date | null;
-  item: { name: string; brand: string | null };
+  item: { name: string; brand: string | null; isOption: boolean };
 }): ExistingRecord {
   return {
     id: rec.id,
     itemId: rec.itemId,
     itemName: rec.item.name,
     itemBrand: rec.item.brand,
+    itemIsOption: rec.item.isOption,
     batchId: rec.batchId,
     supplierCode: rec.supplierCode,
     normalizedMpn: rec.normalizedMpn,
@@ -354,7 +355,7 @@ export class PricelistImportStagingService {
       Object.entries(input.categoryBySection ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]),
     );
     const recordInclude = {
-      item: { select: { name: true, brand: true } },
+      item: { select: { name: true, brand: true, isOption: true } },
     } as const;
 
     // ONE transaction under the pair lock: the duplicate check,
@@ -412,7 +413,18 @@ export class PricelistImportStagingService {
         }
 
         const items = await tx.item.findMany({
-          select: { id: true, name: true, brand: true, sku: true, kind: true, unit: true, active: true, createdAt: true },
+          select: {
+            id: true,
+            name: true,
+            brand: true,
+            sku: true,
+            kind: true,
+            unit: true,
+            active: true,
+            createdAt: true,
+            isOption: true,
+            pricelistIdentity: true,
+          },
         });
         const itemNames = new Map(items.map((i) => [i.id, i.name]));
         const itemActive = new Map(items.map((i) => [i.id, i.active]));
@@ -571,6 +583,7 @@ export class PricelistImportStagingService {
             unpriced: row.unpriced,
             rowClass: row.rowClass,
             configKey: row.configKey,
+            optionAttach: row.optionAttach,
             classification: row.classification,
             changeKinds: row.changeKinds.length ? row.changeKinds : undefined,
             flags: row.flags.length ? row.flags : undefined,

@@ -252,6 +252,13 @@ export interface ClassificationBaselineEntry {
  * matchedCostRecordId is null). */
 const TOUCHED_CLASSES = new Set(["MATCHED_CHANGED", "DATES_ONLY", "REMOVED", "CONFLICT"]);
 
+/** The classes whose rows touch a snapshot record (the baseline
+ * build above reads the same set). Exported for slice P2-O: the
+ * Phase B apply scopes its limb (ii) to the baseline records its
+ * own rows touched, computed from this set so the two can never
+ * drift apart. */
+export const TOUCHED_ROW_CLASSES: ReadonlySet<string> = TOUCHED_CLASSES;
+
 export function buildBaseline(
   classified: readonly ClassifiedRow[],
   recordsById: ReadonlyMap<string, ExistingRecord>,
@@ -293,20 +300,44 @@ export type LimbResult = { ok: true } | { ok: false; limb: "i" | "ii" | "iii"; r
  * classified (a STATE check against the persisted baseline — a
  * rollback whose journal restores a record to exactly its snapshot
  * values passes). */
+export interface SnapshotLimbOptions {
+  /** Phase B of the split apply (slice P2-O): the batch's own
+   * Phase A apply is the lineage's latest applied — accept the
+   * batch itself standing where its snapshot predecessor stood.
+   * Any OTHER batch at the lineage's head still fails limb (i):
+   * a different list applied after the classification is exactly
+   * the staleness limb (i) exists to catch. */
+  allowSelfAsPredecessor?: boolean;
+  /** Phase B of the split apply (slice P2-O): verify limb (ii)
+   * against only these baseline records — the ones the Phase B
+   * rows themselves touched. The batch's own Phase A apply moved
+   * the OTHER baseline records by design (it superseded and
+   * retired them under its own verified limbs); that committed
+   * movement is not staleness, and re-checking it would refuse
+   * every Phase B apply unconditionally. */
+  baselineScope?: ReadonlySet<string>;
+}
+
 export async function verifySnapshotLimbs(
   tx: Tx,
   batch: PricelistImportBatch,
+  opts: SnapshotLimbOptions = {},
 ): Promise<LimbResult> {
   const predecessor = await latestAppliedBatchOfLineage(tx, batch.supplierCode, batch.vendorBrand, batch.lineageLabel);
   const predecessorId = predecessor?.id ?? null;
-  if ((batch.classificationPredecessorId ?? null) !== predecessorId) {
+  if (
+    (batch.classificationPredecessorId ?? null) !== predecessorId &&
+    !(opts.allowSelfAsPredecessor && predecessorId === batch.id)
+  ) {
     return {
       ok: false,
       limb: "i",
       reason: "the lineage's latest applied list changed after this batch was staged",
     };
   }
-  const baseline = (batch.classificationBaseline as ClassificationBaselineEntry[] | null) ?? [];
+  const baseline = ((batch.classificationBaseline as ClassificationBaselineEntry[] | null) ?? []).filter(
+    (entry) => !opts.baselineScope || opts.baselineScope.has(entry.recordId),
+  );
   for (const entry of baseline) {
     const rec = await tx.itemCostRecord.findUnique({ where: { id: entry.recordId } });
     if (!rec) return { ok: false, limb: "ii", reason: "a record this batch's diff was computed against no longer exists" };
@@ -401,6 +432,7 @@ export async function foldedSnapshotDivergenceMatters(
       unpriced: r.unpriced,
       rowClass: (r.rowClass as RowClass | null) ?? null,
       configKey: r.configKey,
+      optionAttach: r.optionAttach,
       hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
     }));
   const allRecords: ExistingRecord[] = (
@@ -519,7 +551,21 @@ function limbTargetItemId(
   row: PricelistImportRow,
   decision: RowDecision,
   vendorBrand: string,
+  optionResolver?: ((row: PricelistImportRow, decision: RowDecision) => string | null) | null,
 ): string | null {
+  // Phase B (slice P2-O): an option row's create paths resolve by
+  // composed identity among option Items — supplied by the caller,
+  // which owns the identity machinery. The G-2 name-key and MPN
+  // mirrors below are standalone resolution and the §8 fence
+  // forbids them for options. Matched and explicit-attach targets
+  // are phase-independent and fall through to the shared switch.
+  if (row.optionAttach && optionResolver) {
+    if (row.classification === "NEAR_MATCH" && decision.attachToItemId) return decision.attachToItemId;
+    if (row.classification === "CONFLICT" && row.matchedItemId) return row.matchedItemId;
+    if (row.classification === "CANDIDATE" || row.classification === "NEAR_MATCH" || row.classification === "CONFLICT") {
+      return optionResolver(row, decision);
+    }
+  }
   switch (row.classification) {
     case "MATCHED_CHANGED":
       return row.matchedItemId;
@@ -547,12 +593,23 @@ function limbTargetItemId(
  * Intra-batch same-Item sequences are governed, not checked — they
  * execute in row order under the shipped mechanics, the one stated
  * exception to limb (iii)'s recordless reading. */
+export interface ApplyLimbOptions extends SnapshotLimbOptions {
+  /** Phase B (slice P2-O): how an option row's create-path target
+   * resolves for limb (iii) — by composed identity among
+   * option-flagged Items. Supplied by the Phase B apply, which
+   * builds the identity maps; without it, option rows resolve
+   * through the standalone mirrors (never used — every Phase B
+   * verification passes a resolver). */
+  optionTargetResolver?: (row: PricelistImportRow, decision: RowDecision) => string | null;
+}
+
 export async function verifyApplyLimbs(
   tx: Tx,
   batch: PricelistImportBatch,
   decisions: readonly RowDecision[],
+  opts: ApplyLimbOptions = {},
 ): Promise<LimbResult> {
-  const snapshot = await verifySnapshotLimbs(tx, batch);
+  const snapshot = await verifySnapshotLimbs(tx, batch, opts);
   if (!snapshot.ok) return snapshot;
   const rows = await tx.pricelistImportRow.findMany({ where: { batchId: batch.id } });
   const decisionByRow = new Map(decisions.map((d) => [d.rowId, d]));
@@ -601,7 +658,7 @@ export async function verifyApplyLimbs(
   });
   for (const row of untouched) {
     const decision = decisionByRow.get(row.id)!;
-    const targetId = limbTargetItemId(items, row, decision, batch.vendorBrand);
+    const targetId = limbTargetItemId(items, row, decision, batch.vendorBrand, opts.optionTargetResolver);
     if (!targetId) continue; // fresh, recordless ground — the blessed path
     const pairRecords = await tx.itemCostRecord.findMany({
       where: {
@@ -756,13 +813,14 @@ function toExistingRecord(rec: {
   leadTimeDays: number | null;
   quoteDate: Date | null;
   validUntil: Date | null;
-  item: { name: string; brand: string | null };
+  item: { name: string; brand: string | null; isOption: boolean };
 }): ExistingRecord {
   return {
     id: rec.id,
     itemId: rec.itemId,
     itemName: rec.item.name,
     itemBrand: rec.item.brand,
+    itemIsOption: rec.item.isOption,
     batchId: rec.batchId,
     supplierCode: rec.supplierCode,
     normalizedMpn: rec.normalizedMpn,
@@ -782,7 +840,7 @@ function toExistingRecord(rec: {
   };
 }
 
-const RECORD_INCLUDE = { item: { select: { name: true, brand: true } } } as const;
+const RECORD_INCLUDE = { item: { select: { name: true, brand: true, isOption: true } } } as const;
 
 export interface ReclassificationResult {
   batchId: string;
@@ -836,11 +894,23 @@ export async function reclassifyBatchInTx(
       unpriced: r.unpriced,
       rowClass: (r.rowClass as RowClass | null) ?? null,
       configKey: r.configKey,
+      optionAttach: r.optionAttach,
       hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
     }));
 
   const items = await tx.item.findMany({
-    select: { id: true, name: true, brand: true, sku: true, kind: true, unit: true, active: true, createdAt: true },
+    select: {
+      id: true,
+      name: true,
+      brand: true,
+      sku: true,
+      kind: true,
+      unit: true,
+      active: true,
+      createdAt: true,
+      isOption: true,
+      pricelistIdentity: true,
+    },
   });
   const itemActive = new Map(items.map((i) => [i.id, i.active]));
   const predecessor = await latestAppliedBatchOfLineage(tx, batch.supplierCode, batch.vendorBrand, batch.lineageLabel);
@@ -985,6 +1055,7 @@ export async function reclassifyBatchInTx(
     unpriced: row.unpriced,
     rowClass: row.rowClass,
     configKey: row.configKey,
+    optionAttach: row.optionAttach,
     classification: row.classification,
     // An update must CLEAR a Json field the new classification no
     // longer carries (undefined would leave the old value standing).

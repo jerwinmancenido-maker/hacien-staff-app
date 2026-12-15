@@ -32,6 +32,7 @@ function item(overrides: Partial<MatchableItem> = {}): MatchableItem {
     kind: "GOODS",
     unit: "pc",
     active: true,
+    isOption: false,
     createdAt: new Date(2026, 0, seq),
     ...overrides,
   };
@@ -71,6 +72,7 @@ function record(overrides: Partial<ExistingRecord> = {}): ExistingRecord {
     itemId: "item-1",
     itemName: "Widget",
     itemBrand: "Canon",
+    itemIsOption: false,
     batchId: "batch-prev",
     supplierCode: "CANON-PH",
     normalizedMpn: "PART1",
@@ -165,10 +167,16 @@ describe("configuration variants of one code (§4.1)", () => {
 
 describe("compatibility-class identity (§4.1.1)", () => {
   it("matches a Device CAL to its record from another server model's sheet — one identity", () => {
-    const calItem = item({ id: "item-cal", name: "Windows Server 2022 Device CAL", brand: "Dell" });
+    // Slice P2-O fixture note: a Device CAL record written from a
+    // server-block sheet lives on an OPTION Item (the §8 fence), and
+    // the row — classified under the same server-block profile — is
+    // an option row. The pair models the post-P2-O world; the §4.1.1
+    // intent (one identity across server models' sheets) is unchanged.
+    const calItem = item({ id: "item-cal", name: "Windows Server 2022 Device CAL", brand: "Dell", isOption: true });
     const calRecord = record({
       itemId: "item-cal",
       itemBrand: "Dell",
+      itemIsOption: true,
       supplierCode: "DELL-PH",
       normalizedMpn: "25381",
       distributorPartCode: "25381",
@@ -320,7 +328,7 @@ describe("folded scoping gates the model rules (§4.1.1)", () => {
   });
 
   it("a configured successor still matches its pre-P2 record — configuration never captured is unknown, not none (H-M3)", () => {
-    const item = { id: "item-1", brand: "Canon", name: "Widget", active: true, sku: "PART-1", kind: "GOODS" as const, unit: "pc", createdAt: Q };
+    const item = { id: "item-1", brand: "Canon", name: "Widget", active: true, isOption: false, sku: "PART-1", kind: "GOODS" as const, unit: "pc", createdAt: Q };
     const preP2 = record({ itemId: item.id }); // configuration/rowClass/model all NULL by default
     const out = classifyRows({
       ...BASE,

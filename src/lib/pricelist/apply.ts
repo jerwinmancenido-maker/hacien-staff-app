@@ -69,6 +69,27 @@
 //       Item, the person's price was set aside by that demotion, and
 //       the warning says so instead of claiming it was left live.
 //
+// Split apply (full-scope plan §7.4 + §8 step 5 + §8.1, slice P2-O):
+//   a batch carrying option rows (the stored `optionAttach` fact —
+//   server-block compatibility rows) is decided in TWO digest-bound
+//   decision sets and applied in two phases. reviewBatch /
+//   applyBatch are Phase A (the standalone rows); reviewBatchPhaseB
+//   records the Phase B set while the batch is STAGED (the batch's
+//   status stays Phase A's lifecycle), and applyBatchPhaseB runs it
+//   after Phase A has applied: each distinct option product becomes
+//   an Item flagged `isOption` (never catalogue-listed, never
+//   published) carrying its own ACTIVE cost record at its governing
+//   DP, plus an ItemOptionLink to each compatible unit Item. Every
+//   Phase B record is journaled in the batch's Phase B journal
+//   segment; rollbackBatch reverses the Phase B segment's effects
+//   BEFORE the Phase A segment's, and link reversal VOIDS the link
+//   (never deletes it) — so rolling back a unit batch never touches
+//   links, and a rollback of every batch leaves every link voided
+//   (§8.1). The §8 matching fence's apply-side half lives here too:
+//   Phase B resolves targets only among option-flagged Items, and
+//   Phase A never sees an option row (validateDecisions partitions
+//   the two sets by the stored fact and refuses cross-set rows).
+//
 // Hash-guard amendment round (SETTLED rev 15, §4/§5):
 //   - apply and rollback adopt the ONE pair lock (./pair-lock) in
 //     place of their single-row lock, joining staging, review,
@@ -95,6 +116,7 @@ import { createHash } from "node:crypto";
 import {
   Prisma,
   type Item,
+  type PricelistImportBatch,
   type PricelistImportRow,
   type StoreCatalogueItem,
   type StorePriceState,
@@ -122,6 +144,7 @@ import {
   verifyApplyLimbs,
   foldedSnapshotDivergenceMatters,
   verifySnapshotLimbs,
+  TOUCHED_ROW_CLASSES,
   type LimbResult,
 } from "./lineage";
 import { lockPairBatchRows } from "./pair-lock";
@@ -133,6 +156,8 @@ import {
   finalKeyOf,
   identityComponentsFor,
   identityComponentsForRecord,
+  identityComponentsForStoredItem,
+  storedItemIdentityOf,
   foldScopeKeyOf,
   modelKeyScopedIn,
   normalizeIdentityText,
@@ -187,6 +212,37 @@ export type RollbackReport = {
   warnings: string[];
 };
 
+/** The Phase B review act's report (slice P2-O): the batch's status
+ * is Phase A's lifecycle and does not move — the Phase B set is
+ * recorded in the journal's Phase B segment beside it. */
+export type PhaseBReviewReport = {
+  batchId: string;
+  status: "PHASE_B_REVIEWED" | "DRY_RUN";
+  digest: string;
+  decidedRows: number;
+};
+
+/** A unit a Phase B link derivation could not resolve to an Item
+ * (its batch's Phase A never landed it, or its identity is
+ * ambiguous): named in the report, never guessed (§11 MAKE-SURE). */
+export type UnresolvedLink = {
+  optionItemId: string;
+  unitRowId: string;
+  unitName: string | null;
+  unitCode: string | null;
+};
+
+export type PhaseBApplyReport = {
+  batchId: string;
+  status: "PHASE_B_APPLIED" | "DRY_RUN";
+  recordsCreated: number;
+  recordsSuperseded: number;
+  recordsRetired: number;
+  itemsCreated: number;
+  linksCreated: number;
+  unresolvedLinks: UnresolvedLink[];
+};
+
 export type ApplyOptions = {
   /** The §5.1 date screen's "today" (date-only). Injectable for tests. */
   today?: Date;
@@ -218,7 +274,13 @@ type JournalEffect =
       beforePvu?: string | null;
       afterPvu?: string | null;
     }
-  | { type: "note"; itemId: string };
+  | { type: "note"; itemId: string }
+  /** Slice P2-O: a Phase B option → unit link. Journaled in the
+   * Phase B segment of the option's own source batch (§8.1);
+   * reversal VOIDS the link (voidedAt/voidedById), never deletes
+   * it. Carries no `itemId` on purpose: a link changes no Item's
+   * governing set, so it stays out of the affected computation. */
+  | { type: "option-link-created"; linkId: string; optionItemId: string; unitItemId: string };
 
 /** One affected Item's before/after figures, journaled by apply and
  * rollback (B5) for the §3.1.2 review-and-restore screen: the old/new
@@ -234,21 +296,23 @@ export type AffectedDetailEntry = {
   afterPrice: string | null;
 };
 
+type JournalReview = {
+  digest: string;
+  /** Fingerprint of the staged rows' operative fields at review
+   * time (Major B) — apply re-verifies it before writing. Absent on
+   * journals written before the fix round; apply refuses those. */
+  rowsDigest?: string;
+  /** The batch's folded-code snapshot as it stood at review
+   * (H-M1) — apply refuses if the batch's snapshot moved after
+   * review, and composes identities from the snapshot itself. */
+  foldedCodeKeys?: string[] | null;
+  decisions: RowDecision[];
+  reviewedById: string;
+  reviewedAt: string;
+};
+
 type ApplyJournal = {
-  review?: {
-    digest: string;
-    /** Fingerprint of the staged rows' operative fields at review
-     * time (Major B) — apply re-verifies it before writing. Absent on
-     * journals written before the fix round; apply refuses those. */
-    rowsDigest?: string;
-    /** The batch's folded-code snapshot as it stood at review
-     * (H-M1) — apply refuses if the batch's snapshot moved after
-     * review, and composes identities from the snapshot itself. */
-    foldedCodeKeys?: string[] | null;
-    decisions: RowDecision[];
-    reviewedById: string;
-    reviewedAt: string;
-  };
+  review?: JournalReview;
   apply?: {
     appliedById: string;
     appliedAt: string;
@@ -256,6 +320,20 @@ type ApplyJournal = {
     affectedItemIds: string[];
     demotedItemIds: string[];
     affectedDetail?: AffectedDetailEntry[];
+  };
+  /** Slice P2-O (§7.4/§8.1): the split apply's Phase B segment —
+   * the option rows' own reviewed decision set and its own apply
+   * record, on the SAME batch journal. Rollback reverses this
+   * segment's effects before the Phase A segment's. */
+  phaseB?: {
+    review?: JournalReview;
+    apply?: {
+      appliedById: string;
+      appliedAt: string;
+      effects: JournalEffect[];
+      linksCreated: number;
+      unresolvedLinks: UnresolvedLink[];
+    };
   };
   rollback?: {
     rolledBackById: string;
@@ -339,6 +417,7 @@ export function canonicalRows(rows: PricelistImportRow[]): string {
       configuration: r.configuration,
       rowClass: r.rowClass,
       configKey: r.configKey,
+      optionAttach: r.optionAttach,
       distributorPartCode: r.distributorPartCode,
       normalizedMpn: r.normalizedMpn,
       dp: r.dp?.toFixed(2) ?? null,
@@ -464,20 +543,50 @@ function validateCreateItem(decision: RowDecision, row: PricelistImportRow): voi
 /** Validate a decision set against the staged rows. Returns the
  * decisions by row id. Conflicts are NEVER auto-picked (§2): an
  * in-batch conflict pair may not both be applied — the person's winner
- * declaration is the apply on the conflict row itself. */
-function validateDecisions(rows: PricelistImportRow[], decisions: ApplyDecisions): Map<string, RowDecision> {
+ * declaration is the apply on the conflict row itself.
+ *
+ * The split apply (slice P2-O, §7.4) validates each phase's set
+ * against ITS OWN rows: `phase` selects the partition by the stored
+ * option fact. A decision naming a row of the other phase is refused
+ * (the sets are disjoint by construction — a row decided in the
+ * wrong set is a generator error, never something to silently
+ * re-route), rows of the other phase need no decision in this set,
+ * and a Phase B decision can never carry `firm` (an option never
+ * publishes a price, so firm is meaningless there — §3.3's path is
+ * a Phase A path). */
+function validateDecisions(
+  rows: PricelistImportRow[],
+  decisions: ApplyDecisions,
+  phase: "A" | "B" = "A",
+): Map<string, RowDecision> {
   const rowById = new Map(rows.map((r) => [r.id, r]));
   const byRow = new Map<string, RowDecision>();
   for (const d of decisions.rows) {
-    if (!rowById.has(d.rowId)) {
+    const named = rowById.get(d.rowId);
+    if (!named) {
       throw new PricelistRuleError("A decision names a row that is not in this batch — reload the staged list.", "decisions");
     }
     if (byRow.has(d.rowId)) {
       throw new PricelistRuleError("One row carries two decisions — give each row exactly one.", "decisions");
     }
+    if (named.optionAttach !== (phase === "B")) {
+      throw new PricelistRuleError(
+        phase === "A"
+          ? `Row ${named.rowNumber ?? "?"} (${named.name ?? named.distributorPartCode ?? "unnamed"}) is an option row — it is decided in this list's Phase B (options) decision set, not in the Phase A set.`
+          : `Row ${named.rowNumber ?? "?"} (${named.name ?? named.distributorPartCode ?? "unnamed"}) is not an option row — it is decided in this list's Phase A decision set, not in the Phase B (options) set.`,
+        "decisions",
+      );
+    }
+    if (phase === "B" && d.firm === true) {
+      throw new PricelistRuleError(
+        `Row ${named.rowNumber ?? "?"} (${named.name ?? named.distributorPartCode ?? "unnamed"}) carries a firm decision — an option never publishes a price, so there is nothing for a firm decision to set. Apply it without the firm decision.`,
+        "decisions",
+      );
+    }
     byRow.set(d.rowId, d);
   }
   for (const row of rows) {
+    if (row.optionAttach !== (phase === "B")) continue; // the other phase's row: not this set's business
     const decision = byRow.get(row.id);
     if (row.classification === "MATCHED_UNCHANGED") continue; // nothing to decide; apply is a no-op
     if (!decision) {
@@ -529,8 +638,11 @@ function validateDecisions(rows: PricelistImportRow[], decisions: ApplyDecisions
     }
   }
   // In-batch conflict groups: the first row and its conflict row may
-  // not both apply — one winner, declared by the person (§2).
+  // not both apply — one winner, declared by the person (§2). The
+  // groups are side-scoped at staging (§8 fence), so a phase checks
+  // only its own rows' groups.
   for (const row of rows) {
+    if (row.optionAttach !== (phase === "B")) continue;
     if (row.classification !== "CONFLICT") continue;
     const conflict = row.conflict as { kind?: string; firstRowNumber?: number } | null;
     if (conflict?.kind !== "in-batch" || conflict.firstRowNumber === undefined) continue;
@@ -560,6 +672,151 @@ class DryRunSentinel extends Error {
     super("dry run");
     this.name = "DryRunSentinel";
   }
+}
+
+class PhaseBDryRunSentinel extends Error {
+  constructor(public report: PhaseBApplyReport) {
+    super("dry run");
+    this.name = "PhaseBDryRunSentinel";
+  }
+}
+
+/** The identity context an apply phase composes from (§4, slice
+ * P2): each row's FINAL identity — the folded-code set derived from
+ * the brand's whole staged universe plus its ACTIVE cost records,
+ * recomputed here from the same stored components — and each
+ * existing Item's identity, from its latest ACTIVE record (or its
+ * SKU for a record-less Item). Extracted by slice P2-O so Phase A
+ * and Phase B compose identities through ONE implementation and
+ * can never drift apart. */
+async function composeApplyIdentities(
+  tx: Tx,
+  batch: PricelistImportBatch,
+  allItems: Item[],
+): Promise<{
+  identityOfRow: (row: PricelistImportRow) => IdentityComponents;
+  foldedCodes: Set<string>;
+  itemIdentityById: Map<string, IdentityComponents>;
+  brandSkuKeys: Set<string>;
+  effectiveConfigurationOf: (row: PricelistImportRow) => string | null;
+}> {
+  // Identity composition (full-scope plan §4, slice P2): apply
+  // composes each row's FINAL identity — the folded-code set is
+  // derived from the brand's whole staged universe plus its
+  // ACTIVE cost records (the classification pass's set, recomputed
+  // here from the same stored components), and each existing
+  // Item's identity is its latest ACTIVE record's. The staged
+  // row's STORED configKey is authoritative (staging derived it
+  // with the sheet's profile; apply does not re-derive it).
+  const identityOfRow = (row: PricelistImportRow): IdentityComponents => {
+    const c = identityComponentsFor(
+      {
+        distributorPartCode: row.distributorPartCode,
+        normalizedMpn: row.normalizedMpn,
+        model: row.model,
+        configuration: row.configuration,
+        name: row.name,
+        section: row.section,
+        rowClass: (row.rowClass as IdentityComponents["rowClass"] | null) ?? null,
+      },
+      { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+    );
+    return row.configKey !== null ? { ...c, configKey: row.configKey } : c;
+  };
+  const stagedUniverse = await tx.pricelistImportRow.findMany({
+    where: { batch: { vendorBrand: batch.vendorBrand, status: { notIn: ["REJECTED", "ROLLED_BACK"] } } },
+    select: {
+      distributorPartCode: true,
+      normalizedMpn: true,
+      model: true,
+      configuration: true,
+      name: true,
+      section: true,
+      rowClass: true,
+      configKey: true,
+      batch: { select: { supplierCode: true } },
+    },
+  });
+  const activeRecords = await tx.itemCostRecord.findMany({
+    where: { status: "ACTIVE" },
+    include: { item: { select: { brand: true, name: true } } },
+  });
+  const foldedCodes: Set<string> = Array.isArray(batch.foldedCodeKeys)
+    ? new Set(batch.foldedCodeKeys as string[])
+    : computeFoldedCodes([
+    ...stagedUniverse.map((r) =>
+      identityComponentsFor(
+        {
+          distributorPartCode: r.distributorPartCode,
+          normalizedMpn: r.normalizedMpn,
+          model: r.model,
+          configuration: r.configuration,
+          name: r.name,
+          section: r.section,
+          rowClass: (r.rowClass as IdentityComponents["rowClass"] | null) ?? null,
+          configKey: r.configKey,
+        },
+        { supplierCode: r.batch.supplierCode, brand: batch.vendorBrand, profile: null },
+      ),
+    ),
+    ...activeRecords
+      .filter((r) => brandInScope(r.item.brand, batch.vendorBrand))
+      .map((r) => identityComponentsForRecord(r, batch.vendorBrand)),
+    ]);
+  const itemIdentityById = new Map<string, IdentityComponents>();
+  {
+    const latestByItem = new Map<string, (typeof activeRecords)[number]>();
+    for (const rec of activeRecords) {
+      const cur = latestByItem.get(rec.itemId);
+      if (!cur || rec.createdAt.getTime() > cur.createdAt.getTime() || (rec.createdAt.getTime() === cur.createdAt.getTime() && rec.id > cur.id)) {
+        latestByItem.set(rec.itemId, rec);
+      }
+    }
+    for (const [itemId, rec] of latestByItem) {
+      itemIdentityById.set(
+        itemId,
+        identityComponentsForRecord({ ...rec, itemName: rec.item.name }, batch.vendorBrand),
+      );
+    }
+  }
+  // A record-less Item's identity is its SKU, exactly as in
+  // classification — the CONFLICT winner resolution (and the
+  // G-2 guard) must reach Items a person created by hand, not
+  // only Items carrying cost records.
+  for (const item of allItems) {
+    if (itemIdentityById.has(item.id)) continue;
+    // A record-less Item that carries its creation identity
+    // (panel M3): the snapshot is exact, where the SKU is not.
+    const stored = identityComponentsForStoredItem(item.pricelistIdentity, {
+      supplierCode: batch.supplierCode,
+      brand: batch.vendorBrand,
+    });
+    if (stored) {
+      itemIdentityById.set(item.id, stored);
+      continue;
+    }
+    if (!item.sku) continue;
+    itemIdentityById.set(
+      item.id,
+      identityComponentsFor(
+        { distributorPartCode: item.sku, model: null, configuration: null, name: item.name, section: null },
+        { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+      ),
+    );
+  }
+  const brandSkuKeys = new Set<string>();
+  for (const item of allItems) {
+    if (item.sku && brandInScope(item.brand, batch.vendorBrand)) brandSkuKeys.add(normalizeMpn(item.sku));
+  }
+  /** The configuration text a cost record carries (§4.2: the full
+   * identity stays on the record): the captured field, or the
+   * section that supplied the row's stored configuration key. */
+  const effectiveConfigurationOf = (row: PricelistImportRow): string | null => {
+    if (row.configuration) return row.configuration;
+    if (row.configKey && row.section && normalizeIdentityText(row.section) === row.configKey) return row.section;
+    return null;
+  };
+  return { identityOfRow, foldedCodes, itemIdentityById, brandSkuKeys, effectiveConfigurationOf };
 }
 
 export class PricelistApplyService {
@@ -656,7 +913,14 @@ export class PricelistApplyService {
         // (Major B) — apply re-verifies before writing anything.
         const txRows = await tx.pricelistImportRow.findMany({ where: { batchId } });
         const rowDigest = rowsDigest(txRows);
+        // The journal is the batch's whole record: a Phase B review
+        // recorded earlier (slice P2-O — the two sets are reviewed
+        // independently while the batch is STAGED) must survive this
+        // Phase A review, so the existing journal is spread, never
+        // replaced wholesale.
+        const existingJournal = (fresh.applyJournal as ApplyJournal | null) ?? {};
         const journal: ApplyJournal = {
+          ...existingJournal,
           review: {
             digest,
             rowsDigest: rowDigest,
@@ -683,6 +947,111 @@ export class PricelistApplyService {
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
     return { batchId, status: "REVIEWED", digest, decidedRows: decisions.rows.length };
+  }
+
+  /** Record the person's Phase B decisions for a STAGED batch
+   * (slice P2-O, §7.4): the batch's option rows, decided as their
+   * own digest-bound set. The batch's status is Phase A's lifecycle
+   * and does NOT move — the set is stored in the journal's Phase B
+   * segment, and either set may be reviewed first. A batch with no
+   * option rows has no Phase B set and is refused plainly. The same
+   * classification-validity checks as the Phase A review bind this
+   * one: the set is a decision set over the same staged diff. */
+  async reviewBatchPhaseB(
+    batchId: string,
+    decisions: ApplyDecisions,
+    actor: PricelistActor,
+    opts: { dryRun?: boolean } = {},
+  ): Promise<PhaseBReviewReport> {
+    requireAdmin(actor);
+    const batch = await db.pricelistImportBatch.findUnique({ where: { id: batchId } });
+    if (!batch) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    if (batch.status !== "STAGED" && batch.status !== "REVIEWED") {
+      throw new PricelistRuleError(
+        "Phase B decisions are reviewed while the list is staged or under review, before either phase applies — this one has already moved on.",
+        "batchId",
+      );
+    }
+    if (batch.classificationStale) {
+      throw new PricelistRuleError(
+        "This list's classification no longer matches the state it was staged against — re-classify it before reviewing.",
+        "batchId",
+      );
+    }
+    const rows = await db.pricelistImportRow.findMany({
+      where: { batchId },
+      orderBy: [{ rowNumber: "asc" }, { createdAt: "asc" }],
+    });
+    if (!rows.some((r) => r.optionAttach)) {
+      throw new PricelistRuleError(
+        "This list carries no option rows — there is no Phase B (options) decision set for it.",
+        "batchId",
+      );
+    }
+    validateDecisions(rows, decisions, "B");
+    const digest = decisionsDigest(decisions);
+    if (opts.dryRun) return { batchId, status: "DRY_RUN", digest, decidedRows: decisions.rows.length };
+    await db.$transaction(
+      async (tx) => {
+        const pre = await tx.pricelistImportBatch.findUnique({ where: { id: batchId } });
+        if (!pre) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+        await lockPairBatchRows(tx, pre.supplierCode, pre.vendorBrand);
+        const fresh = await tx.pricelistImportBatch.findUnique({ where: { id: batchId } });
+        if (!fresh || (fresh.status !== "STAGED" && fresh.status !== "REVIEWED")) {
+          throw new PricelistRuleError("This list changed while it was being reviewed — reload and review again.", "batchId");
+        }
+        if (fresh.classificationStale) {
+          throw new PricelistRuleError(
+            "This list's classification no longer matches the state it was staged against — re-classify it before reviewing.",
+            "batchId",
+          );
+        }
+        const limbs = await verifySnapshotLimbs(tx, fresh);
+        if (!limbs.ok) {
+          throw new PricelistRuleError(
+            "This list's classification no longer matches the state it was staged against — re-classify it before reviewing.",
+            "batchId",
+          );
+        }
+        if (await foldedSnapshotDivergenceMatters(tx, fresh)) {
+          throw new PricelistRuleError(
+            "This list's products changed since it was classified — a product code that had one model now has more than one, and this list carries a row with no model that was matched on the old state, so the match can no longer be trusted. Re-classify the batch so the row is judged against the products as they now stand, then review it again.",
+            "batchId",
+          );
+        }
+        const txRows = await tx.pricelistImportRow.findMany({ where: { batchId } });
+        const rowDigest = rowsDigest(txRows);
+        const existingJournal = (fresh.applyJournal as ApplyJournal | null) ?? {};
+        const journal: ApplyJournal = {
+          ...existingJournal,
+          phaseB: {
+            ...(existingJournal.phaseB ?? {}),
+            review: {
+              digest,
+              rowsDigest: rowDigest,
+              foldedCodeKeys: Array.isArray(fresh.foldedCodeKeys) ? [...(fresh.foldedCodeKeys as string[])].sort() : null,
+              decisions: decisions.rows,
+              reviewedById: actor.id,
+              reviewedAt: new Date().toISOString(),
+            },
+          },
+        };
+        await tx.pricelistImportBatch.update({
+          where: { id: batchId },
+          data: { applyJournal: journal as Prisma.InputJsonValue },
+        });
+        await writeAudit(tx, {
+          userId: actor.id,
+          entityType: "PricelistImportBatch",
+          entityId: batchId,
+          action: "update",
+          before: { status: fresh.status },
+          after: { status: fresh.status, phaseBDecisionsDigest: digest, rowsDigest: rowDigest },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    return { batchId, status: "PHASE_B_REVIEWED", digest, decidedRows: decisions.rows.length };
   }
 
   /** Apply the reviewed decision set — one transaction per batch
@@ -893,6 +1262,11 @@ export class PricelistApplyService {
     const activeByKey = new Map<string, Item[]>();
     for (const item of allItems) {
       if (!item.active) continue;
+      // §8 fence (panel N1): Phase A never attaches to an option
+      // Item — a standalone row with an option's code creates its
+      // own listing. Option Items live on Phase B's side of the
+      // fence, so they never enter the G-2 pre-create index.
+      if (item.isOption) continue;
       const key = catalogMatchKey(item.name, item.kind, item.unit);
       const list = activeByKey.get(key) ?? [];
       list.push(item);
@@ -901,111 +1275,10 @@ export class PricelistApplyService {
     for (const list of activeByKey.values()) list.sort(byCreation);
     const reviewedPairs = await loadReviewedDuplicatePairs(tx);
 
-    // Identity composition (full-scope plan §4, slice P2): apply
-    // composes each row's FINAL identity — the folded-code set is
-    // derived from the brand's whole staged universe plus its
-    // ACTIVE cost records (the classification pass's set, recomputed
-    // here from the same stored components), and each existing
-    // Item's identity is its latest ACTIVE record's. The staged
-    // row's STORED configKey is authoritative (staging derived it
-    // with the sheet's profile; apply does not re-derive it).
-    const identityOfRow = (row: PricelistImportRow): IdentityComponents => {
-      const c = identityComponentsFor(
-        {
-          distributorPartCode: row.distributorPartCode,
-          normalizedMpn: row.normalizedMpn,
-          model: row.model,
-          configuration: row.configuration,
-          name: row.name,
-          section: row.section,
-          rowClass: (row.rowClass as IdentityComponents["rowClass"] | null) ?? null,
-        },
-        { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
-      );
-      return row.configKey !== null ? { ...c, configKey: row.configKey } : c;
-    };
-    const stagedUniverse = await tx.pricelistImportRow.findMany({
-      where: { batch: { vendorBrand: batch.vendorBrand, status: { notIn: ["REJECTED", "ROLLED_BACK"] } } },
-      select: {
-        distributorPartCode: true,
-        normalizedMpn: true,
-        model: true,
-        configuration: true,
-        name: true,
-        section: true,
-        rowClass: true,
-        configKey: true,
-        batch: { select: { supplierCode: true } },
-      },
-    });
-    const activeRecords = await tx.itemCostRecord.findMany({
-      where: { status: "ACTIVE" },
-      include: { item: { select: { brand: true, name: true } } },
-    });
-    const foldedCodes: Set<string> = Array.isArray(batch.foldedCodeKeys)
-      ? new Set(batch.foldedCodeKeys as string[])
-      : computeFoldedCodes([
-      ...stagedUniverse.map((r) =>
-        identityComponentsFor(
-          {
-            distributorPartCode: r.distributorPartCode,
-            normalizedMpn: r.normalizedMpn,
-            model: r.model,
-            configuration: r.configuration,
-            name: r.name,
-            section: r.section,
-            rowClass: (r.rowClass as IdentityComponents["rowClass"] | null) ?? null,
-            configKey: r.configKey,
-          },
-          { supplierCode: r.batch.supplierCode, brand: batch.vendorBrand, profile: null },
-        ),
-      ),
-      ...activeRecords
-        .filter((r) => brandInScope(r.item.brand, batch.vendorBrand))
-        .map((r) => identityComponentsForRecord(r, batch.vendorBrand)),
-      ]);
-    const itemIdentityById = new Map<string, IdentityComponents>();
-    {
-      const latestByItem = new Map<string, (typeof activeRecords)[number]>();
-      for (const rec of activeRecords) {
-        const cur = latestByItem.get(rec.itemId);
-        if (!cur || rec.createdAt.getTime() > cur.createdAt.getTime() || (rec.createdAt.getTime() === cur.createdAt.getTime() && rec.id > cur.id)) {
-          latestByItem.set(rec.itemId, rec);
-        }
-      }
-      for (const [itemId, rec] of latestByItem) {
-        itemIdentityById.set(
-          itemId,
-          identityComponentsForRecord({ ...rec, itemName: rec.item.name }, batch.vendorBrand),
-        );
-      }
-    }
-    // A record-less Item's identity is its SKU, exactly as in
-    // classification — the CONFLICT winner resolution (and the
-    // G-2 guard) must reach Items a person created by hand, not
-    // only Items carrying cost records.
-    for (const item of allItems) {
-      if (!item.sku || itemIdentityById.has(item.id)) continue;
-      itemIdentityById.set(
-        item.id,
-        identityComponentsFor(
-          { distributorPartCode: item.sku, model: null, configuration: null, name: item.name, section: null },
-          { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
-        ),
-      );
-    }
-    const brandSkuKeys = new Set<string>();
-    for (const item of allItems) {
-      if (item.sku && brandInScope(item.brand, batch.vendorBrand)) brandSkuKeys.add(normalizeMpn(item.sku));
-    }
-    /** The configuration text a cost record carries (§4.2: the full
-     * identity stays on the record): the captured field, or the
-     * section that supplied the row's stored configuration key. */
-    const effectiveConfigurationOf = (row: PricelistImportRow): string | null => {
-      if (row.configuration) return row.configuration;
-      if (row.configKey && row.section && normalizeIdentityText(row.section) === row.configKey) return row.section;
-      return null;
-    };
+    // Identity composition (full-scope plan §4, slice P2): the
+    // shared context both apply phases compose from.
+    const { identityOfRow, foldedCodes, itemIdentityById, brandSkuKeys, effectiveConfigurationOf } =
+      await composeApplyIdentities(tx, batch, allItems);
 
     const effects: JournalEffect[] = [];
     const snapshots = new Map<string, ItemSnapshot>();
@@ -1066,6 +1339,7 @@ export class PricelistApplyService {
       // (§4.2's fence).
       const rowDiscriminated = identity.configKey !== "" || modelKeyScopedIn(identity, foldedCodes);
       const attachable = hits.filter((hit) => {
+        if (hit.isOption) return false; // §8 fence (panel N1), belt-and-braces with the index build above
         if (!rowDiscriminated) return true;
         const hitIdentity = itemIdentityById.get(hit.id);
         if (!hitIdentity) return true;
@@ -1114,6 +1388,10 @@ export class PricelistApplyService {
           // G-2: never Item.defaultUnitPrice — a cost is not a price.
           defaultUnitPrice: null,
           active: true,
+          // Panel M3: the Item carries its composed identity, so a
+          // record-less state (check-price creation, or a rollback
+          // retiring its records) never loses it.
+          pricelistIdentity: storedItemIdentityOf(identity),
         },
       });
       if (sku) brandSkuKeys.add(normalizeMpn(sku));
@@ -1180,6 +1458,7 @@ export class PricelistApplyService {
             const candidates = allItems
               .filter(
                 (it) =>
+                  !it.isOption && // §8 fence (panel N1): an option Item is never an in-batch winner for a standalone row
                   brandInScope(it.brand, batch.vendorBrand) &&
                   itemIdentityById.get(it.id) !== undefined &&
                   finalKeyOf(itemIdentityById.get(it.id)!, foldedCodes) === fKey,
@@ -1339,6 +1618,10 @@ export class PricelistApplyService {
     // the Item restores the full computation for it.
     const effectTypesByItem = new Map<string, Set<string>>();
     for (const e of effects) {
+      // Option-link effects (Phase B journals only) name no single
+      // Item for the affected computation — an option Item is never
+      // catalogue-listed, so it has no §3.1.2 outcome to compute.
+      if (!("itemId" in e)) continue;
       const set = effectTypesByItem.get(e.itemId) ?? new Set<string>();
       set.add(e.type);
       effectTypesByItem.set(e.itemId, set);
@@ -1535,6 +1818,626 @@ export class PricelistApplyService {
     };
   }
 
+  /** Apply the reviewed Phase B decision set — one transaction,
+   * after the batch's Phase A apply (slice P2-O, §8 step 5). See
+   * the file header for the full act. */
+  async applyBatchPhaseB(
+    batchId: string,
+    decisions: ApplyDecisions,
+    actor: PricelistActor,
+    opts: ApplyOptions = {},
+  ): Promise<PhaseBApplyReport> {
+    requireAdmin(actor);
+    const today = opts.today ?? new Date();
+    try {
+      return await db.$transaction(
+        async (tx) => {
+          const report = await this.applyPhaseBInTx(tx, batchId, decisions, actor, today, opts);
+          if (opts.dryRun) throw new PhaseBDryRunSentinel(report);
+          return report;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 120_000, maxWait: 10_000 },
+      );
+    } catch (err) {
+      if (err instanceof PhaseBDryRunSentinel) return { ...err.report, status: "DRY_RUN" };
+      if (err instanceof ClassificationStaleError) {
+        // As at Phase A: the transaction rolled back with nothing
+        // applied; mark the batch stale in a separate transaction.
+        // The batch stays APPLIED (Phase A stands) — the remedy is
+        // named in the refusal: roll back, re-classify, re-run.
+        if (!opts.dryRun) {
+          const probe = await db.pricelistImportBatch.findUnique({
+            where: { id: batchId },
+            select: { supplierCode: true, vendorBrand: true },
+          });
+          if (probe) {
+            await db.$transaction(async (tx) => {
+              await lockPairBatchRows(tx, probe.supplierCode, probe.vendorBrand);
+              await markBatchStale(tx, batchId);
+            });
+          }
+        }
+        throw new PricelistRuleError(
+          `This list's classification is stale — ${err.limb.reason}. Nothing was applied in Phase B; the batch's Phase A apply stands. Roll the batch back, re-classify it, and run both phases again.`,
+          "batchId",
+        );
+      }
+      throw err;
+    }
+  }
+
+  private async applyPhaseBInTx(
+    tx: Tx,
+    batchId: string,
+    decisions: ApplyDecisions,
+    actor: PricelistActor,
+    today: Date,
+    opts: ApplyOptions,
+  ): Promise<PhaseBApplyReport> {
+    const probe = await tx.pricelistImportBatch.findUnique({
+      where: { id: batchId },
+      select: { supplierCode: true, vendorBrand: true },
+    });
+    if (!probe) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    await lockPairBatchRows(tx, probe.supplierCode, probe.vendorBrand);
+    const batch = await tx.pricelistImportBatch.findUniqueOrThrow({ where: { id: batchId } });
+    if (batch.status !== "APPLIED") {
+      throw new PricelistRuleError(
+        "Phase B runs after this list's Phase A apply — apply the list first, then its options.",
+        "batchId",
+      );
+    }
+    // A batch whose lineage stands retired cannot land its options
+    // either (Phase A's refusal, mirrored).
+    const ownLineage = findLineage(
+      await listPairLineages(tx, batch.supplierCode, batch.vendorBrand),
+      batch.lineageLabel,
+    );
+    if (ownLineage?.retiredAt) {
+      throw new PricelistRuleError(
+        "This list's lineage is retired — its options cannot be applied while the retirement stands. Un-retire the lineage first.",
+        "batchId",
+      );
+    }
+    const journal = (batch.applyJournal as ApplyJournal | null) ?? {};
+    if (!journal.phaseB?.review) {
+      throw new PricelistRuleError("This list has no recorded Phase B review — review its options first.", "batchId");
+    }
+    if (journal.phaseB.apply) {
+      throw new PricelistRuleError(
+        "Phase B is already applied for this list — roll the batch back before applying its options again.",
+        "batchId",
+      );
+    }
+    const phaseBReview = journal.phaseB.review;
+    if (decisionsDigest(decisions) !== phaseBReview.digest) {
+      throw new PricelistRuleError(
+        "These decisions are not the reviewed Phase B set — apply runs exactly what was reviewed. Review the changed decisions first.",
+        "decisions",
+      );
+    }
+    // Ordering guard, as at Phase A: a NEWER batch of this lineage
+    // applied after this batch's Phase A makes this batch's Phase B
+    // diff the stale one. In the normal run the lineage's latest
+    // applied IS this batch (its Phase A), and the guard passes.
+    const latestApplied = await latestAppliedBatchOfLineage(tx, batch.supplierCode, batch.vendorBrand, batch.lineageLabel);
+    if (latestApplied && latestApplied.id !== batchId && dayMs(latestApplied.listDate)! > dayMs(batch.listDate)!) {
+      throw new PricelistRuleError(
+        `A newer list in this lineage (${latestApplied.sourceFileName}) is already applied — roll it back before applying this older list's options.`,
+        "batchId",
+      );
+    }
+    const rows = await tx.pricelistImportRow.findMany({ where: { batchId } });
+    // Major B, Phase B form: the Phase B review bound the ROWS as
+    // well as its decisions — re-verify the fingerprint (recorded
+    // at the Phase B review) before any write.
+    if (rowsDigest(rows) !== phaseBReview.rowsDigest) {
+      throw new PricelistRuleError(
+        "This list changed after its Phase B review — a staged row's price, product match or dates no longer match what the reviewer saw, so no options were applied. The staged rows must match the reviewed copy before Phase B can apply.",
+        "batchId",
+      );
+    }
+    if (phaseBReview.foldedCodeKeys != null) {
+      const currentSnapshot = Array.isArray(batch.foldedCodeKeys) ? [...(batch.foldedCodeKeys as string[])].sort() : null;
+      if (JSON.stringify(currentSnapshot) !== JSON.stringify(phaseBReview.foldedCodeKeys)) {
+        throw new PricelistRuleError(
+          "This list's product identities changed after its Phase B review — the folded-code set it was classified under no longer stands, so no options were applied. Re-review the list's options before applying.",
+          "batchId",
+        );
+      }
+    }
+    if (await foldedSnapshotDivergenceMatters(tx, batch)) {
+      throw new PricelistRuleError(
+        "This list's products changed since it was reviewed — a product code that had one model now has more than one, and this list carries a row with no model that was matched on the old state, so the match can no longer be trusted and no options were applied. Re-classify the batch so the row is judged against the products as they now stand, then review it again.",
+        "batchId",
+      );
+    }
+    const orderedRows = [...rows].sort(
+      (a, b) => (a.rowNumber ?? Number.MAX_SAFE_INTEGER) - (b.rowNumber ?? Number.MAX_SAFE_INTEGER) || a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    const decisionByRow = validateDecisions(orderedRows, decisions, "B");
+
+    const allItems = await tx.item.findMany();
+    const reviewedPairs = await loadReviewedDuplicatePairs(tx);
+    const { identityOfRow, foldedCodes, itemIdentityById, brandSkuKeys, effectiveConfigurationOf } =
+      await composeApplyIdentities(tx, batch, allItems);
+
+    // The option universe: option-flagged Items by final identity —
+    // the ONLY targets a Phase B row may resolve to (§8 fence).
+    const optionItemsByFinalKey = new Map<string, Item[]>();
+    for (const item of allItems) {
+      if (!item.isOption) continue;
+      const c = itemIdentityById.get(item.id);
+      if (!c) continue;
+      const key = finalKeyOf(c, foldedCodes);
+      const list = optionItemsByFinalKey.get(key) ?? [];
+      list.push(item);
+      optionItemsByFinalKey.set(key, list);
+    }
+    const resolveOptionItemByIdentity = (row: PricelistImportRow): Item | null => {
+      const key = finalKeyOf(identityOfRow(row), foldedCodes);
+      const hits = (optionItemsByFinalKey.get(key) ?? []).filter((it) => brandInScope(it.brand, batch.vendorBrand));
+      if (hits.length > 1) {
+        throw new PricelistRuleError(
+          `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) matches more than one option product with the same identity — the duplicate option products must be resolved before this list's options can apply.`,
+          "decisions",
+        );
+      }
+      return hits[0] ?? null;
+    };
+
+    // Classification validity, the Phase B form: the three limbs
+    // scoped to this segment (see lineage.ts's SnapshotLimbOptions)
+    // — limb (i) accepts the batch's own Phase A at the lineage
+    // head, limb (ii) checks only the baseline records the Phase B
+    // rows touched (Phase A's own writes to the other baseline
+    // records are its committed business), and limb (iii) resolves
+    // option targets by composed identity, never by the G-2 name
+    // key or the raw MPN.
+    const baselineScope = new Set<string>(
+      rows
+        .filter((r) => r.optionAttach && r.matchedCostRecordId && TOUCHED_ROW_CLASSES.has(r.classification))
+        .map((r) => r.matchedCostRecordId!),
+    );
+    const limbs = await verifyApplyLimbs(tx, batch, decisions.rows, {
+      allowSelfAsPredecessor: true,
+      baselineScope,
+      optionTargetResolver: (row) => resolveOptionItemByIdentity(row)?.id ?? null,
+    });
+    if (!limbs.ok) throw new ClassificationStaleError(limbs);
+
+    const effects: JournalEffect[] = [];
+    const createdOptionItemIds: string[] = [];
+    let recordsCreated = 0;
+    let recordsSuperseded = 0;
+    let recordsRetired = 0;
+    let itemsCreated = 0;
+
+    const currentLineageRecord = async (itemId: string) =>
+      tx.itemCostRecord.findFirst({
+        where: { itemId, status: "ACTIVE", batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand } },
+        orderBy: { createdAt: "desc" },
+      });
+
+    /** A staged target of a Phase B row must be an option product:
+     * anything else means the staged classification crossed the §8
+     * fence (only possible on pre-P2-O state) — refuse, never write
+     * an option's cost onto a standalone product. */
+    const assertOptionItem = async (itemId: string | null | undefined, row: PricelistImportRow): Promise<Item> => {
+      const item = itemId ? await tx.item.findUnique({ where: { id: itemId } }) : null;
+      if (!item) {
+        throw new PricelistRuleError(
+          `Row ${row.rowNumber ?? "?"} points at a product that no longer exists — re-stage the list.`,
+          "decisions",
+        );
+      }
+      if (!item.isOption) {
+        throw new PricelistRuleError(
+          `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) was classified against a product that is not an option product — its staged classification crossed the option fence. Re-stage the list.`,
+          "decisions",
+        );
+      }
+      return item;
+    };
+
+    /** Find-or-create by composed identity among option Items: a
+     * hit is the refresh path (a later list's option row writing
+     * its new record on the standing option product); a miss
+     * creates the option Item — flagged, with NO catalogue record
+     * (an option is never listed and never published). The G-2
+     * name-key pre-create match is deliberately NOT consulted:
+     * the fence forbids an option row attaching to a standalone
+     * product that merely shares its name key. */
+    const findOrCreateOptionItem = async (row: PricelistImportRow, decision: RowDecision): Promise<Item> => {
+      const existing = resolveOptionItemByIdentity(row);
+      if (existing) return existing;
+      const create = decision.createItem;
+      if (!create) {
+        throw new PricelistRuleError(
+          `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) needs an option product — the decision must say how to create it.`,
+          "decisions",
+        );
+      }
+      const identity = identityOfRow(row);
+      const name = create.name
+        ? create.name.trim()
+        : composeItemName(identity, foldedCodes, row.name, effectiveConfigurationOf(row));
+      const kind = create.kind ?? "GOODS";
+      const unit = create.unit.trim();
+      const sku = composeItemSku(identity, foldedCodes, brandSkuKeys);
+      const created = await tx.item.create({
+        data: {
+          name,
+          brand: create.brand ?? batch.vendorBrand,
+          kind,
+          unit,
+          sku,
+          details: null,
+          // Never Item.defaultUnitPrice — a cost is not a price.
+          defaultUnitPrice: null,
+          active: true,
+          isOption: true,
+          // Panel M3: as at Phase A, the Item carries its composed
+          // identity — check-price options are record-less by
+          // design, so the snapshot is their only durable identity.
+          pricelistIdentity: storedItemIdentityOf(identity),
+        },
+      });
+      if (sku) brandSkuKeys.add(normalizeMpn(sku));
+      itemIdentityById.set(created.id, identity);
+      const key = finalKeyOf(identity, foldedCodes);
+      const list = optionItemsByFinalKey.get(key) ?? [];
+      list.push(created);
+      optionItemsByFinalKey.set(key, list);
+      allItems.push(created);
+      itemsCreated += 1;
+      createdOptionItemIds.push(created.id);
+      effects.push({ type: "item-created", itemId: created.id });
+      // G-3: flag near-name duplicates on the create audit, as at
+      // Phase A (mirrors resolveOrCreateItem's shape).
+      const near = await findDuplicateNames(tx, "item", created.name, created.id);
+      const flagged = near.filter((m) => !reviewedPairs.has(duplicatePairKey(created.id, m.id)));
+      await writeAudit(tx, {
+        userId: actor.id,
+        entityType: "Item",
+        entityId: created.id,
+        action: "create",
+        after: {
+          ...created,
+          ...(flagged.length
+            ? {
+                possibleDuplicateOf: flagged.map((m) => ({ id: m.id, name: m.name })),
+                possibleDuplicateSource: { ingestionBatchId: batchId },
+              }
+            : {}),
+        },
+      });
+      return created;
+    };
+
+    const resolveTargetItem = async (row: PricelistImportRow, decision: RowDecision): Promise<Item> => {
+      switch (row.classification) {
+        case "MATCHED_CHANGED":
+        case "DATES_ONLY":
+        case "REMOVED":
+          return assertOptionItem(row.matchedItemId, row);
+        case "SUGGESTED_MATCH":
+          return assertOptionItem(decision.attachToItemId, row);
+        case "NEAR_MATCH":
+          return decision.attachToItemId
+            ? assertOptionItem(decision.attachToItemId, row)
+            : findOrCreateOptionItem(row, decision);
+        case "CANDIDATE":
+          return findOrCreateOptionItem(row, decision);
+        case "CONFLICT": {
+          // Cross-source winner: the staged match. In-batch winner:
+          // find-or-create resolves by the row's own composed
+          // identity among option Items, exactly as staging would
+          // have matched it — never a sibling sharing its code.
+          if (row.matchedItemId) return assertOptionItem(row.matchedItemId, row);
+          return findOrCreateOptionItem(row, decision);
+        }
+        default:
+          throw new PricelistRuleError(`Row ${row.rowNumber ?? "?"} cannot be applied (class ${row.classification}).`, "decisions");
+      }
+    };
+
+    let processed = 0;
+    for (const row of orderedRows) {
+      if (!row.optionAttach) continue;
+      const decision = decisionByRow.get(row.id);
+      if (!decision || decision.action !== "apply") continue;
+      if (row.classification === "MATCHED_UNCHANGED" || row.classification === "REJECTED") {
+        processed += 1;
+        continue;
+      }
+      const item = await resolveTargetItem(row, decision);
+      if (row.classification === "DATES_ONLY") {
+        // H-M7, mirrored: a dates-only row re-dates ITS OWN matched
+        // record — never the pair's latest by substitution.
+        let current = await currentLineageRecord(item.id);
+        if (row.matchedCostRecordId) {
+          const matched = await tx.itemCostRecord.findUnique({ where: { id: row.matchedCostRecordId } });
+          if (matched && matched.status === "ACTIVE") {
+            current = matched;
+          } else if (matched) {
+            const inBatch = await tx.itemCostRecord.findFirst({ where: { itemId: item.id, batchId } });
+            if (inBatch) {
+              await writeAudit(tx, {
+                userId: actor.id,
+                entityType: "PricelistImportRow",
+                entityId: row.id,
+                action: "update",
+                before: { recordId: matched.id, status: matched.status },
+                after: { recordId: inBatch.id, note: "matched record superseded inside this apply; dates-only no-op" },
+              });
+              processed += 1;
+              continue;
+            }
+            throw new PricelistRuleError(
+              "A dates-only row's cost record is no longer the active one — the list changed since staging. Re-stage before applying.",
+              "batchId",
+            );
+          }
+        }
+        if (!current) {
+          throw new PricelistRuleError(
+            "A dates-only row's cost record is no longer the active one — the list changed since staging. Re-stage before applying.",
+            "batchId",
+          );
+        }
+        effects.push({
+          type: "record-dates",
+          recordId: current.id,
+          itemId: item.id,
+          priorQuoteDate: current.quoteDate?.toISOString() ?? null,
+          priorValidUntil: current.validUntil?.toISOString() ?? null,
+        });
+        await tx.itemCostRecord.update({
+          where: { id: current.id },
+          data: { quoteDate: row.quoteDate, validUntil: row.validUntil },
+        });
+      } else if (row.classification === "REMOVED") {
+        // H-M7, mirrored: a REMOVED row retires ITS OWN matched
+        // record; a record already superseded inside this same
+        // apply means the removal has in effect already happened.
+        if (row.matchedCostRecordId) {
+          const matched = await tx.itemCostRecord.findUnique({ where: { id: row.matchedCostRecordId } });
+          if (matched && matched.status === "ACTIVE") {
+            await tx.itemCostRecord.update({ where: { id: matched.id }, data: { status: "RETIRED" } });
+            effects.push({ type: "record-retired", recordId: matched.id, itemId: item.id, priorStatus: "ACTIVE" });
+            recordsRetired += 1;
+          }
+        } else {
+          const current = await currentLineageRecord(item.id);
+          if (current) {
+            await tx.itemCostRecord.update({ where: { id: current.id }, data: { status: "RETIRED" } });
+            effects.push({ type: "record-retired", recordId: current.id, itemId: item.id, priorStatus: "ACTIVE" });
+            recordsRetired += 1;
+          }
+        }
+      } else {
+        // Record-writing classes: MATCHED_CHANGED, SUGGESTED_MATCH,
+        // NEAR_MATCH, CANDIDATE, CONFLICT — the Phase A shape minus
+        // the catalogue phase (an option has no catalogue record to
+        // attach, flag or demote) and minus firm (Phase B decisions
+        // cannot carry it; validateDecisions refuses it).
+        const current = await currentLineageRecord(item.id);
+        if (current) {
+          await tx.itemCostRecord.update({ where: { id: current.id }, data: { status: "SUPERSEDED" } });
+          effects.push({ type: "record-superseded", recordId: current.id, itemId: item.id, priorStatus: "ACTIVE" });
+          recordsSuperseded += 1;
+        }
+        if (row.dp !== null) {
+          const created = await tx.itemCostRecord.create({
+            data: {
+              itemId: item.id,
+              batchId,
+              supplierCode: batch.supplierCode,
+              distributorPartCode: row.distributorPartCode,
+              normalizedMpn: row.normalizedMpn ?? "",
+              // §4.2: the full composed identity stays on the record.
+              model: row.model,
+              configuration: effectiveConfigurationOf(row),
+              rowClass: row.rowClass,
+              dp: row.dp,
+              vatIncluded: row.vatIncluded,
+              vatUnsure: row.vatUnsure,
+              stockRemark: row.stockRemark,
+              orderBasis: row.orderBasis,
+              leadTimeDays: row.leadTimeDays,
+              quoteDate: row.quoteDate,
+              validUntil: row.validUntil,
+              status: "ACTIVE",
+              createdById: actor.id,
+            },
+          });
+          effects.push({ type: "record-created", recordId: created.id, itemId: item.id });
+          recordsCreated += 1;
+        }
+        // An unpriced (check-price) option row creates its Item and
+        // its links with no record — no priced record until priced
+        // (§9.7's check-price reading).
+      }
+      processed += 1;
+      if (opts.failAfterEffects !== undefined && processed >= opts.failAfterEffects) {
+        throw new Error(`Fault injected after ${processed} row effect(s) (AT-A1 test seam).`);
+      }
+    }
+
+    // Links (§8 step 5): created ONLY by the apply that CREATES the
+    // option Item, so every link of an option lives in its creating
+    // batch's Phase B segment (§8.1). Derivation reads the pair's
+    // STAGED rows: every occurrence of the option's identity — in
+    // whatever batch of the pair, applied or merely staged —
+    // contributes its own sheet's unit rows, so one option product
+    // carried on five sheets links to all five sheets' units from
+    // the one creating apply, and a link points forward across
+    // batches because Phase B runs after every Phase A. Only
+    // APPLIED batches take part in the derivation: a batch whose
+    // Phase A has not applied has no unit Items to link to (its
+    // units do not exist yet), and a rolled-back batch's units are
+    // retired — links derive from the units that actually stand.
+    // (A unit applied after this Phase B simply never gains links
+    // from an option created earlier — the §8 corollary.) A unit
+    // whose Item cannot be resolved (its identity is ambiguous) is
+    // named in the report as unresolved — never guessed
+    // (§11 MAKE-SURE).
+    const unresolvedLinks: UnresolvedLink[] = [];
+    let linksCreated = 0;
+    if (createdOptionItemIds.length) {
+      const pairRows = await tx.pricelistImportRow.findMany({
+        where: {
+          batch: {
+            supplierCode: batch.supplierCode,
+            vendorBrand: batch.vendorBrand,
+            status: "APPLIED",
+          },
+        },
+        orderBy: [{ rowNumber: "asc" }, { createdAt: "asc" }],
+      });
+      const occurrencesByKey = new Map<string, PricelistImportRow[]>();
+      const rowsByBatch = new Map<string, PricelistImportRow[]>();
+      for (const r of pairRows) {
+        const ofBatch = rowsByBatch.get(r.batchId) ?? [];
+        ofBatch.push(r);
+        rowsByBatch.set(r.batchId, ofBatch);
+        if (!r.optionAttach) continue;
+        const key = finalKeyOf(identityOfRow(r), foldedCodes);
+        const list = occurrencesByKey.get(key) ?? [];
+        list.push(r);
+        occurrencesByKey.set(key, list);
+      }
+      const unitItemsByFinalKey = new Map<string, Item[]>();
+      for (const item of allItems) {
+        if (item.isOption) continue;
+        const c = itemIdentityById.get(item.id);
+        if (!c) continue;
+        const key = finalKeyOf(c, foldedCodes);
+        const list = unitItemsByFinalKey.get(key) ?? [];
+        list.push(item);
+        unitItemsByFinalKey.set(key, list);
+      }
+      const itemById = new Map(allItems.map((it) => [it.id, it]));
+      const existingLinks = await tx.itemOptionLink.findMany({
+        where: { optionItemId: { in: createdOptionItemIds }, voidedAt: null },
+        select: { optionItemId: true, unitItemId: true },
+      });
+      const linkedPairs = new Set(existingLinks.map((l) => `${l.optionItemId}|${l.unitItemId}`));
+      for (const optionItemId of createdOptionItemIds) {
+        const key = finalKeyOf(itemIdentityById.get(optionItemId)!, foldedCodes);
+        const occurrences = occurrencesByKey.get(key) ?? [];
+        const seenUnits = new Set<string>();
+        for (const occurrence of occurrences) {
+          const sheetRows = rowsByBatch.get(occurrence.batchId) ?? [];
+          const unitRows = sheetRows.filter(
+            (r) =>
+              r.rowClass === "unit" &&
+              ((r.rowNumber !== null && r.classification !== "REJECTED") ||
+                (r.rowNumber === null && r.classification === "REMOVED")),
+          );
+          for (const unitRow of unitRows) {
+            let unitItem: Item | null = null;
+            const hits = (unitItemsByFinalKey.get(finalKeyOf(identityOfRow(unitRow), foldedCodes)) ?? []).filter((it) =>
+              brandInScope(it.brand, batch.vendorBrand),
+            );
+            if (hits.length === 1) {
+              unitItem = hits[0]!;
+            } else if (hits.length === 0 && unitRow.matchedItemId) {
+              // The row's staged match names the unit directly —
+              // the route for a unit whose record has since
+              // retired (a REMOVED unit row) or which never carried
+              // a record of this pair.
+              const named = itemById.get(unitRow.matchedItemId) ?? null;
+              if (named && !named.isOption) unitItem = named;
+            }
+            if (!unitItem) {
+              unresolvedLinks.push({
+                optionItemId,
+                unitRowId: unitRow.id,
+                unitName: unitRow.name,
+                unitCode: unitRow.distributorPartCode,
+              });
+              continue;
+            }
+            if (seenUnits.has(unitItem.id)) continue;
+            seenUnits.add(unitItem.id);
+            const pairKey = `${optionItemId}|${unitItem.id}`;
+            if (linkedPairs.has(pairKey)) continue;
+            const link = await tx.itemOptionLink.create({
+              data: {
+                optionItemId,
+                unitItemId: unitItem.id,
+                batchId,
+                note: occurrence.section,
+                createdById: actor.id,
+              },
+            });
+            linkedPairs.add(pairKey);
+            effects.push({ type: "option-link-created", linkId: link.id, optionItemId, unitItemId: unitItem.id });
+            linksCreated += 1;
+          }
+        }
+      }
+    }
+
+    const appliedAt = new Date();
+    const nextJournal: ApplyJournal = {
+      ...journal,
+      phaseB: {
+        ...(journal.phaseB ?? {}),
+        apply: {
+          appliedById: actor.id,
+          appliedAt: appliedAt.toISOString(),
+          effects,
+          linksCreated,
+          unresolvedLinks,
+        },
+      },
+    };
+    await tx.pricelistImportBatch.update({
+      where: { id: batchId },
+      // A successful Phase B apply is the batch's last word: if an
+      // earlier Phase B attempt's stale catch (or a neighbour's
+      // apply) marked the batch classification-stale, the mark has
+      // done its work once this apply's limbs have verified the
+      // state — clear it, so a fully-applied batch does not report
+      // stale forever (panel scenario 7).
+      data: { applyJournal: nextJournal as Prisma.InputJsonValue, classificationStale: false },
+    });
+    await writeAudit(tx, {
+      userId: actor.id,
+      entityType: "PricelistImportBatch",
+      entityId: batchId,
+      action: "update",
+      before: { status: "APPLIED" },
+      after: {
+        status: "APPLIED",
+        phaseB: "APPLIED",
+        recordsCreated,
+        recordsSuperseded,
+        recordsRetired,
+        itemsCreated,
+        linksCreated,
+        unresolvedLinks: unresolvedLinks.length,
+      },
+    });
+    // The stale-marking pass, as at Phase A: this apply changed the
+    // pair's state (option records written), so the pair's other
+    // pending batches are re-evaluated against the limbs.
+    await refreshStaleMarkings(tx, batch.supplierCode, batch.vendorBrand, batchId);
+    return {
+      batchId,
+      status: "PHASE_B_APPLIED",
+      recordsCreated,
+      recordsSuperseded,
+      recordsRetired,
+      itemsCreated,
+      linksCreated,
+      unresolvedLinks,
+    };
+  }
+
   /** Roll back an APPLIED batch (§3.1.1(b)): reverse the journal's
    * effects in reverse order, in one transaction. Data-preserving —
    * records change status, Items stay, notes stand. */
@@ -1594,7 +2497,16 @@ export class PricelistApplyService {
         }
 
         const today = new Date();
-        const effects = journal.apply.effects;
+        // §8.1 (slice P2-O): the batch's Phase B segment reverses
+        // BEFORE its Phase A segment. The combined effect stream
+        // is chronological (Phase A effects, then Phase B effects)
+        // and the reversal below walks it in reverse, so the Phase
+        // B effects unwind first. Links belong to the option's own
+        // batch journal — this combined stream is the only place
+        // they reverse, so rolling back a UNIT batch (whose journal
+        // holds no link effects) never touches a link, and rolling
+        // back every batch voids every link the pass created.
+        const effects: JournalEffect[] = [...journal.apply.effects, ...(journal.phaseB?.apply?.effects ?? [])];
         // The journal-restore fence. Reversing this batch
         // re-activates the records it superseded or retired and
         // restores the dates it re-dated; under the pair-wide
@@ -1760,12 +2672,67 @@ export class PricelistApplyService {
               await tx.itemCostRecord.update({ where: { id: effect.recordId }, data: { status: "RETIRED" } });
               break;
             case "record-superseded":
-            case "record-retired":
+            case "record-retired": {
+              let status = effect.priorStatus as "ACTIVE" | "SUPERSEDED" | "RETIRED";
+              if (status === "ACTIVE") {
+                // Order-independence guard (panel M1): restoring
+                // this record to ACTIVE is right only while the
+                // batch that wrote it still stands applied. If
+                // that batch was itself rolled back first — a
+                // cross-batch interleave the prescribed reverse
+                // unwind order avoids, reachable through a person's
+                // cross-lineage attach — restoring ACTIVE would
+                // resurrect a dead batch's record: the Item would
+                // carry a live price from a list that no longer
+                // stands. The record retires instead.
+                const prior = await tx.itemCostRecord.findUnique({
+                  where: { id: effect.recordId },
+                  select: { batchId: true },
+                });
+                if (prior) {
+                  const owner = await tx.pricelistImportBatch.findUnique({
+                    where: { id: prior.batchId },
+                    select: { status: true },
+                  });
+                  if (owner && owner.status !== "APPLIED") status = "RETIRED";
+                }
+              }
               await tx.itemCostRecord.update({
                 where: { id: effect.recordId },
-                data: { status: effect.priorStatus as "ACTIVE" | "SUPERSEDED" | "RETIRED" },
+                data: { status },
               });
               break;
+            }
+            case "option-link-created": {
+              // §8.1: the link is VOIDED — marked void with this
+              // rollback as its audit reference — never deleted, so
+              // the record of what was linked survives the unwind.
+              const link = await tx.itemOptionLink.findUnique({ where: { id: effect.linkId } });
+              if (!link) {
+                warnings.push("An option link this list created no longer exists — nothing to void there.");
+                break;
+              }
+              if (!link.voidedAt) {
+                const voidedAt = new Date();
+                const updated = await tx.itemOptionLink.update({
+                  where: { id: link.id },
+                  data: { voidedAt, voidedById: actor.id },
+                });
+                await writeAudit(tx, {
+                  userId: actor.id,
+                  entityType: "ItemOptionLink",
+                  entityId: link.id,
+                  action: "update",
+                  before: { voidedAt: null },
+                  after: {
+                    voidedAt: updated.voidedAt?.toISOString() ?? null,
+                    voidedById: actor.id,
+                    rollbackOfBatchId: batchId,
+                  },
+                });
+              }
+              break;
+            }
             case "item-created":
             case "note":
               // Person-created Items are NOT deleted (§3.1.1(b)); they

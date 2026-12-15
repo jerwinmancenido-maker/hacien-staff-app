@@ -25,6 +25,7 @@ function item(overrides: Partial<MatchableItem> = {}): MatchableItem {
     kind: "GOODS",
     unit: "pc",
     active: true,
+    isOption: false,
     createdAt: new Date(2026, 0, seq),
     ...overrides,
   };
@@ -68,6 +69,7 @@ function record(overrides: Partial<ExistingRecord> = {}): ExistingRecord {
     itemId: "item-1",
     itemName: "Widget",
     itemBrand: "Canon",
+    itemIsOption: false,
     batchId: "batch-prev",
     supplierCode: "CANON-PH",
     normalizedMpn: "PART1",
