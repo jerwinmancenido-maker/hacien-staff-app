@@ -26,23 +26,40 @@
 //
 // The pre-publish fence (§8.1): this act REFUSES any Item whose
 // catalogue record is in the published state (publishedAt set —
-// the catalogue's own published fact, hidden or not). It is a
-// rollback tool, not a catalogue tool: inside the fence the
-// refusal can never bite, because nothing the pass created is
+// the plan's own definition of "catalogue-published" for P2-X;
+// §8.1's "has been published" sentence fences rollback-all's
+// availability as a programme decision, not this act's predicate).
+// It is a rollback tool, not a catalogue tool: inside the fence
+// the refusal can never bite, because nothing the pass created is
 // published; outside it, the refusal is the guard. Post-publish
 // recovery is a plan amendment, never this act. The 73 option
 // Items carry no catalogue record, so the refusal can only ever
 // concern the 818 — an option Item inactivates cleanly.
 //
+// The fence is concurrency-honest: the act locks the named Item
+// rows AND their catalogue entry rows (Item first, then catalogue
+// entry — the order setItemActiveWithReport established) before
+// reading either, so a publish racing the act serialises against
+// it: publish takes the same catalogue row lock, and whichever
+// act commits second sees the other's committed state — the
+// publish refuses an inactive Item, the act refuses a published
+// one. Neither can slip past the other.
+//
 // The act is all-or-nothing: the named set is validated whole
 // (every id exists, none published) inside the transaction before
 // any Item is written, so a refused act leaves the set exactly as
-// it stood. An Item already inactive is not an error — it is
-// reported back as already-inactive and takes no second audit row
-// (no change happened); the completion checklist can be re-run
-// against its own output safely. Duplicate ids in the caller's
-// set are folded to one entry each.
+// it stood — and a mixed refusal names every cause at once, so
+// the operator fixes the set in one pass. An Item already
+// inactive is not an error — it is reported back as
+// already-inactive and takes no second audit row (no change
+// happened); the completion checklist can be re-run against its
+// own output safely. Duplicate ids in the caller's set are folded
+// to one entry each, and ids are trimmed (the set is hand-carried
+// from the incident report; stray padding must not fail it). One
+// act id stamps every audit row the act writes, so the trail
+// reconstructs the run, not just the rows.
 
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { writeAudit } from "../audit";
 import { can } from "../permissions";
@@ -76,6 +93,8 @@ class InactivationDryRunSentinel extends Error {
 
 export interface InactivateItemsResult {
   status: "INACTIVATED" | "DRY_RUN";
+  /** This run's act id — stamped on every audit row it wrote. */
+  actId: string;
   /** Items this act set inactive, in the caller's set order. */
   inactivatedItemIds: string[];
   /** Items in the set that already stood inactive — untouched,
@@ -103,10 +122,11 @@ export class PricelistInactivationService {
     if (cleanReason.length > MAX_REASON_CHARS) {
       throw new PricelistRuleError(`The reason is too long (${cleanReason.length} characters; the limit is ${MAX_REASON_CHARS}).`, "reason");
     }
-    const ids = [...new Set(itemIds)];
+    const ids = [...new Set(itemIds.map((id) => (typeof id === "string" ? id.trim() : id)).filter((id) => id !== ""))];
     if (ids.length === 0) {
       throw new PricelistRuleError("No items were named — the act needs the rollback's named set of items.", "items");
     }
+    const actId = randomUUID();
     try {
       return await db.$transaction(async (tx: Tx) => {
         // Serialise against a second run of the act (and any other
@@ -116,12 +136,12 @@ export class PricelistInactivationService {
           SELECT \`id\` FROM \`Item\` WHERE \`id\` IN (${Prisma.join(ids)}) ORDER BY \`id\` FOR UPDATE`;
         const foundIds = new Set(locked.map((r) => r.id));
         const missing = ids.filter((id) => !foundIds.has(id));
-        if (missing.length > 0) {
-          throw new PricelistRuleError(
-            `The set names ${missing.length} item(s) that do not exist: ${missing.join(", ")}. Nothing was inactivated — correct the set and run the act again.`,
-            "items",
-          );
-        }
+        // The fence's second lock (see the header): the named
+        // Items' catalogue entry rows, in id order, BEFORE the
+        // published state is read — a racing publish holds or
+        // waits on these same rows.
+        await tx.$queryRaw<{ id: string }[]>`
+          SELECT \`id\` FROM \`StoreCatalogueItem\` WHERE \`itemId\` IN (${Prisma.join(ids)}) ORDER BY \`id\` FOR UPDATE`;
         const items = await tx.item.findMany({
           where: { id: { in: ids } },
           select: {
@@ -133,15 +153,27 @@ export class PricelistInactivationService {
         });
         const byId = new Map(items.map((it) => [it.id, it]));
         // The pre-publish fence: a published catalogue record
-        // refuses the act for the whole set (§8.1).
+        // refuses the act for the whole set (§8.1). Both refusal
+        // causes are gathered before throwing, so one refusal
+        // names everything wrong with the set.
         const published = ids
+          .filter((id) => byId.has(id))
           .map((id) => byId.get(id)!)
           .filter((it) => it.storeCatalogueItem?.publishedAt != null);
-        if (published.length > 0) {
+        if (missing.length > 0 || published.length > 0) {
+          const parts: string[] = [];
+          if (missing.length > 0) {
+            parts.push(`the set names ${missing.length} item(s) that do not exist: ${missing.join(", ")}`);
+          }
+          if (published.length > 0) {
+            parts.push(
+              `this act is a rollback tool, not a catalogue tool — it refuses published products. ` +
+                `Published in the set: ${published.map((it) => `${it.name} (${it.id})`).join(", ")}`,
+            );
+          }
           throw new PricelistRuleError(
-            `This act is a rollback tool, not a catalogue tool — it refuses published products. ` +
-              `Published in the set: ${published.map((it) => `${it.name} (${it.id})`).join(", ")}. ` +
-              `Nothing was inactivated; post-publish recovery is a separate, reviewed decision.`,
+            `Nothing was inactivated — ${parts.join("; ")}. Correct the set and run the act again` +
+              (published.length > 0 ? "; post-publish recovery is a separate, reviewed decision." : "."),
             "items",
           );
         }
@@ -160,16 +192,22 @@ export class PricelistInactivationService {
             entityId: id,
             action: "update",
             // Stored as given: the before/after pair IS the diff
-            // (the two act keys exist only on the after side, as
-            // the record of the act and its reason).
+            // (the act keys exist only on the after side, as the
+            // record of the act, its run, and its reason).
             diff: false,
             before: { active: true },
-            after: { active: false, inactivationReason: cleanReason, inactivationAct: "pricelist-rollback-completion" },
+            after: {
+              active: false,
+              inactivationReason: cleanReason,
+              inactivationAct: "pricelist-rollback-completion",
+              inactivationActId: actId,
+            },
           });
           inactivatedItemIds.push(id);
         }
         const report: InactivateItemsResult = {
           status: "INACTIVATED",
+          actId,
           inactivatedItemIds,
           alreadyInactiveItemIds,
           reason: cleanReason,

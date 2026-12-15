@@ -133,6 +133,7 @@ describe.skipIf(!hasDb)("pricelist P2-X — the rollback-completion inactivation
         active: false,
         inactivationReason: REASON,
         inactivationAct: "pricelist-rollback-completion",
+        inactivationActId: report.actId,
       });
     }
   });
@@ -356,5 +357,113 @@ describe.skipIf(!hasDb)("pricelist P2-X — inactivated Items exit the ACTIVE-on
     });
     expect(fresh.id).not.toBe(optionItem.id);
     expect(fresh.active).toBe(true);
+  });
+});
+
+describe.skipIf(!hasDb)("pricelist P2-X — the fence under concurrency, and the plan's definition", () => {
+  const makeItem = async () => {
+    const t = tag();
+    return db.item.create({
+      data: { sku: `P2X2-${t}`, name: `P2X fence item ${t}`, kind: "GOODS", unit: "unit", brand: "Dell" },
+    });
+  };
+  const makeCatalogueRecord = async (itemId: string, extra: { publishedAt?: Date } = {}) => {
+    return db.storeCatalogueItem.create({
+      data: {
+        itemId,
+        shelf: "PRODUCTS",
+        showOnWebsite: true,
+        ...(extra.publishedAt ? { publishedAt: extra.publishedAt, everPublished: true } : {}),
+      },
+    });
+  };
+
+  it("serialises against a racing publish: whichever commits second sees the other's state — the act refuses", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const rec = await makeCatalogueRecord(item.id);
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((r) => {
+      releaseGate = r;
+    });
+    let lockedResolve!: () => void;
+    const locked = new Promise<void>((r) => {
+      lockedResolve = r;
+    });
+    // An external transaction takes the catalogue row lock and sets
+    // publishedAt, holding both uncommitted — a publish in flight.
+    const external = db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT \`id\` FROM \`StoreCatalogueItem\` WHERE \`id\` = ${rec.id} FOR UPDATE`;
+        await tx.storeCatalogueItem.update({ where: { id: rec.id }, data: { publishedAt: new Date() } });
+        lockedResolve();
+        await gate;
+      },
+      { timeout: 30_000 },
+    );
+    await locked;
+    const actPromise = pricelistInactivation.inactivateItems([item.id], "race pin", admin);
+    // Let the act reach the catalogue lock (pre-fix it would read
+    // the uncommitted-invisible publishedAt as null and commit —
+    // this pin fails there), then let the publish commit land.
+    await new Promise((r) => setTimeout(r, 500));
+    releaseGate();
+    await external;
+    await expect(actPromise).rejects.toThrow(/published/);
+    const after = await db.item.findUnique({ where: { id: item.id } });
+    expect(after?.active).toBe(true);
+  });
+
+  it("a published-then-unpublished Item inactivates cleanly — §8.1 defines the act's predicate as the published STATE", async () => {
+    // §8.1: '"Catalogue-published" in P2-X means the Item's
+    // catalogue record is in the published state'. The "has been
+    // published" sentence fences rollback-all's availability (a
+    // programme decision), not this act's per-Item predicate — an
+    // everPublished record that does not now stand published is
+    // outside the refusal, by the plan's own definition.
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const rec = await makeCatalogueRecord(item.id);
+    await db.storeCatalogueItem.update({ where: { id: rec.id }, data: { publishedAt: null, everPublished: true } });
+    const result = await pricelistInactivation.inactivateItems([item.id], "unpublished before the act", admin);
+    expect(result.inactivatedItemIds).toEqual([item.id]);
+  });
+
+  it("a mixed refusal names every cause at once — missing ids AND the published Item", async () => {
+    const admin = await makeUser("costs");
+    const publishedItem = await makeItem();
+    await makeCatalogueRecord(publishedItem.id, { publishedAt: new Date() });
+    const ghost = `missing-${tag()}`;
+    await expect(pricelistInactivation.inactivateItems([ghost, publishedItem.id], "mixed set", admin)).rejects.toThrow(
+      /do not exist/,
+    );
+    await expect(pricelistInactivation.inactivateItems([ghost, publishedItem.id], "mixed set", admin)).rejects.toThrow(
+      /Published in the set/,
+    );
+    const after = await db.item.findUnique({ where: { id: publishedItem.id } });
+    expect(after?.active).toBe(true);
+  });
+
+  it("whitespace-padded ids are trimmed — the hand-carried set does not fail on padding", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    const result = await pricelistInactivation.inactivateItems([`  ${item.id} `], "padded set", admin);
+    expect(result.inactivatedItemIds).toEqual([item.id]);
+  });
+
+  it("one act id stamps every audit row of the run, and the result carries it", async () => {
+    const admin = await makeUser("costs");
+    const a = await makeItem();
+    const b = await makeItem();
+    const result = await pricelistInactivation.inactivateItems([a.id, b.id], "act id pin", admin);
+    expect(result.actId).toBeTruthy();
+    const rows = await db.auditLog.findMany({ where: { entityId: { in: [a.id, b.id] } } });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect((row.after as { inactivationActId?: string }).inactivationActId).toBe(result.actId);
+    }
+    const c = await makeItem();
+    const second = await pricelistInactivation.inactivateItems([c.id], "act id pin", admin);
+    expect(second.actId).not.toBe(result.actId);
   });
 });
