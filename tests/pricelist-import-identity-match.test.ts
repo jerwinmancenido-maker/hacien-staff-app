@@ -320,7 +320,7 @@ describe("folded scoping gates the model rules (§4.1.1)", () => {
   });
 
   it("a configured successor still matches its pre-P2 record — configuration never captured is unknown, not none (H-M3)", () => {
-    const item = { id: "item-1", brand: "Canon", name: "Widget", active: true, sku: "PART-1", createdAt: Q };
+    const item = { id: "item-1", brand: "Canon", name: "Widget", active: true, sku: "PART-1", kind: "GOODS" as const, unit: "pc", createdAt: Q };
     const preP2 = record({ itemId: item.id }); // configuration/rowClass/model all NULL by default
     const out = classifyRows({
       ...BASE,
