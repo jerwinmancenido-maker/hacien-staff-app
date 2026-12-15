@@ -27,6 +27,15 @@
  * super-header rows, and a data row whose name cell is covered by a
  * merge with the row above continues that row's name, flagged (§3.6).
  *
+ * Slice P3-F (classification report divergences F1/F2): where the
+ * profile declares it, a band's super-header first cell carries the
+ * block's title as the block's section (the ACC sheets' first
+ * block), and a configurator unit block's speed-licence row
+ * supplies the block's model to the block's unit row (the (SL)
+ * multi-model sheets) — both captures are the plan §4.1.1 identity
+ * design, pinned against the real workbooks in
+ * tests/pricelist-import-p3f-real-files.test.ts.
+ *
  * Imported text is untrusted data. It is stored verbatim at staging;
  * neutralisation (formula-leading characters, HTML) happens in the
  * report formatter, the one output surface B2 owns (AT-I2).
@@ -36,7 +45,7 @@ import { Prisma } from "@prisma/client";
 import { resolveImportLimits, type PricelistImportLimits } from "../import-limits";
 import { PricelistRuleError } from "../errors";
 import { readSheet, type SheetSelection } from "./xlsx";
-import { getLayoutProfile, modelFromSheetTitle, type LayoutProfileId, type RowClass } from "./profiles";
+import { getLayoutProfile, modelFromSheetTitle, sectionMatchesLabels, type LayoutProfileId, type RowClass } from "./profiles";
 
 export type PricelistField =
   | "partCode"
@@ -826,6 +835,76 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
    * belongs to the new band's block (set in the gap just before
    * the band) or was the previous band's (does not carry over). */
   let sectionSetInGap = false;
+  /** Slice P3-F (classification report divergence F1): the block
+   * title a band's LOCAL super-header carries in its first cell,
+   * where the profile declares that layout (profiles.ts —
+   * superHeaderCarriesBlockTitle). On the Canon ACC sheets the
+   * first block's title row doubles as the band's tier row
+   * ("Hardware Accessories" beside the tier labels), so no
+   * lone-cell section row ever opens that block; without this
+   * capture the block's rows staged section-less and defaulted
+   * to unit class. The title must be a title, not header
+   * vocabulary: a cell that normalises to a field header (a
+   * merged "Model" super-header cell), carries a tier word, is
+   * price-label text, or is a bare number/date is not a block
+   * title and captures nothing. */
+  const superHeaderTitleOf = (superRow: string[] | null): string | null => {
+    if (!profile?.superHeaderCarriesBlockTitle || !superRow) return null;
+    const text = (superRow[0] ?? "").trim();
+    if (text === "" || text.length > 191) return null;
+    const norm = normalizeHeader(text);
+    if (norm === "") return null;
+    if (Object.values(HEADER_ALIASES).some((aliases) => aliases.includes(norm))) return null;
+    if (TIER_WORD.test(norm)) return null;
+    if (isPriceLikeHeader(norm) || isGenericPriceText(norm)) return null;
+    if (/^[\d\s,./-]+$/.test(text)) return null;
+    return text;
+  };
+  // The first band's own super-header title opens the first
+  // block, exactly as a lone-cell title in the gap would.
+  section = superHeaderTitleOf(firstBandSuper);
+  /** Slice P3-F (classification report divergence F2): the
+   * per-block model of a configurator unit block. On the
+   * multi-model (SL) sheets one Mercury code covers several
+   * speed models; the sheet separates the models by block, and
+   * the block's speed-licence row names the block's model
+   * ("imageFORCE C611 License/E AS") — text the parser did not
+   * capture, so every block's unit row carried the shared
+   * sheet-title model and the models composed as ONE identity
+   * at several prices (§4.1.1: they compose apart on model +
+   * configuration). The block state below tracks one unit block
+   * (opened by a lone-cell row matching the profile's unit
+   * section labels, closed by any other section row, a total
+   * row, or a band adoption): the block's first data row is its
+   * unit row (the Canon configurator block always opens with
+   * the main unit), and when the block's speed-licence row is
+   * read, its model is applied to that unit row. A block with
+   * no speed-licence row declares no model — the unit row
+   * keeps the sheet-title model, the verifiable fallback. */
+  let blockOpen = false;
+  let blockUnitRow: ParsedRow | null = null;
+  let blockLicenceSeen = false;
+  const closeBlock = () => {
+    blockOpen = false;
+    blockUnitRow = null;
+    blockLicenceSeen = false;
+  };
+  /** The model a speed-licence row's name declares: the text
+   * before the licence word, minus the leading brand token
+   * ("imageFORCE 4025 LICENSE/E AS" → "4025"; "imageFORCE C611
+   * License/E AS" → "C611"). A name whose pre-licence text is
+   * the brand alone, or whose remainder carries no digit or is
+   * over-long, declares nothing. */
+  const licenceModelOf = (nameText: string | null): string | null => {
+    if (nameText === null) return null;
+    const match = /^(.*?)\b(?:license|licence)\b/i.exec(nameText);
+    if (!match) return null;
+    const tokens = match[1]!.trim().split(/\s+/).filter((t) => t !== "");
+    if (tokens.length < 2) return null;
+    const model = tokens.slice(1).join(" ");
+    if (model.length > 30 || !/\d/.test(model)) return null;
+    return model;
+  };
   /** §3.3's adoption test for a candidate band. A band with the
    * SAME resolved mapping as the current one adopts on the first
    * following row that parses (name present — a §3.6 name-column
@@ -1000,7 +1079,18 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       // the section every following row inherits.
       if (TOTAL_LABEL.test(text)) {
         totalRowNumbers.push(rowNumber);
+        closeBlock();
         return;
+      }
+      // P3-F: a lone-cell row matching the profile's unit section
+      // labels opens a unit block (the (SL) block-model capture);
+      // any other lone-cell row closes the open block — its rows
+      // are not the block's and must not take the block's model.
+      if (profile !== null && sectionMatchesLabels(text, profile.unitSectionLabels)) {
+        closeBlock();
+        blockOpen = true;
+      } else {
+        closeBlock();
       }
       section = text;
       sectionSetInGap = true;
@@ -1074,8 +1164,22 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
         // A section set in the gap immediately before this band
         // belongs to the new band's block and carries over; an
         // older section was the previous band's and does not.
-        if (!sectionSetInGap) section = null;
+        if (!sectionSetInGap) {
+          section = null;
+          // P3-F: no section row opened this band's block, so a
+          // block title in the band's LOCAL super-header does —
+          // the ACC sheets' first block is exactly this shape
+          // (its title row doubles as the band's tier row). A
+          // band that inherits the first band's super-header
+          // (localSuper null) never takes a title from it: that
+          // title belongs to the first band's block, already
+          // open or already closed above it.
+          section = localSuper === null ? null : superHeaderTitleOf(localSuper);
+        }
         sectionSetInGap = false;
+        // A band adoption ends any open unit block: the block's
+        // rows all sit above its band's adoption.
+        closeBlock();
         return;
       }
       // §3.4: a total row — the total label alone in the name column
@@ -1085,6 +1189,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       const nameProbe = cell(raw, "name");
       if (nameProbe !== null && TOTAL_LABEL.test(nameProbe) && cell(raw, "partCode") === null) {
         totalRowNumbers.push(rowNumber);
+        closeBlock();
         return;
       }
     }
@@ -1237,7 +1342,7 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
 
     if (isHidden) hiddenRowCount += 1;
     sectionSetInGap = false;
-    rows.push({
+    const stagedRow: ParsedRow = {
       rowNumber,
       section,
       name,
@@ -1259,7 +1364,28 @@ export function parsePricelistFile(input: ParseInput): ParsedPricelist {
       flags,
       unpriced: rejected !== null || dpOutcome.checkPrice || vatUnsure || missingDates,
       hiddenRow: isHidden,
-    });
+    };
+    rows.push(stagedRow);
+    // P3-F block-model capture (divergence F2): inside an open
+    // unit block, the first data row is the block's unit row;
+    // the block's speed-licence row — the row after it, naming
+    // the block's model — applies that model to the unit row.
+    // Only the unit row takes the model: the block's remaining
+    // rows (shared toners, options) keep the sheet-title model,
+    // exactly as §4.1.1's capture is scoped. A licence-shaped
+    // row outside a unit block, or a second one inside it,
+    // changes nothing.
+    if (profile?.id === "configurator" && blockOpen) {
+      if (blockUnitRow === null) {
+        blockUnitRow = stagedRow;
+      } else if (!blockLicenceSeen) {
+        const licenceModel = licenceModelOf(name);
+        if (licenceModel !== null) {
+          blockUnitRow.model = licenceModel;
+          blockLicenceSeen = true;
+        }
+      }
+    }
   });
   // A file whose only content under the header is note rows has no
   // data rows. Before note rows existed that file was refused (the
