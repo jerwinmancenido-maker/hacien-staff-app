@@ -2897,7 +2897,7 @@ model PricelistImportBatch {
   // 20261215190000's generated column after the trigger creation
   // failed with error 1419 on a binary-logging server — the
   // generated column needs no trigger privilege and has no
-  // definer.)
+  // definer; migration 20261215180000 ships as a no-op.)
   selectionKey   String?              @unique @db.VarChar(320) @default(dbgenerated("CASE WHEN `status` <> 'RETIRED' THEN CONCAT(`sourceFileHash`, '|', `sheetIdentity`, '|', `headerRow`) ELSE NULL END"))
   // The resolved sheet identity the parse actually read (the
   // workbook's own sheet name; the concrete empty string for CSV —

@@ -370,10 +370,14 @@ describe.skipIf(!hasDb)("pricelist P2-R — the retire act (AT-P4c)", () => {
     // database guarantee, exactly as if stage() had staged it.
     await expect(db.pricelistImportBatch.create({ data: rawBatch("transfer-two.csv") })).rejects.toThrow();
     // The column accepts no written value at all: a raw UPDATE that
-    // tries to null the key is rejected by the database, and an
+    // tries to null the key is rejected by the database, a Prisma
+    // create that names the key is refused the same way, and an
     // ordinary update leaves the computed key standing.
     await expect(
       db.$executeRaw`UPDATE PricelistImportBatch SET selectionKey = NULL WHERE id = ${inserted.id}`,
+    ).rejects.toThrow();
+    await expect(
+      db.pricelistImportBatch.create({ data: { ...rawBatch("transfer-three.csv"), selectionKey: "bogus-key" } }),
     ).rejects.toThrow();
     await db.pricelistImportBatch.update({ where: { id: inserted.id }, data: { sourceFileName: "transfer-one-renamed.csv" } });
     expect((await batchOf(inserted.id)).selectionKey).toBe(selectionKeyFor(hash, "", 1));

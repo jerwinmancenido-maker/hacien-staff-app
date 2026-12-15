@@ -1,10 +1,13 @@
 -- Rollback for 20261215190000_pricelist_p2r_selection_key_generated
--- (slice P2-R, fix round 3): restore the plain stored column and
--- the fill triggers — the end state of migrations 20261215170000 +
--- 20261215180000. Hand-written; mirrors migration.sql in reverse.
--- Live rows keep their keys throughout: the plain column is
--- backfilled from the same triple the generated column computed,
--- and RETIRED rows stay NULL.
+-- (slice P2-R, fix round 3): restore the plain stored column — the
+-- end state of migration 20261215170000 (20261215180000 ships as a
+-- no-op in this PR, so no triggers are recreated). Hand-written;
+-- mirrors migration.sql in reverse. Live rows keep their keys
+-- throughout: the plain column is backfilled from the same triple
+-- the generated column computed, and RETIRED rows stay NULL. In
+-- this rolled-back state the staging service is again the writer
+-- of the key (its create names the column), which is exactly the
+-- 170000 contract.
 
 DROP INDEX `PricelistImportBatch_selectionKey_key` ON `PricelistImportBatch`;
 
@@ -17,15 +20,3 @@ UPDATE `PricelistImportBatch`
   WHERE `status` <> 'RETIRED';
 
 CREATE UNIQUE INDEX `PricelistImportBatch_selectionKey_key` ON `PricelistImportBatch`(`selectionKey`);
-
-CREATE TRIGGER `PricelistImportBatch_selkey_ins` BEFORE INSERT ON `PricelistImportBatch`
-FOR EACH ROW
-SET NEW.`selectionKey` = IF(NEW.`selectionKey` IS NULL AND NEW.`status` <> 'RETIRED',
-  CONCAT(NEW.`sourceFileHash`, '|', NEW.`sheetIdentity`, '|', NEW.`headerRow`),
-  NEW.`selectionKey`);
-
-CREATE TRIGGER `PricelistImportBatch_selkey_upd` BEFORE UPDATE ON `PricelistImportBatch`
-FOR EACH ROW
-SET NEW.`selectionKey` = IF(NEW.`selectionKey` IS NULL AND NEW.`status` <> 'RETIRED',
-  CONCAT(NEW.`sourceFileHash`, '|', NEW.`sheetIdentity`, '|', NEW.`headerRow`),
-  NEW.`selectionKey`);

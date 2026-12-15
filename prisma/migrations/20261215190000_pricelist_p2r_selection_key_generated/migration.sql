@@ -1,13 +1,14 @@
 -- Slice P2-R, fix round 3: selectionKey becomes a GENERATED column.
 --
--- Why the mechanism changes: migration 20261215180000's fill triggers
--- (the panel-M1 enforcement) fail on any server with binary logging
--- on and no SUPER / log_bin_trust_function_creators for the
--- migration user — error 1419, proven by this PR's own Actions
--- verify run, and a live risk on the production MariaDB for the
--- same reason. A STORED generated column carries the same guarantee
--- structurally, with no triggers, no definer and no privilege
--- beyond ALTER:
+-- Why the mechanism changes: the fill triggers first written as
+-- migration 20261215180000 (the panel-M1 enforcement) fail on any
+-- server with binary logging on and no SUPER /
+-- log_bin_trust_function_creators for the migration user — error
+-- 1419, proven by this PR's own Actions verify run, and a live
+-- risk on the production MariaDB for the same reason. That
+-- migration therefore ships as a deliberate no-op in this PR, and
+-- a STORED generated column carries the guarantee structurally,
+-- with no triggers, no definer and no privilege beyond ALTER:
 --
 --   selectionKey = the selection triple for every non-RETIRED row,
 --                  NULL for a RETIRED row — computed by the database
@@ -20,6 +21,9 @@
 -- writer. The retire act no longer writes the key either: flipping
 -- the status to RETIRED recomputes it to NULL in the same act.
 
+-- Belt and braces for development databases that applied the
+-- pre-amendment trigger version of 20261215180000: on any database
+-- that runs this PR's chain as shipped, no triggers exist.
 DROP TRIGGER IF EXISTS `PricelistImportBatch_selkey_ins`;
 DROP TRIGGER IF EXISTS `PricelistImportBatch_selkey_upd`;
 

@@ -1,8 +1,7 @@
 -- Rollback for 20261215180000_pricelist_p2r_selection_key_guard
--- (slice P2-R, fix round): drop the selection-key fill triggers.
--- Hand-written; mirrors migration.sql in reverse. Rows already
--- filled keep their keys (the column and its unique index, from
--- migration 20261215170000, are untouched by this rollback).
-
-DROP TRIGGER IF EXISTS `PricelistImportBatch_selkey_ins`;
-DROP TRIGGER IF EXISTS `PricelistImportBatch_selkey_upd`;
+-- (slice P2-R): the migration ships as a deliberate no-op (see its
+-- migration.sql — the trigger design was superseded by migration
+-- 20261215190000's generated column before this PR shipped), so
+-- there is nothing to roll back. Databases that applied the
+-- pre-amendment trigger version during development lose those
+-- triggers through migration 20261215190000 itself.
