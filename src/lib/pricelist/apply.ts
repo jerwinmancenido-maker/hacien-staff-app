@@ -1964,9 +1964,15 @@ export class PricelistApplyService {
 
     // The option universe: option-flagged Items by final identity —
     // the ONLY targets a Phase B row may resolve to (§8 fence).
+    // ACTIVE Items only (slice P2-X, §8.1): an option Item the
+    // rollback-completion act inactivated is not a refresh target —
+    // a later list's option row creates a fresh option product
+    // instead of silently reviving the dispositioned one, exactly
+    // as Phase A's G-2 index treats an inactive twin as no match.
     const optionItemsByFinalKey = new Map<string, Item[]>();
     for (const item of allItems) {
       if (!item.isOption) continue;
+      if (!item.active) continue;
       const c = itemIdentityById.get(item.id);
       if (!c) continue;
       const key = finalKeyOf(c, foldedCodes);
