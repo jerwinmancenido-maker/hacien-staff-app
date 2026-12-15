@@ -531,7 +531,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
         <h2>Tables</h2>
       </div>
       <div className="sp-tables-grid">
-        <div className="sp-card sp-table-card sp-span-7" data-metric="top_customers">
+        <div className="sp-card sp-table-card sp-span-5" data-metric="top_customers">
           <div className="sp-card-head">
             <div>
               <h3>Top customers by sales</h3>
@@ -605,7 +605,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
           )}
         </div>
 
-        <div className="sp-card sp-table-card sp-span-5" data-metric="open_quotes">
+        <div className="sp-card sp-table-card sp-span-7" data-metric="open_quotes">
           <div className="sp-card-head">
             <div>
               <h3>Open quotes nearing close</h3>
@@ -627,6 +627,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
                   <tr>
                     <th scope="col">Quote no.</th>
                     <th scope="col">Customer</th>
+                    <th scope="col">Date sent</th>
                     <th scope="col">Valid until</th>
                     <th scope="col" className="sp-num">
                       Days left
@@ -645,6 +646,9 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
                         </Link>
                       </td>
                       <td data-label="Customer">{q.customerName}</td>
+                      <td className="sp-nw" data-label="Date sent">
+                        {q.dateYmd}
+                      </td>
                       <td className="sp-nw" data-label="Valid until">
                         {q.validUntilYmd}
                       </td>
@@ -659,7 +663,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td colSpan={5}>{openQFoot}</td>
+                    <td colSpan={6}>{openQFoot}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -742,6 +746,9 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
       </div>
       <div className="sp-charts-grid">
         <div className="sp-card sp-chart-card sp-span-7" data-metric="monthly_sales">
+          {!monthly.lowTrend && monthly.activeMonths > 0 ? (
+            <input type="checkbox" id="sp-monthly-table-toggle" className="sp-toggle-input" aria-label="Show monthly sales table" />
+          ) : null}
           <div className="sp-card-head">
             <div>
               <h3>Monthly sales vs last year</h3>
@@ -750,12 +757,9 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
               </p>
             </div>
             {!monthly.lowTrend && monthly.activeMonths > 0 ? (
-              <>
-                <input type="checkbox" id="sp-monthly-table-toggle" className="sp-toggle-input" aria-label="Show monthly sales table" />
-                <label htmlFor="sp-monthly-table-toggle" className="sp-toggle-btn">
-                  Table
-                </label>
-              </>
+              <label htmlFor="sp-monthly-table-toggle" className="sp-toggle-btn">
+                Table
+              </label>
             ) : null}
           </div>
           {monthly.activeMonths === 0 ? (
@@ -914,18 +918,18 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
         </div>
 
         <div className="sp-card sp-chart-card sp-cat-card sp-span-5" data-metric="sales_by_category">
+          {cats.length > 0 ? (
+            <input type="checkbox" id="sp-cat-table-toggle" className="sp-toggle-input" aria-label="Show sales by category table" />
+          ) : null}
           <div className="sp-card-head">
             <div>
               <h3>Sales by category</h3>
               <p className="sp-sub">Real Item.category values; blank categories appear as Uncategorised</p>
             </div>
             {cats.length > 0 ? (
-              <>
-                <input type="checkbox" id="sp-cat-table-toggle" className="sp-toggle-input" aria-label="Show sales by category table" />
-                <label htmlFor="sp-cat-table-toggle" className="sp-toggle-btn">
-                  Table
-                </label>
-              </>
+              <label htmlFor="sp-cat-table-toggle" className="sp-toggle-btn">
+                Table
+              </label>
             ) : null}
           </div>
           {cats.length === 0 ? (

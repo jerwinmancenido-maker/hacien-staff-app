@@ -2,7 +2,13 @@
 // 2026-12-12, rev 5): the §1 exact-match resolver in the quote service,
 // §2 create + flag, §3 drawer-as-enrichment, §4 lot components, §5
 // auto-draft, §7 migration-on-touch. Test numbers mirror plan §10.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
 import { db } from "@/lib/db";
 import { copyQuote, createQuote, markQuoteLost, updateQuote, type DocActor } from "@/lib/services/quotes";
 import type { ResolutionNotice } from "@/lib/quotes/catalog-resolution";
@@ -43,7 +49,7 @@ async function itemCountByName(name: string) {
   return db.item.count({ where: { name } });
 }
 
-describe("quote auto-Item resolution (db)", () => {
+describe.skipIf(!env.hasDb)("quote auto-Item resolution (db)", () => {
   let admin: DocActor;
   let year: number;
 

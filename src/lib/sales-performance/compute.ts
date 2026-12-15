@@ -61,6 +61,8 @@ export type OrderInput = {
   hasDelivery: boolean;
   /** Any non-void billing (sales invoice) exists. */
   hasBilling: boolean;
+  /** Sum of non-void Billing.amount on the order (each invoice is capped at remaining-to-bill). */
+  billedTotal: string;
   /** Sum of unpaid balances on the order's non-void billings. */
   openBalance: string;
 };
@@ -328,8 +330,30 @@ function dayUnit(n: number): string {
   return n === 1 ? "day" : "days";
 }
 
+/**
+ * Resolve a confirmed SO line's category. Direct lines use QuoteItem.item.category;
+ * lot lines have no quote-line Item, so they use the single shared non-blank
+ * category of their active components. Mixed, blank or missing categories fall
+ * to Uncategorised rather than guessing one component's category for the lot.
+ */
+export function resolveLineCategory(
+  quoteItemCategory: string | null | undefined,
+  componentCategories: readonly (string | null | undefined)[] = [],
+): string | null {
+  const direct = quoteItemCategory?.trim();
+  if (direct) return direct;
+  const distinct = Array.from(
+    new Set(componentCategories.map((c) => (c ?? "").trim()).filter((c): c is string => c.length > 0)),
+  );
+  return distinct.length === 1 ? distinct[0]! : null;
+}
+
 function orderStage(o: OrderInput): StageKey {
-  if (o.hasBilling) return cents(o.openBalance) > 0n ? "invoiced" : "collected";
+  if (o.hasBilling) {
+    const fullyBilled = cents(o.billedTotal) >= cents(o.amount);
+    const noUnpaidBalance = cents(o.openBalance) <= 0n;
+    return fullyBilled && noUnpaidBalance ? "collected" : "invoiced";
+  }
   if (o.hasDelivery) return "delivered";
   return "awarded_po";
 }

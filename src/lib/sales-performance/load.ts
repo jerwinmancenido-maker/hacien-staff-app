@@ -12,6 +12,7 @@ import { canSeeCosts, type PermissionUser } from "../permissions";
 import {
   computeSalesPerformance,
   resolveCategory,
+  resolveLineCategory,
   type CollectionInput,
   type DatasetInput,
   type InvoiceInput,
@@ -136,6 +137,11 @@ export async function loadSalesPerformance(params: {
             qty: true,
             total: true,
             supplierTotal: true,
+            components: {
+              where: { removedAt: null },
+              orderBy: { sortOrder: "asc" },
+              select: { item: { select: { category: true } } },
+            },
           },
         },
         deliveries: { where: { voidedAt: null }, select: { deliveryDate: true } },
@@ -202,8 +208,9 @@ export async function loadSalesPerformance(params: {
     };
   });
 
-  // Resolve each SO line's category through QuoteItem.item.category (SO lines
-  // carry quoteItemId, no direct Item relation).
+  // Resolve each SO line's category through QuoteItem.item.category, falling
+  // back to active SalesOrderItemComponent.item.category for lot lines (their
+  // quote-line Item is null).
   const quoteItemIds = Array.from(
     new Set(
       orderRows.flatMap((o) => o.items.map((i) => i.quoteItemId).filter((id): id is string => !!id)),
@@ -222,8 +229,10 @@ export async function loadSalesPerformance(params: {
   }
 
   const orders: OrderInput[] = orderRows.map((o) => {
+    let billedTotal = 0n;
     let openBalance = 0n;
     for (const b of o.billings) {
+      billedTotal += toScaled(money(b.amount), 2);
       const row = billingById.get(b.id);
       if (row && row.balanceCents > 0n) openBalance += row.balanceCents;
     }
@@ -237,13 +246,17 @@ export async function loadSalesPerformance(params: {
       amount: money(o.contractPrice),
       lines: o.items.map((i) => ({
         description: i.description,
-        category: i.quoteItemId ? categoryByQuoteItem.get(i.quoteItemId) ?? null : null,
+        category: resolveLineCategory(
+          i.quoteItemId ? categoryByQuoteItem.get(i.quoteItemId) ?? null : null,
+          i.components.map((c) => c.item?.category ?? null),
+        ),
         sales: money(i.total),
         cost: money(i.supplierTotal),
         qty: money(i.qty),
       })),
       hasDelivery: o.deliveries.some((d) => (ymd(d.deliveryDate) ?? "") <= todayYmd),
       hasBilling: o.billings.length > 0,
+      billedTotal: fromScaled(billedTotal, 2),
       openBalance: fromScaled(openBalance, 2),
     };
   });

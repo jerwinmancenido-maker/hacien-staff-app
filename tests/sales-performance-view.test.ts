@@ -34,6 +34,7 @@ const rich = {
       lines: [{ description: "14-inch business laptop", category: "Laptops & desktops", sales: "1000.00", cost: "700.00", qty: "1" }],
       hasDelivery: true,
       hasBilling: true,
+      billedTotal: "1000.00",
       openBalance: "100.00",
     },
   ],
@@ -93,6 +94,42 @@ describe("Sales Performance view", () => {
     expect(html).not.toContain("Target attainment");
     expect(html).not.toContain("Customer mix");
     expect(html.toLowerCase()).not.toContain("supplier");
+  });
+
+  it("renders Date sent in the Open quotes nearing close table with six columns and a six-cell foot", () => {
+    const data = pageData(rich);
+    const html = renderToStaticMarkup(createElement(SalesPerformanceView, { data }));
+    const start = html.indexOf('data-metric="open_quotes"');
+    const end = html.indexOf('data-metric="overdue_invoices"');
+    const card = html.slice(start, end);
+    expect((card.match(/<th scope="col"/g) ?? []).length).toBe(6);
+    expect(card).toContain("Date sent");
+    expect(card).toContain('data-label="Date sent">2026-12-01</td>');
+    expect(card).toMatch(/colspan="6"/i);
+    const drillHtml = renderToStaticMarkup(createElement(SalesPerformanceView, { data, drillKey: "open-quotes" }));
+    expect(drillHtml).toContain("Date sent");
+    expect(drillHtml).toContain("1 Dec 2026");
+  });
+
+  it("keeps the chart Table toggle input outside the card head so CSS can reveal the table twin", () => {
+    const multiMonth = {
+      ...rich,
+      orders: [
+        ...rich.orders,
+        { ...rich.orders[0]!, id: "so-2", number: "SO-2026-0002", dateYmd: "2026-11-02" },
+      ],
+    };
+    const html = renderToStaticMarkup(createElement(SalesPerformanceView, { data: pageData(multiMonth) }));
+    for (const metric of ["monthly_sales", "sales_by_category"]) {
+      const start = html.indexOf(`data-metric="${metric}"`);
+      const card = html.slice(start);
+      const head = card.indexOf('class="sp-card-head"');
+      const input = card.indexOf("sp-toggle-input");
+      const twin = card.indexOf('class="sp-table-twin"');
+      expect(input).toBeGreaterThan(-1);
+      expect(input).toBeLessThan(head);
+      expect(head).toBeLessThan(twin);
+    }
   });
 
   it("renders the drill view with its total and as-of timestamp", () => {

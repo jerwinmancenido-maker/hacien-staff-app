@@ -3,6 +3,7 @@ import {
   UNCATEGORISED_TOKEN,
   computeSalesPerformance,
   peso,
+  resolveLineCategory,
   sharePct,
   sharesSummingTo100,
   type CollectionInput,
@@ -16,16 +17,18 @@ import { formatAsOfPht, parsePeriodKey, periodRange } from "@/lib/sales-performa
 const TODAY = new Date("2026-12-16T00:00:00.000Z"); // Manila date-style
 
 function order(over: Partial<OrderInput> & { id: string }): OrderInput {
+  const amount = over.amount ?? "1000.00";
   return {
     number: over.id.toUpperCase(),
     dateYmd: "2026-12-05",
     status: "OPEN",
     customerId: "c1",
     customerName: "Customer One",
-    amount: "1000.00",
-    lines: [{ description: "Laptop", category: "Laptops & desktops", sales: over.amount ?? "1000.00", cost: "600.00", qty: "1" }],
+    amount,
+    lines: [{ description: "Laptop", category: "Laptops & desktops", sales: amount, cost: "600.00", qty: "1" }],
     hasDelivery: false,
     hasBilling: false,
+    billedTotal: over.hasBilling ? amount : "0.00",
     openBalance: "0.00",
     ...over,
   };
@@ -286,6 +289,38 @@ describe("lifecycle snapshot", () => {
       expect(model.drills[`stage-${s.key}`]!.totalAmount).toBe(s.amount);
       expect(model.drills[`stage-${s.key}`]!.rows).toHaveLength(s.count);
     }
+  });
+
+  it("keeps an order Invoiced when only a partial invoice is fully paid", () => {
+    const partial = dataset({
+      orders: [
+        order({ id: "so-partial", amount: "1000.00", hasBilling: true, billedTotal: "400.00", openBalance: "0.00" }),
+        order({ id: "so-full", amount: "1000.00", hasBilling: true, billedTotal: "1000.00", openBalance: "0.00" }),
+        order({ id: "so-unpaid", amount: "1000.00", hasBilling: true, billedTotal: "1000.00", openBalance: "100.00" }),
+      ],
+    });
+    const m = computeSalesPerformance(partial, { periodKey: "mtd", today: TODAY });
+    const stage = (key: string) => m.lifecycle.stages.find((s) => s.key === key)!;
+    expect(stage("invoiced")).toMatchObject({ count: 2, amount: "2000.00" });
+    expect(stage("collected")).toMatchObject({ count: 1, amount: "1000.00" });
+    expect(m.drills["stage-invoiced"]!.rows.map((r) => r.cells[0])).toEqual(["SO-PARTIAL", "SO-UNPAID"]);
+  });
+});
+
+describe("line category resolution", () => {
+  it("prefers the direct quote-item category when present", () => {
+    expect(resolveLineCategory("Laptops & desktops", ["Managed network"])).toBe("Laptops & desktops");
+  });
+
+  it("resolves a lot line through its shared component category", () => {
+    expect(resolveLineCategory(null, ["Laptops & desktops", "Laptops & desktops"])).toBe("Laptops & desktops");
+    expect(resolveLineCategory("  ", [" Managed network "])).toBe("Managed network");
+  });
+
+  it("keeps mixed or blank component lots in Uncategorised", () => {
+    expect(resolveLineCategory(null, ["Laptops & desktops", "Managed network"])).toBeNull();
+    expect(resolveLineCategory(null, [null, "  "])).toBeNull();
+    expect(resolveLineCategory(null, [])).toBeNull();
   });
 });
 
