@@ -562,6 +562,40 @@ export async function verifyApplyLimbs(
     return decision?.action === "apply" && isUntouchedRecordWriting(row);
   });
   if (untouched.length === 0) return { ok: true };
+  // R6-S1: an EXPLICIT attach decision confers limb-(iii) cover for
+  // the target record it names. A gated row (SUGGESTED_MATCH /
+  // NEAR_MATCH with matchedCostRecordId null — the R4-S1/R5-S1 heal
+  // shape) can never enter decidedApplyTouchSet, which keys cover
+  // off a matched record the row does not carry; yet the fence
+  // family exists precisely to route this row's decision to a
+  // person, and the person's attach decision IS the seen decision
+  // for the named Item's pair record — the apply will supersede
+  // exactly that record. Cover is conferred ONLY by that decision:
+  // the attach target must be one of the row's own listed
+  // suggestions / near-matches (the same membership
+  // validateDecisions enforces), and it extends ONLY to that
+  // Item's ACTIVE pair records. No decision, no cover.
+  for (const row of untouched) {
+    if (row.classification !== "SUGGESTED_MATCH" && row.classification !== "NEAR_MATCH") continue;
+    const decision = decisionByRow.get(row.id)!;
+    const attachId = decision.attachToItemId;
+    if (!attachId) continue;
+    const listed = (
+      (row.classification === "SUGGESTED_MATCH" ? row.suggestions : row.nearMatches) as
+        | { itemId: string }[]
+        | null
+    ) ?? [];
+    if (!listed.some((s) => s.itemId === attachId)) continue;
+    const pairRecords = await tx.itemCostRecord.findMany({
+      where: {
+        itemId: attachId,
+        status: "ACTIVE",
+        batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand },
+      },
+      select: { id: true },
+    });
+    for (const r of pairRecords) touchSet.add(r.id);
+  }
   const items = await tx.item.findMany({
     select: { id: true, brand: true, sku: true, name: true, kind: true, unit: true, active: true, createdAt: true },
   });

@@ -759,5 +759,209 @@ describe.skipIf(!hasDb)("pricelist P2 — composed identity end to end", () => {
     expect(recAfter.dp.toFixed(2)).toBe("100.00");
     expect(recAfter.validUntil?.toISOString()).toBe(recA.validUntil?.toISOString());
   });
-});
 
+  it("R6-S1 pin 1 (P2H12): SUGGESTED_MATCH heal — a person's explicit attach decision confers limb-(iii) cover and the apply completes on the sibling Item", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H12A-${tag()}`;
+    const MH12 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    // Model One: staged + applied — the sole ACTIVE record.
+    const first = await stageCsv(admin, MH12 + "P2H12-1,P2H12 Folded Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H12-1" } });
+    expect(recA.status).toBe("ACTIVE");
+    // Successor: model-less, SAME description, new price — matches
+    // while the code is unfolded.
+    const successor = await stageCsv(admin, MH12 + "P2H12-1,P2H12 Folded Widget,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H12 Folded Widget")!;
+    expect(blindRow.classification).toBe("MATCHED_CHANGED");
+    const decisions0 = decisionsFor(sRows);
+    await pricelistApply.reviewBatch(successor.batchId!, decisions0, admin);
+    // The Model Two sibling folds the code; apply refuses (R4-S1).
+    await stageCsv(admin, MH12 + "P2H12-1,P2H12 Folded Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    await expect(pricelistApply.applyBatch(successor.batchId!, decisions0, admin, { today: TODAY })).rejects.toThrow(
+      /Re-classify the batch/,
+    );
+    // Heal: SUGGESTED_MATCH, no matched ids, suggestion at Model One.
+    await pricelistLineage.reclassify(successor.batchId!, admin);
+    const healedRows = await rowsOf(successor.batchId!);
+    const healed = healedRows.find((r) => r.name === "P2H12 Folded Widget")!;
+    expect(healed.classification).toBe("SUGGESTED_MATCH");
+    expect(healed.matchedCostRecordId).toBeNull();
+    expect((healed.suggestions as unknown as { itemId: string }[])[0]?.itemId).toBe(recA.itemId);
+    // The person makes the intended decision: attach to Model One's
+    // Item. Before R6-S1 this apply could never complete — limb
+    // (iii) refused the very record the attach was about to
+    // supersede, and re-classification returned the identical gated
+    // state (livelock).
+    const decisions = decisionsFor(healedRows);
+    decisions.rows.find((d) => d.rowId === healed.id)!.attachToItemId = recA.itemId;
+    const applied = await reviewAndApply(admin, successor.batchId!, decisions);
+    expect(applied.status).toBe("APPLIED");
+    expect(applied.recordsSuperseded).toBe(1);
+    expect(applied.recordsCreated).toBe(1);
+    expect(applied.recordsRetired).toBe(0);
+    expect(applied.itemsCreated).toBe(0);
+    // Model One's old record SUPERSEDED; the successor's record is
+    // ACTIVE on Model One's Item at the successor's DP.
+    const recAfter = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recAfter.status).toBe("SUPERSEDED");
+    const successorRec = await db.itemCostRecord.findFirstOrThrow({
+      where: { batchId: successor.batchId!, itemId: recA.itemId },
+    });
+    expect(successorRec.status).toBe("ACTIVE");
+    expect(successorRec.dp.toFixed(2)).toBe("150.00");
+    expect(successorRec.distributorPartCode).toBe("P2H12-1");
+  });
+
+  it("R6-S1 pin 2 (P2H12): NEAR_MATCH heal — a person's explicit attach decision confers limb-(iii) cover and the apply completes on the sibling Item", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H12B-${tag()}`;
+    const MH12 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const first = await stageCsv(admin, MH12 + "P2H12-2,P2H12 Near Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H12-2" } });
+    expect(recA.status).toBe("ACTIVE");
+    // Successor: model-less, RENEWED description, new price.
+    const successor = await stageCsv(admin, MH12 + "P2H12-2,P2H12 Near Widget Renewal,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H12 Near Widget Renewal")!;
+    expect(blindRow.classification).toBe("MATCHED_CHANGED");
+    const decisions0 = decisionsFor(sRows);
+    await pricelistApply.reviewBatch(successor.batchId!, decisions0, admin);
+    await stageCsv(admin, MH12 + "P2H12-2,P2H12 Near Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    await expect(pricelistApply.applyBatch(successor.batchId!, decisions0, admin, { today: TODAY })).rejects.toThrow(
+      /Re-classify the batch/,
+    );
+    // Heal: NEAR_MATCH, no matched ids, near-match at Model One.
+    await pricelistLineage.reclassify(successor.batchId!, admin);
+    const healedRows = await rowsOf(successor.batchId!);
+    const healed = healedRows.find((r) => r.name === "P2H12 Near Widget Renewal")!;
+    expect(healed.classification).toBe("NEAR_MATCH");
+    expect(healed.matchedCostRecordId).toBeNull();
+    expect(((healed.nearMatches as unknown as { itemId: string }[]) ?? []).map((n) => n.itemId)).toContain(recA.itemId);
+    // The person's explicit attach decision (replacing the default
+    // create decision) confers the cover; the apply completes.
+    const decisions = decisionsFor(healedRows);
+    const d = decisions.rows.find((x) => x.rowId === healed.id)!;
+    d.attachToItemId = recA.itemId;
+    delete d.createItem;
+    const applied = await reviewAndApply(admin, successor.batchId!, decisions);
+    expect(applied.status).toBe("APPLIED");
+    expect(applied.recordsSuperseded).toBe(1);
+    expect(applied.recordsCreated).toBe(1);
+    expect(applied.recordsRetired).toBe(0);
+    expect(applied.itemsCreated).toBe(0);
+    const recAfter = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recAfter.status).toBe("SUPERSEDED");
+    const successorRec = await db.itemCostRecord.findFirstOrThrow({
+      where: { batchId: successor.batchId!, itemId: recA.itemId },
+    });
+    expect(successorRec.status).toBe("ACTIVE");
+    expect(successorRec.dp.toFixed(2)).toBe("150.00");
+    expect(successorRec.distributorPartCode).toBe("P2H12-2");
+  });
+
+  it("R6-S1 pin 3 (P2H12): NEAR_MATCH heal WITHOUT an attach decision (create route) — no cover is conferred and the apply still refuses, sibling untouched", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H12C-${tag()}`;
+    const MH12 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const first = await stageCsv(admin, MH12 + "P2H12-3,P2H12 Guard Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H12-3" } });
+    const successor = await stageCsv(admin, MH12 + "P2H12-3,P2H12 Guard Widget Renewal,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const decisions0 = decisionsFor(sRows);
+    await pricelistApply.reviewBatch(successor.batchId!, decisions0, admin);
+    await stageCsv(admin, MH12 + "P2H12-3,P2H12 Guard Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    await expect(pricelistApply.applyBatch(successor.batchId!, decisions0, admin, { today: TODAY })).rejects.toThrow(
+      /Re-classify the batch/,
+    );
+    await pricelistLineage.reclassify(successor.batchId!, admin);
+    const healedRows = await rowsOf(successor.batchId!);
+    const healed = healedRows.find((r) => r.name === "P2H12 Guard Widget Renewal")!;
+    expect(healed.classification).toBe("NEAR_MATCH");
+    // Review with the CREATE decision (the default) — no attach, so
+    // no limb-(iii) cover: the H-M6 fence refuses the apply, because
+    // a model-less row on a folded code may not mint a guessed
+    // product.
+    const decisions = decisionsFor(healedRows);
+    expect(decisions.rows.find((x) => x.rowId === healed.id)!.attachToItemId).toBeUndefined();
+    await pricelistApply.reviewBatch(successor.batchId!, decisions, admin);
+    await expect(pricelistApply.applyBatch(successor.batchId!, decisions, admin, { today: TODAY })).rejects.toThrow(
+      /shared by several models/,
+    );
+    const recAfter = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recAfter.status).toBe("ACTIVE");
+    expect(recAfter.dp.toFixed(2)).toBe("100.00");
+    const written = await db.itemCostRecord.count({ where: { batchId: successor.batchId! } });
+    expect(written).toBe(0);
+  });
+
+  it("R6-S1 pin 4 (P2H12): SUGGESTED_MATCH heal WITHOUT an attach decision — no cover route exists: an apply decision without attach is refused at review, and a skip lands nothing on the sibling", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H12D-${tag()}`;
+    const MH12 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const first = await stageCsv(admin, MH12 + "P2H12-4,P2H12 Skip Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H12-4" } });
+    const successor = await stageCsv(admin, MH12 + "P2H12-4,P2H12 Skip Widget,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const decisions0 = decisionsFor(sRows);
+    await pricelistApply.reviewBatch(successor.batchId!, decisions0, admin);
+    await stageCsv(admin, MH12 + "P2H12-4,P2H12 Skip Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    await expect(pricelistApply.applyBatch(successor.batchId!, decisions0, admin, { today: TODAY })).rejects.toThrow(
+      /Re-classify the batch/,
+    );
+    await pricelistLineage.reclassify(successor.batchId!, admin);
+    const healedRows = await rowsOf(successor.batchId!);
+    const healed = healedRows.find((r) => r.name === "P2H12 Skip Widget")!;
+    expect(healed.classification).toBe("SUGGESTED_MATCH");
+    // An apply decision that names no attach target is refused
+    // outright — there is no attach-less route onto the record.
+    const noAttach = decisionsFor(healedRows);
+    await expect(pricelistApply.reviewBatch(successor.batchId!, noAttach, admin)).rejects.toThrow(/suggested match/);
+    // The only attach-less decision left is skip: the batch applies
+    // around the row and the sibling record is never touched.
+    const skipDecisions = decisionsFor(healedRows, { [healed.id]: { action: "skip" } });
+    const applied = await reviewAndApply(admin, successor.batchId!, skipDecisions);
+    expect(applied.status).toBe("APPLIED");
+    const recAfter = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recAfter.status).toBe("ACTIVE");
+    expect(recAfter.dp.toFixed(2)).toBe("100.00");
+    const written = await db.itemCostRecord.count({ where: { batchId: successor.batchId!, itemId: recA.itemId } });
+    expect(written).toBe(0);
+  });
+});
