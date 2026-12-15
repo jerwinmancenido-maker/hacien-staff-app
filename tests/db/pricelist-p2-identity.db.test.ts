@@ -699,5 +699,65 @@ describe.skipIf(!hasDb)("pricelist P2 — composed identity end to end", () => {
     expect(recNow.status).toBe("ACTIVE");
     expect(recNow.dp.toFixed(2)).toBe("100.00");
   });
+
+  it("R5-S1 pin 1 (P2H11): the successor row carries the SAME description as the first list — its composed name hits the sibling Item name exactly, so re-classification must not re-base the SUGGESTED_MATCH onto the sibling record", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H11A-${tag()}`;
+    const MH11 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    // Model One: staged + applied — the sole ACTIVE record. Its
+    // Item name is composed as name + config suffix.
+    const first = await stageCsv(admin, MH11 + "P2H11-1,P2H11 Folded Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H11-1" } });
+    expect(recA.status).toBe("ACTIVE");
+    const itemA = await db.item.findUniqueOrThrow({ where: { id: recA.itemId } });
+    expect(itemA.name).toBe("P2H11 Folded Widget \u2014 Standard");
+    // Successor: a model-less row with the description UNCHANGED
+    // from the first list's row (same name text, same
+    // configuration, new price). No Model Two exists anywhere yet,
+    // so the code is unfolded and the row matches.
+    const successor = await stageCsv(admin, MH11 + "P2H11-1,P2H11 Folded Widget,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H11 Folded Widget")!;
+    expect(blindRow.classification).toBe("MATCHED_CHANGED");
+    expect(blindRow.matchedItemId).toBe(recA.itemId);
+    const decisions = decisionsFor(sRows);
+    await pricelistApply.reviewBatch(successor.batchId!, decisions, admin);
+    // THEN a Model Two batch for the same code is staged — the
+    // code folds, and apply refuses whole with the re-classify
+    // message (the R4-S1 doors).
+    await stageCsv(admin, MH11 + "P2H11-1,P2H11 Folded Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    await expect(pricelistApply.applyBatch(successor.batchId!, decisions, admin, { today: TODAY })).rejects.toThrow(
+      /Re-classify the batch/,
+    );
+    // Healing path: re-classification. Fresh classification yields
+    // SUGGESTED_MATCH — the model-less row's composed name (name +
+    // config suffix, no model scoped in) exactly hits the sibling
+    // Item's name — with the suggestion pointing at Model One's
+    // Item. Before the R5-S1 gate, the SUGGESTED_MATCH re-basing
+    // limb converted this row to MATCHED_CHANGED on the sibling's
+    // record, silently. It must now stay SUGGESTED_MATCH with no
+    // matched ids: a person's attach decision at review is the
+    // only way onto that record.
+    await pricelistLineage.reclassify(successor.batchId!, admin);
+    const healed = (await rowsOf(successor.batchId!)).find((r) => r.name === "P2H11 Folded Widget")!;
+    expect(healed.classification).toBe("SUGGESTED_MATCH");
+    expect(healed.matchedItemId).toBeNull();
+    expect(healed.matchedCostRecordId).toBeNull();
+    expect((healed.suggestions as unknown as { itemId: string }[])[0]?.itemId).toBe(recA.itemId);
+    // Model One's record untouched throughout.
+    const recAfter = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recAfter.status).toBe("ACTIVE");
+    expect(recAfter.dp.toFixed(2)).toBe("100.00");
+    expect(recAfter.validUntil?.toISOString()).toBe(recA.validUntil?.toISOString());
+  });
 });
 

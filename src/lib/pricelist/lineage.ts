@@ -862,21 +862,28 @@ export async function reclassifyBatchInTx(
   const foldedSet = new Set(foldedCodeKeys);
   classified = classified.map((row) => {
     if (row.matchedCostRecordId) return row;
-    // R4-S1: a model-less NEAR_MATCH on a folded code is the
-    // classification pass's honest verdict — the row cannot be
-    // told apart from the folded sibling, so re-basing it onto
-    // the sole pair record would re-create the silent match the
-    // folded guard exists to prevent. It stays NEAR_MATCH for a
-    // person's decision.
-    if (row.classification === "NEAR_MATCH") {
-      const components = identityComponentsFor(row, {
-        supplierCode: batch.supplierCode,
-        brand: batch.vendorBrand,
-        profile: null,
-      });
-      if (!components.modelKey && components.rowClass === "unit" && foldedSet.has(foldScopeKeyOf(components))) {
-        return row;
-      }
+    // R5-S1 (generalising R4-S1): a model-less unit row on a folded
+    // code is never re-based onto any record, whatever its fresh
+    // classification. The classification pass's verdict for such a
+    // row is honest — the row cannot be told apart from the folded
+    // sibling, so re-basing it onto the sole pair record would
+    // re-create the silent match the folded guard exists to
+    // prevent. R4-S1 exempted only the NEAR_MATCH limb, but the
+    // same row can instead classify SUGGESTED_MATCH when its
+    // composed name (name + config suffix, no model scoped in)
+    // exactly hits the sibling Item's name, and the SUGGESTED_MATCH
+    // limb would then re-base it onto that sibling's record. The
+    // gate therefore sits on the whole map entry, before the
+    // per-classification limb dispatch: the row keeps its fresh
+    // classification (and its null matched ids) for a person's
+    // attach decision at review.
+    const components = identityComponentsFor(row, {
+      supplierCode: batch.supplierCode,
+      brand: batch.vendorBrand,
+      profile: null,
+    });
+    if (!components.modelKey && components.rowClass === "unit" && foldedSet.has(foldScopeKeyOf(components))) {
+      return row;
     }
     let targetItemIds: (string | null)[] = [];
     if (row.classification === "MATCHED_CHANGED" || row.classification === "CONFLICT") {
