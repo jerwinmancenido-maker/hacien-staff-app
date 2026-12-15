@@ -12,7 +12,12 @@
 // - the folded part code 7230C008AA: the iF 4125 (SL) and
 //   iF 4135,4145 (SL) sheets' unit rows share the provisional
 //   identity and compose APART in the final identity by modelKey
-//   (§4.1.1) — AT-P4's two-sheets fixture;
+//   (§4.1.1) — AT-P4's two-sheets fixture. Slice P3-F: the model
+//   each unit row carries is its BLOCK's model, captured from
+//   the block's speed-licence row ("4125" / "4135" / "4145"),
+//   not the shared sheet title — the title named the whole
+//   family and folded the three models into one identity at
+//   three prices (classification report divergence F2);
 // - the WSI G25 pair: one code, two configurations, two identities;
 // - the Dell R360 code-less lead unit keys on its model + name text;
 // - the Barcode Kit 5143B002AA is ONE compatibility identity across
@@ -75,11 +80,17 @@ describe.skipIf(!FIXTURE_DIR)("AT-P4 — identity composition on the real workbo
       profile: "configurator",
     });
     expect(foldedCodes.has("CANON-PH|Canon|7230C008AA")).toBe(true);
-    const keyA = finalKeys[components.findIndex((c) => c.model === "iF 4125")];
-    const keyB = finalKeys[components.findIndex((c) => c.model === "iF 4135,4145")];
+    // P3-F: each block's unit rows carry the block's own model —
+    // the three speed models compose as three identities per
+    // configuration, six final keys in all.
+    const models = new Set(components.map((c) => c.model));
+    expect(models).toEqual(new Set(["4125", "4135", "4145"]));
+    const keyA = finalKeys[components.findIndex((c) => c.model === "4125")];
+    const keyB = finalKeys[components.findIndex((c) => c.model === "4135")];
     expect(keyA).toBeDefined();
     expect(keyB).toBeDefined();
     expect(keyA).not.toBe(keyB);
+    expect(new Set(finalKeys).size).toBe(6);
   });
 
   it("the WSI 1288 V8 pair is two identities on configuration alone", () => {

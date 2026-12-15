@@ -81,6 +81,22 @@ export interface LayoutProfile {
    * own right (Canon accessories, consumables) and land in
    * Phase A like any other listing. */
   compatibilityRowsAreOptions: boolean;
+  /** Whether a band's super-header row may carry the block's
+   * title in its first cell (slice P3-F, classification report
+   * divergence F1). On the Canon configurator/ACC layout the
+   * FIRST block's title row doubles as the band's tier row —
+   * "Hardware Accessories" printed over the price columns'
+   * tier labels — so no lone-cell section row ever opens that
+   * block, and without this capture its rows staged with no
+   * section at all and defaulted to unit class, splitting one
+   * accessory product into one identity per ACC sheet title.
+   * When true, the parser takes the section from the band's
+   * LOCAL super-header first cell at a band adoption when no
+   * lone-cell section was set in the gap (the later blocks'
+   * lone-cell titles keep precedence — they are the same
+   * mechanism in its other position). Only configurator: the
+   * other profiles' super-headers carry no block titles. */
+  superHeaderCarriesBlockTitle: boolean;
 }
 
 export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
@@ -96,6 +112,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     // ACCESSORIES' sections name accessory families.
     compatibilitySectionLabels: ["CONSUMABLES", "ACCESSORIES", "MEMORY MODULES"],
     compatibilityRowsAreOptions: false,
+    superHeaderCarriesBlockTitle: false,
   },
   "copier-consumables": {
     id: "copier-consumables",
@@ -109,6 +126,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     unitSectionLabels: [],
     compatibilitySectionLabels: [],
     compatibilityRowsAreOptions: false,
+    superHeaderCarriesBlockTitle: false,
   },
   configurator: {
     id: "configurator",
@@ -124,8 +142,24 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     // / iF C1333 / iR 2425 II sheets) — none contains the plural
     // "Options". No unit section carries "Option", so the singular
     // label cannot swallow a unit block.
-    compatibilitySectionLabels: ["Consumables", "Accessories", "Software", "Licence", "License", "Options", "Option"],
+    // "Spare" (slice P3-F, classification report divergence F1):
+    // every ACC sheet and two series sheets (iF C3026 / iF C3150)
+    // carry a "Replaceable / Spare Items" block — staple cartridges
+    // and other parts that FIT the model. The label matched neither
+    // list, so its rows defaulted to unit class and folded on the
+    // sheet title like the first-block rows. The block is a
+    // compatibility block by the plan's §4.1.1 definition; no unit
+    // section carries "Spare".
+    compatibilitySectionLabels: ["Consumables", "Accessories", "Software", "Licence", "License", "Options", "Option", "Spare"],
     compatibilityRowsAreOptions: false,
+    // The first block's title sits in the first band's super-header
+    // row (see the field's own comment); the multi-model (SL)
+    // sheets' "Main Unit" super-header title is captured the same
+    // way and is immediately superseded by the blocks' own
+    // configuration section rows, so it never lands on a data row.
+    // The parser also captures this profile's per-block model from
+    // a unit block's speed-licence row (parse.ts, divergence F2).
+    superHeaderCarriesBlockTitle: true,
   },
   lfp: {
     id: "lfp",
@@ -140,6 +174,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     unitSectionLabels: ["Configuration"],
     compatibilitySectionLabels: ["Consumables"],
     compatibilityRowsAreOptions: false,
+    superHeaderCarriesBlockTitle: false,
   },
   scanners: {
     id: "scanners",
@@ -152,6 +187,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     unitSectionLabels: [],
     compatibilitySectionLabels: [],
     compatibilityRowsAreOptions: false,
+    superHeaderCarriesBlockTitle: false,
   },
   "server-block": {
     id: "server-block",
@@ -209,6 +245,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
       "Others",
     ],
     compatibilityRowsAreOptions: true,
+    superHeaderCarriesBlockTitle: false,
   },
   "wsi-summary": {
     id: "wsi-summary",
@@ -218,6 +255,7 @@ export const LAYOUT_PROFILES: Record<LayoutProfileId, LayoutProfile> = {
     unitSectionLabels: [],
     compatibilitySectionLabels: [],
     compatibilityRowsAreOptions: false,
+    superHeaderCarriesBlockTitle: false,
   },
 };
 
