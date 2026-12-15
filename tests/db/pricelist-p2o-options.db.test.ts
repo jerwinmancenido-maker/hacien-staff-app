@@ -163,6 +163,23 @@ describe.skipIf(!TEST_DATABASE_URL || !FIXTURE_DIR)("P2-O options — Phase B ap
     return db.item.findFirst({ where: { sku } });
   }
 
+  // This suite's own world, for the counts that follow. Other
+  // suites share the test DB and the runner's file order is not
+  // guaranteed (the P2-X suite, sequenced first in one gate, left
+  // option Items and links that failed this suite's global counts),
+  // and the house no-delete rule means no suite can remove rows --
+  // so global counts are not this suite's to assert. Its own
+  // option Items are exactly those carrying a cost record from one
+  // of its batches; its own links are those stamped with one of
+  // its batch ids.
+  const suiteBatchIds = () => Object.values(batches).filter((v): v is string => Boolean(v));
+  async function ownOptionItems() {
+    return db.item.findMany({
+      where: { isOption: true, costRecords: { some: { batchId: { in: suiteBatchIds() } } } },
+      select: { id: true },
+    });
+  }
+
   beforeAll(async () => {
     ({ db } = await import("../../src/lib/db"));
     ({ pricelistApply } = await import("../../src/lib/pricelist/apply"));
@@ -261,8 +278,9 @@ describe.skipIf(!TEST_DATABASE_URL || !FIXTURE_DIR)("P2-O options — Phase B ap
       const batch = await db.pricelistImportBatch.findUnique({ where: { id: batches[key]! } });
       expect(batch?.status).toBe("APPLIED");
     }
-    // No option Item exists yet — Phase B has not run anywhere.
-    expect(await db.item.count({ where: { isOption: true } })).toBe(0);
+    // No option Item exists yet in this suite's world — Phase B
+    // has not run on any of its batches.
+    expect(await ownOptionItems()).toHaveLength(0);
   });
 
   it("applies Phase B: option Items at their governing DP, links incl. the cross-batch forward link, no catalogue records", async () => {
@@ -316,8 +334,8 @@ describe.skipIf(!TEST_DATABASE_URL || !FIXTURE_DIR)("P2-O options — Phase B ap
     expect(st45Report.linksCreated).toBe(13);
     expect(st45Report.unresolvedLinks).toEqual([]);
 
-    // No option Item anywhere carries a catalogue record.
-    const optionItems = await db.item.findMany({ where: { isOption: true }, select: { id: true } });
+    // No option Item in this suite's world carries a catalogue record.
+    const optionItems = await ownOptionItems();
     expect(optionItems.length).toBe(11 + r470Report.itemsCreated + 13);
     expect(
       await db.storeCatalogueItem.count({ where: { itemId: { in: optionItems.map((i) => i.id) } } }),
@@ -417,7 +435,7 @@ describe.skipIf(!TEST_DATABASE_URL || !FIXTURE_DIR)("P2-O options — Phase B ap
   });
 
   it("rollback dispositions follow §8.1: unit batch leaves links, option batch voids its own, rollback-all voids every link", async () => {
-    const linksBefore = await db.itemOptionLink.findMany({});
+    const linksBefore = await db.itemOptionLink.findMany({ where: { batchId: { in: suiteBatchIds() } } });
     expect(linksBefore.length).toBeGreaterThan(0);
     expect(linksBefore.every((l) => l.voidedAt === null)).toBe(true);
     const t160LinkCount = linksBefore.filter((l) => l.batchId === batches.t160).length;
@@ -425,7 +443,7 @@ describe.skipIf(!TEST_DATABASE_URL || !FIXTURE_DIR)("P2-O options — Phase B ap
     // Rolling back R470 (a batch whose Phase A created a unit that
     // T160's links point at) voids R470's OWN links only.
     await pricelistApply.rollbackBatch(batches.r470!, actor);
-    const afterR470 = await db.itemOptionLink.findMany({});
+    const afterR470 = await db.itemOptionLink.findMany({ where: { batchId: { in: suiteBatchIds() } } });
     expect(afterR470.filter((l) => l.batchId === batches.t160).every((l) => l.voidedAt === null)).toBe(true);
     expect(afterR470.filter((l) => l.batchId === batches.t160)).toHaveLength(t160LinkCount);
     expect(afterR470.filter((l) => l.batchId === batches.r470).every((l) => l.voidedAt !== null)).toBe(true);
@@ -439,10 +457,10 @@ describe.skipIf(!TEST_DATABASE_URL || !FIXTURE_DIR)("P2-O options — Phase B ap
     await pricelistApply.rollbackBatch(batches.t160!, actor);
     await pricelistApply.rollbackBatch(batches.r260!, actor);
     await pricelistApply.rollbackBatch(batches.st45!, actor);
-    const afterAll = await db.itemOptionLink.findMany({});
-    expect(afterAll).toHaveLength(linksBefore.length);
-    expect(afterAll.every((l) => l.voidedAt !== null)).toBe(true);
-    const optionItems = await db.item.findMany({ where: { isOption: true }, select: { id: true } });
+    const afterAllLinks = await db.itemOptionLink.findMany({ where: { batchId: { in: suiteBatchIds() } } });
+    expect(afterAllLinks).toHaveLength(linksBefore.length);
+    expect(afterAllLinks.every((l) => l.voidedAt !== null)).toBe(true);
+    const optionItems = await ownOptionItems();
     expect(
       await db.itemCostRecord.count({
         where: { itemId: { in: optionItems.map((i) => i.id) }, status: "ACTIVE" },

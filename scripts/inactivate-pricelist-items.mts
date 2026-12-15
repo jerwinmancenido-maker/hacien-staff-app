@@ -57,6 +57,7 @@ async function main(): Promise<void> {
   console.log(`Already inactive (untouched): ${report.alreadyInactiveItemIds.length} item(s)`);
   for (const id of report.alreadyInactiveItemIds) console.log(`  already inactive: ${id}`);
   console.log(`Reason: ${report.reason}`);
+  console.log(`Act id: ${report.actId}`);
   if (report.status === "DRY_RUN") console.log("Dry run — nothing was written.");
 }
 

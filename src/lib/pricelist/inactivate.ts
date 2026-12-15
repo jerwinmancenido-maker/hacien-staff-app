@@ -122,7 +122,17 @@ export class PricelistInactivationService {
     if (cleanReason.length > MAX_REASON_CHARS) {
       throw new PricelistRuleError(`The reason is too long (${cleanReason.length} characters; the limit is ${MAX_REASON_CHARS}).`, "reason");
     }
-    const ids = [...new Set(itemIds.map((id) => (typeof id === "string" ? id.trim() : id)).filter((id) => id !== ""))];
+    // The set is hand-carried (a file of ids at the CLI door); a
+    // non-string entry is a malformed set, refused here in plain
+    // words -- it must never reach the locking read, where it would
+    // surface as a raw database error (or a lock wait).
+    if (itemIds.some((id) => typeof id !== "string")) {
+      throw new PricelistRuleError(
+        "Every item id in the set must be a string -- correct the set and run the act again.",
+        "items",
+      );
+    }
+    const ids = [...new Set(itemIds.map((id) => id.trim()).filter((id) => id !== ""))];
     if (ids.length === 0) {
       throw new PricelistRuleError("No items were named — the act needs the rollback's named set of items.", "items");
     }

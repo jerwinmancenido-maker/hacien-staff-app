@@ -21,7 +21,7 @@
 //   a fresh option product instead of resolving to the
 //   dispositioned one (Phase B's identity index is active-only).
 
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => {
   const url = process.env.TEST_DATABASE_URL;
@@ -111,59 +111,6 @@ function decisionsFor(rows: StagedRow[], phase: "A" | "B"): ApplyDecisions {
   }
   return { rows: out };
 }
-
-
-// Suite hygiene: this file creates option Items and option links —
-// the two tables a neighbouring suite (P2-O's AT-P4b) reads with
-// global counts ("no option Item exists yet", "every link in the
-// DB"). The shared test DB outlives the file and the runner's file
-// order is not guaranteed (the full gate's sequencer ran this file
-// FIRST, and P2-O's global assertions failed on this suite's
-// leftovers), so the suite removes everything it created: after
-// this file, the global option-Item and link counts stand exactly
-// as they did before it. Scope is the suite's own tags: batches
-// carry supplierCode P2X-<tag>, direct Items carry P2X-/P2X2- skus
-// or P2X names, and apply-created Items are found through their
-// cost records' batch ids.
-afterAll(async () => {
-  if (!hasDb) return;
-  const batches = await db.pricelistImportBatch.findMany({
-    where: { supplierCode: { startsWith: "P2X-" } },
-    select: { id: true },
-  });
-  const batchIds = batches.map((b) => b.id);
-  const direct = await db.item.findMany({
-    where: {
-      OR: [{ sku: { startsWith: "P2X-" } }, { sku: { startsWith: "P2X2-" } }, { name: { startsWith: "P2X " } }],
-    },
-    select: { id: true },
-  });
-  const applied =
-    batchIds.length > 0
-      ? await db.item.findMany({
-          where: { costRecords: { some: { batchId: { in: batchIds } } } },
-          select: { id: true },
-        })
-      : [];
-  const itemIds = [...new Set([...direct, ...applied].map((i) => i.id))];
-  if (batchIds.length > 0) {
-    await db.itemOptionLink.deleteMany({ where: { batchId: { in: batchIds } } });
-    await db.pricelistImportRow.deleteMany({ where: { batchId: { in: batchIds } } });
-    await db.itemCostRecord.deleteMany({ where: { batchId: { in: batchIds } } });
-  }
-  if (itemIds.length > 0) {
-    await db.itemOptionLink.deleteMany({
-      where: { OR: [{ optionItemId: { in: itemIds } }, { unitItemId: { in: itemIds } }] },
-    });
-    await db.storeCatalogueItem.deleteMany({ where: { itemId: { in: itemIds } } });
-    await db.itemCostRecord.deleteMany({ where: { itemId: { in: itemIds } } });
-    await db.item.deleteMany({ where: { id: { in: itemIds } } });
-  }
-  if (batchIds.length > 0) {
-    await db.pricelistImportBatch.deleteMany({ where: { id: { in: batchIds } } });
-  }
-  await db.pricelistLineage.deleteMany({ where: { supplierCode: { startsWith: "P2X-" } } });
-});
 
 describe.skipIf(!hasDb)("pricelist P2-X — the rollback-completion inactivation act (AT-P4d)", () => {
   it("inactivates a named set: active flips and each changed Item carries one audit row with actor + reason", async () => {
@@ -259,6 +206,16 @@ describe.skipIf(!hasDb)("pricelist P2-X — the rollback-completion inactivation
     await expect(pricelistInactivation.inactivateItems([item.id], "   ", admin)).rejects.toThrow(/reason is required/i);
     await expect(pricelistInactivation.inactivateItems([item.id], "x".repeat(301), admin)).rejects.toThrow(/too long/);
     await expect(pricelistInactivation.inactivateItems([], REASON, admin)).rejects.toThrow(/No items were named/);
+    expect((await db.item.findUniqueOrThrow({ where: { id: item.id } })).active).toBe(true);
+    expect(await inactivationAudits(item.id)).toHaveLength(0);
+  });
+
+  it("a non-string id is refused in plain words -- the malformed set never reaches the database", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    await expect(
+      pricelistInactivation.inactivateItems([item.id, 123 as unknown as string], REASON, admin),
+    ).rejects.toThrow(/must be a string/);
     expect((await db.item.findUniqueOrThrow({ where: { id: item.id } })).active).toBe(true);
     expect(await inactivationAudits(item.id)).toHaveLength(0);
   });
