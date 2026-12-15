@@ -90,6 +90,7 @@ import { parsePricelistFile, type ColumnMapping } from "./parse";
 import type { LayoutProfileId } from "./profiles";
 import type { SheetSelection } from "./xlsx";
 import { classifyRows, foldedCodesForClassification, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
+import { loadFoldedExtraComponents } from "./folded-universe";
 import type { RowClass } from "./profiles";
 
 export type PricelistActor = PermissionUser & { id: string };
@@ -449,6 +450,13 @@ export class PricelistImportStagingService {
           })
         ).map(toExisting);
 
+        // N-H2: staged rows of OTHER batches of this brand (not
+        // REJECTED / not ROLLED_BACK) feed the folded-set
+        // computation only — a second model staged elsewhere still
+        // folds the code here, so a model-less row never silently
+        // matches the sole ACTIVE sibling. This batch does not
+        // exist yet, so there is no own batch to exclude.
+        const foldedExtraComponents = await loadFoldedExtraComponents(tx, vendorBrand);
         const classifyInput = {
           rows: parsed.rows,
           items,
@@ -458,6 +466,7 @@ export class PricelistImportStagingService {
           otherRecords,
           profile: input.profile,
           allRecords,
+          foldedExtraComponents,
         };
         const classified = classifyRows(classifyInput);
         // H-M1: snapshot the folded set this classification used;

@@ -509,6 +509,117 @@ describe.skipIf(!hasDb)("pricelist P2 — composed identity end to end", () => {
     expect(old.status).toBe("SUPERSEDED");
     expect(applied.recordsRetired).toBe(0);
   });
+
+  it("N-H2 pin 1 (P2H9): a model-less successor row is NEAR_MATCH when the second model exists only as another batch's STAGED rows", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H9A-${tag()}`;
+    const MH9 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    // Model One: staged + applied — the sole Item/record for the code.
+    const first = await stageCsv(admin, MH9 + "P2H9-1,P2H9 Folded Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H9-1" } });
+    expect(recA.model).toBe("Model One");
+    // Model Two: staged in a SECOND batch (same supplier+brand) and
+    // left STAGED — it exists nowhere else: no Item, no record.
+    const second = await stageCsv(admin, MH9 + "P2H9-1,P2H9 Folded Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    const secondBatch = await db.pricelistImportBatch.findUniqueOrThrow({ where: { id: second.batchId! } });
+    expect(secondBatch.status).toBe("STAGED");
+    // Successor batch: ONLY a model-less row for the code, price differs.
+    const successor = await stageCsv(admin, MH9 + "P2H9-1,P2H9 Folded Widget Renewal,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H9 Folded Widget Renewal")!;
+    // The other batch's staged Model Two row folds the code in THIS
+    // classification too: the blind row can never silently match.
+    expect(blindRow.classification).toBe("NEAR_MATCH");
+    expect(blindRow.matchedItemId).toBeNull();
+    const near = (blindRow.nearMatches as { itemId: string; reason: string }[] | null) ?? [];
+    const nearA = near.find((n) => n.itemId === recA.itemId);
+    expect(nearA).toBeDefined();
+    expect(nearA!.reason).toContain("carries no model to tell them apart");
+    // A create decision is refused by the H-M6 fence (the batch
+    // snapshot now binds the wider folded set).
+    await expect(
+      reviewAndApply(admin, successor.batchId!, {
+        rows: sRows.map((r) =>
+          r.id === blindRow.id
+            ? { rowId: r.id, action: "apply" as const, createItem: { unit: "unit" } }
+            : { rowId: r.id, action: "skip" as const },
+        ),
+      }),
+    ).rejects.toThrow(/shared by several models/);
+    // Model One's record is untouched.
+    const recNow = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recNow.status).toBe("ACTIVE");
+    expect(recNow.dp.toFixed(2)).toBe("100.00");
+    const records = await db.itemCostRecord.findMany({ where: { distributorPartCode: "P2H9-1" } });
+    expect(records).toHaveLength(1);
+  });
+
+  it("N-H2 pin 2 (P2H9): the DATES_ONLY variant — identical price, strictly forward dates — is still NEAR_MATCH, never DATES_ONLY", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H9B-${tag()}`;
+    const MH9 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const first = await stageCsv(admin, MH9 + "P2H9-2,P2H9 Dates Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H9-2" } });
+    const second = await stageCsv(admin, MH9 + "P2H9-2,P2H9 Dates Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    const secondBatch = await db.pricelistImportBatch.findUniqueOrThrow({ where: { id: second.batchId! } });
+    expect(secondBatch.status).toBe("STAGED");
+    // Model-less successor row: SAME price, quote date strictly forward.
+    const successor = await stageCsv(admin, MH9 + "P2H9-2,P2H9 Dates Widget Renewal,,Standard,100,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H9 Dates Widget Renewal")!;
+    expect(blindRow.classification).toBe("NEAR_MATCH");
+    expect(blindRow.matchedItemId).toBeNull();
+    const recNow = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recNow.status).toBe("ACTIVE");
+    expect(recNow.dp.toFixed(2)).toBe("100.00");
+    expect(recNow.quoteDate?.toISOString().slice(0, 10)).toBe("2027-01-05");
+    expect(recNow.validUntil?.toISOString().slice(0, 10)).toBe("2027-01-31");
+  });
+
+  it("N-H2 pin 3 (P2H9): a second model present only in a ROLLED_BACK batch does NOT fold — the model-less row matches Model One normally", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H9C-${tag()}`;
+    const MH9 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const first = await stageCsv(admin, MH9 + "P2H9-3,P2H9 Exclusion Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H9-3" } });
+    // Model Two staged, then its batch is rolled back — the
+    // apply.ts fallback mirror excludes ROLLED_BACK batches, so
+    // this model must not fold the code.
+    const second = await stageCsv(admin, MH9 + "P2H9-3,P2H9 Exclusion Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    await db.pricelistImportBatch.update({ where: { id: second.batchId! }, data: { status: "ROLLED_BACK" } });
+    const successor = await stageCsv(admin, MH9 + "P2H9-3,P2H9 Exclusion Widget Renewal,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H9 Exclusion Widget Renewal")!;
+    expect(blindRow.classification).toBe("MATCHED_CHANGED");
+    expect(blindRow.matchedItemId).toBe(recA.itemId);
+  });
 });
 
 

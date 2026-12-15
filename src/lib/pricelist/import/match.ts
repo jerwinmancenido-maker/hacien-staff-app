@@ -278,6 +278,16 @@ export interface ClassifyInput {
    * ONLY to derive each Item's composed identity for matching.
    * Defaults to previousRecords + otherRecords when not supplied. */
   allRecords?: readonly ExistingRecord[];
+  /** N-H2: identity components of STAGED rows from OTHER batches
+   * of the brand (batches not REJECTED / not ROLLED_BACK — the
+   * apply.ts legacy fallback's query shape, loaded by
+   * folded-universe.ts). Used ONLY by the folded-set computation:
+   * a second model that exists only as another batch's staged
+   * rows still folds the code, so a model-less row for it can
+   * never silently match the sole ACTIVE sibling. Never part of
+   * the candidate/match universes, covers()/REMOVED presence, or
+   * the in-batch conflict keys. */
+  foldedExtraComponents?: readonly IdentityComponents[];
 }
 
 /** Whether two identities' models may be read as the same product:
@@ -303,6 +313,7 @@ export function foldedCodesForClassification(input: ClassifyInput): Set<string> 
   return computeFoldedCodes([
     ...rowComponents,
     ...universe.map((rec) => identityComponentsForRecord(rec, input.brand)),
+    ...(input.foldedExtraComponents ?? []),
   ]);
 }
 

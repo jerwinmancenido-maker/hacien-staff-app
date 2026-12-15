@@ -47,6 +47,7 @@ import {
   type ExistingRecord,
 } from "./import/match";
 import type { ParsedRow } from "./import/parse";
+import { loadFoldedExtraComponents } from "./import/folded-universe";
 import { lockPairBatchRows } from "./pair-lock";
 import type { PricelistActor } from "./designations";
 import { setReviewFlag } from "./review-flag";
@@ -737,6 +738,11 @@ export async function reclassifyBatchInTx(
     })
   ).map(toExistingRecord);
 
+  // N-H2: staged rows of OTHER batches of this brand (not
+  // REJECTED / not ROLLED_BACK) feed the folded-set computation
+  // only, exactly as at staging — this batch's own rows are
+  // excluded (they already enter as the input rows above).
+  const foldedExtraComponents = await loadFoldedExtraComponents(tx, batch.vendorBrand, batch.id);
   const reclassifyInput = {
     rows: parsedRows,
     items,
@@ -745,6 +751,7 @@ export async function reclassifyBatchInTx(
     previousRecords,
     otherRecords,
     allRecords: [...previousRecords, ...otherRecords, ...pairRecords],
+    foldedExtraComponents,
   };
   let classified = classifyRows(reclassifyInput);
   const foldedCodeKeys = [...foldedCodesForClassification(reclassifyInput)].sort();
