@@ -620,6 +620,84 @@ describe.skipIf(!hasDb)("pricelist P2 — composed identity end to end", () => {
     expect(blindRow.classification).toBe("MATCHED_CHANGED");
     expect(blindRow.matchedItemId).toBe(recA.itemId);
   });
-});
 
+  it("R4-S1 pin 1 (P2H10): a sibling staged after review folds the code — apply of the reviewed model-less successor is refused, and re-classification heals it to NEAR_MATCH", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H10A-${tag()}`;
+    const MH10 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    // Model One: staged + applied — the sole ACTIVE record.
+    const first = await stageCsv(admin, MH10 + "P2H10-1,P2H10 Folded Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H10-1" } });
+    expect(recA.status).toBe("ACTIVE");
+    // Successor: a model-less row only, price differs. No Model Two
+    // exists anywhere, so the code is unfolded and the row matches.
+    const successor = await stageCsv(admin, MH10 + "P2H10-1,P2H10 Folded Widget Renewal,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H10 Folded Widget Renewal")!;
+    expect(blindRow.classification).toBe("MATCHED_CHANGED");
+    expect(blindRow.matchedItemId).toBe(recA.itemId);
+    const decisions = decisionsFor(sRows);
+    await pricelistApply.reviewBatch(successor.batchId!, decisions, admin);
+    // THEN a Model Two batch for the same code is staged — the
+    // folded set the successor was classified and reviewed under
+    // no longer stands.
+    await stageCsv(admin, MH10 + "P2H10-1,P2H10 Folded Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    // Apply refuses whole with the re-classify message.
+    await expect(pricelistApply.applyBatch(successor.batchId!, decisions, admin, { today: TODAY })).rejects.toThrow(
+      /Re-classify the batch/,
+    );
+    // Model One record untouched: still ACTIVE at the original price/dates.
+    const recNow = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recNow.status).toBe("ACTIVE");
+    expect(recNow.dp.toFixed(2)).toBe("100.00");
+    expect(recNow.validUntil?.toISOString()).toBe(recA.validUntil?.toISOString());
+    // Healing path: re-classification re-snapshots against the
+    // current universe — the model-less row now surfaces honestly.
+    await pricelistLineage.reclassify(successor.batchId!, admin);
+    const healed = (await rowsOf(successor.batchId!)).find((r) => r.name === "P2H10 Folded Widget Renewal")!;
+    expect(healed.classification).toBe("NEAR_MATCH");
+    expect(healed.matchedItemId).toBeNull();
+  });
+
+  it("R4-S1 pin 2 (P2H10): a sibling staged after staging but before review — the review itself is refused and the record stays untouched", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2H10B-${tag()}`;
+    const MH10 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const first = await stageCsv(admin, MH10 + "P2H10-2,P2H10 Review Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+    });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const recA = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2H10-2" } });
+    // Successor staged (model-less row, MATCHED_CHANGED)...
+    const successor = await stageCsv(admin, MH10 + "P2H10-2,P2H10 Review Widget Renewal,,Standard,150,2027-01-08,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const blindRow = sRows.find((r) => r.name === "P2H10 Review Widget Renewal")!;
+    expect(blindRow.classification).toBe("MATCHED_CHANGED");
+    // ...and the Model Two sibling is staged BEFORE the review.
+    await stageCsv(admin, MH10 + "P2H10-2,P2H10 Review Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-06T00:00:00Z"),
+    });
+    await expect(pricelistApply.reviewBatch(successor.batchId!, decisionsFor(sRows), admin)).rejects.toThrow(
+      /Re-classify the batch/,
+    );
+    const batchNow = await db.pricelistImportBatch.findUniqueOrThrow({ where: { id: successor.batchId! } });
+    expect(batchNow.status).toBe("STAGED");
+    const recNow = await db.itemCostRecord.findUniqueOrThrow({ where: { id: recA.id } });
+    expect(recNow.status).toBe("ACTIVE");
+    expect(recNow.dp.toFixed(2)).toBe("100.00");
+  });
+});
 

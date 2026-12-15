@@ -120,6 +120,7 @@ import {
   normalizeLineageLabel,
   refreshStaleMarkings,
   verifyApplyLimbs,
+  foldedSnapshotDivergenceMatters,
   verifySnapshotLimbs,
   type LimbResult,
 } from "./lineage";
@@ -629,6 +630,16 @@ export class PricelistApplyService {
             "batchId",
           );
         }
+        // R4-S1: a sibling staged after this batch was classified
+        // can fold a code this batch matched a model-less row on —
+        // the match's justification is gone, so the review refuses
+        // and re-classification (which re-snapshots) is the heal.
+        if (await foldedSnapshotDivergenceMatters(tx, fresh)) {
+          throw new PricelistRuleError(
+            "This list's products changed since it was classified — a product code that had one model now has more than one, and this list carries a row with no model that was matched on the old state, so the match can no longer be trusted. Re-classify the batch so the row is judged against the products as they now stand, then review it again.",
+            "batchId",
+          );
+        }
         // §3.1.1(c): two batches for the same supplier + brand cannot be
         // in "reviewed" at once — re-checked under the pair lock.
         const rival = await tx.pricelistImportBatch.findFirst({
@@ -825,6 +836,19 @@ export class PricelistApplyService {
           "batchId",
         );
       }
+    }
+    // R4-S1: the H-M1 settlement above binds the batch's OWN
+    // snapshot — it does not re-check the snapshot against the
+    // world. A sibling staged after review can fold a code this
+    // batch matched a model-less row on; that match was justified
+    // only by the code being unfolded, so apply refuses whole and
+    // re-classification (which re-snapshots) is the heal.
+    // Model-carrying rows (the H-M1 pin) never trip this.
+    if (await foldedSnapshotDivergenceMatters(tx, batch)) {
+      throw new PricelistRuleError(
+        "This list's products changed since it was reviewed — a product code that had one model now has more than one, and this list carries a row with no model that was matched on the old state, so the match can no longer be trusted and nothing was applied. Re-classify the batch so the row is judged against the products as they now stand, then review it again.",
+        "batchId",
+      );
     }
     const orderedRows = [...rows].sort(
       (a, b) => (a.rowNumber ?? Number.MAX_SAFE_INTEGER) - (b.rowNumber ?? Number.MAX_SAFE_INTEGER) || a.createdAt.getTime() - b.createdAt.getTime(),

@@ -48,6 +48,7 @@ import {
 } from "./import/match";
 import type { ParsedRow } from "./import/parse";
 import { loadFoldedExtraComponents } from "./import/folded-universe";
+import { foldScopeKeyOf, identityComponentsFor } from "./import/identity";
 import { lockPairBatchRows } from "./pair-lock";
 import type { PricelistActor } from "./designations";
 import { setReviewFlag } from "./review-flag";
@@ -326,6 +327,97 @@ export async function verifySnapshotLimbs(
     }
   }
   return { ok: true };
+}
+
+/** R4-S1 — the folded-set justification re-check. A model-less row's
+ * MATCHED_* / DATES_ONLY classification is justified only by the
+ * folded set's state at classification time: the code was NOT
+ * folded, so the row could only be the sole ACTIVE sibling's
+ * product. If a second model for that code has since appeared
+ * anywhere in the current universe (this batch's rows + ACTIVE
+ * records + other batches' staged rows, via the N-H2 extras
+ * loader), the code is folded NOW and the stored match is a guess
+ * — the same defect class as N-H1/N-H2, reached through timing
+ * instead of staging order. Returns true exactly when the batch
+ * carries a model-less UNIT row classified MATCHED_CHANGED,
+ * MATCHED_UNCHANGED or DATES_ONLY whose fold-scope key moved
+ * unfolded -> folded between the stored snapshot and a recompute
+ * over the current universe. Model-carrying rows (the H-M1 pin's
+ * shape), folded -> unfolded movement, and divergence on codes the
+ * batch carries no such row for never trip it. A null snapshot
+ * (legacy batch) keeps the existing fallback: no refusal. */
+const MODEL_LESS_MATCHED_CLASSES = new Set(["MATCHED_CHANGED", "MATCHED_UNCHANGED", "DATES_ONLY"]);
+
+export async function foldedSnapshotDivergenceMatters(
+  tx: Tx,
+  batch: PricelistImportBatch,
+): Promise<boolean> {
+  const snapshot = Array.isArray(batch.foldedCodeKeys) ? new Set(batch.foldedCodeKeys as string[]) : null;
+  if (!snapshot) return false;
+  const rows = await tx.pricelistImportRow.findMany({ where: { batchId: batch.id } });
+  const atRiskKeys: string[] = [];
+  for (const row of rows) {
+    if (!MODEL_LESS_MATCHED_CLASSES.has(row.classification)) continue;
+    const components = identityComponentsFor(
+      {
+        distributorPartCode: row.distributorPartCode,
+        normalizedMpn: row.normalizedMpn,
+        model: row.model,
+        configuration: row.configuration,
+        name: row.name,
+        section: row.section,
+        rowClass: (row.rowClass as RowClass | null) ?? null,
+        configKey: row.configKey,
+      },
+      { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+    );
+    if (components.modelKey || components.rowClass !== "unit") continue;
+    const key = foldScopeKeyOf(components);
+    if (!snapshot.has(key)) atRiskKeys.push(key);
+  }
+  if (atRiskKeys.length === 0) return false;
+  const parsedRows: ParsedRow[] = rows
+    .filter((r) => r.rowNumber !== null)
+    .map((r) => ({
+      rowNumber: r.rowNumber!,
+      section: r.section,
+      name: r.name,
+      model: r.model,
+      configuration: r.configuration,
+      distributorPartCode: r.distributorPartCode,
+      dp: r.dp,
+      dpRaw: r.dpRaw,
+      srp: r.srp,
+      checkPrice: r.checkPrice,
+      vatIncluded: r.vatIncluded,
+      vatUnsure: r.vatUnsure,
+      stockRemark: r.stockRemark,
+      orderBasis: r.orderBasis,
+      leadTimeDays: r.leadTimeDays,
+      quoteDate: r.quoteDate,
+      validUntil: r.validUntil,
+      rejected: r.rejectReason,
+      flags: (r.flags as string[] | null) ?? [],
+      unpriced: r.unpriced,
+      rowClass: (r.rowClass as RowClass | null) ?? null,
+      configKey: r.configKey,
+      hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
+    }));
+  const allRecords: ExistingRecord[] = (
+    await tx.itemCostRecord.findMany({ where: { status: "ACTIVE" }, include: RECORD_INCLUDE })
+  ).map(toExistingRecord);
+  const foldedExtraComponents = await loadFoldedExtraComponents(tx, batch.vendorBrand, batch.id);
+  const recomputed = foldedCodesForClassification({
+    rows: parsedRows,
+    items: [],
+    brand: batch.vendorBrand,
+    supplierCode: batch.supplierCode,
+    previousRecords: [],
+    otherRecords: [],
+    allRecords,
+    foldedExtraComponents,
+  });
+  return atRiskKeys.some((key) => recomputed.has(key));
 }
 
 /** The record-writing classes that touched no snapshot record sit
@@ -767,8 +859,25 @@ export async function reclassifyBatchInTx(
     if (!pairRecordByItem.has(rec.itemId)) pairRecordByItem.set(rec.itemId, rec);
   }
   let rebasedRowCount = 0;
+  const foldedSet = new Set(foldedCodeKeys);
   classified = classified.map((row) => {
     if (row.matchedCostRecordId) return row;
+    // R4-S1: a model-less NEAR_MATCH on a folded code is the
+    // classification pass's honest verdict — the row cannot be
+    // told apart from the folded sibling, so re-basing it onto
+    // the sole pair record would re-create the silent match the
+    // folded guard exists to prevent. It stays NEAR_MATCH for a
+    // person's decision.
+    if (row.classification === "NEAR_MATCH") {
+      const components = identityComponentsFor(row, {
+        supplierCode: batch.supplierCode,
+        brand: batch.vendorBrand,
+        profile: null,
+      });
+      if (!components.modelKey && components.rowClass === "unit" && foldedSet.has(foldScopeKeyOf(components))) {
+        return row;
+      }
+    }
     let targetItemIds: (string | null)[] = [];
     if (row.classification === "MATCHED_CHANGED" || row.classification === "CONFLICT") {
       targetItemIds = [row.matchedItemId];
