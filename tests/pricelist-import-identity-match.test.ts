@@ -319,6 +319,34 @@ describe("folded scoping gates the model rules (§4.1.1)", () => {
     expect(out[2]!.conflict).toEqual({ kind: "in-batch", firstRowNumber: 2 });
   });
 
+  it("a configured successor still matches its pre-P2 record — configuration never captured is unknown, not none (H-M3)", () => {
+    const item = { id: "item-1", brand: "Canon", name: "Widget", active: true, sku: "PART-1", createdAt: Q };
+    const preP2 = record({ itemId: item.id }); // configuration/rowClass/model all NULL by default
+    const out = classifyRows({
+      ...BASE,
+      items: [item],
+      previousRecords: [preP2],
+      otherRecords: [],
+      rows: [row({ distributorPartCode: "PART-1", configuration: "2P 1U", dp: new Prisma.Decimal("110") })],
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0]!.classification).toBe("MATCHED_CHANGED");
+    expect(out[0]!.matchedItemId).toBe("item-1");
+  });
+
+  it("a pre-P2 record of another supplier still clashes cross-source against a configured row (H-M3)", () => {
+    const other = record({ id: "rec-other", supplierCode: "OTHER-9", dp: "90.00" });
+    const out = classifyRows({
+      ...BASE,
+      items: [],
+      previousRecords: [],
+      otherRecords: [other],
+      rows: [row({ distributorPartCode: "PART-1", configuration: "2P 1U", dp: new Prisma.Decimal("110") })],
+    });
+    expect(out[0]!.classification).toBe("CONFLICT");
+    expect(out[0]!.conflict?.kind).toBe("cross-source");
+  });
+
   it("a model-string variation on a NON-folded code still matches its record (capture variation, v1 reach)", () => {
     const it1 = item({ id: "item-w1", name: "Widget One", sku: "W-1" });
     const rec = record({

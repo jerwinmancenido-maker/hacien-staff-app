@@ -40,6 +40,7 @@ import { PricelistRuleError } from "./errors";
 import type { RowClass } from "./import/profiles";
 import {
   classifyRows,
+  foldedCodesForClassification,
   normalizeMpn,
   rebaseRowOntoRecord,
   type ClassifiedRow,
@@ -736,7 +737,7 @@ export async function reclassifyBatchInTx(
     })
   ).map(toExistingRecord);
 
-  let classified = classifyRows({
+  const reclassifyInput = {
     rows: parsedRows,
     items,
     brand: batch.vendorBrand,
@@ -744,7 +745,9 @@ export async function reclassifyBatchInTx(
     previousRecords,
     otherRecords,
     allRecords: [...previousRecords, ...otherRecords, ...pairRecords],
-  });
+  };
+  let classified = classifyRows(reclassifyInput);
+  const foldedCodeKeys = [...foldedCodesForClassification(reclassifyInput)].sort();
 
   // Re-basing: an untouched record-writing row whose determinable
   // target Item holds the pair's current ACTIVE record re-bases on
@@ -888,6 +891,7 @@ export async function reclassifyBatchInTx(
       classificationPredecessorId: predecessor?.id ?? null,
       classificationBaseline: baseline as unknown as Prisma.InputJsonValue,
       classificationStale: false,
+      foldedCodeKeys,
     },
   });
   await writeAudit(tx, {

@@ -39,6 +39,7 @@ import { normalizeCatalogText } from "../../quotes/catalog-resolution";
 import {
   composeItemName,
   computeFoldedCodes,
+  foldScopeKeyOf,
   identityComponentsFor,
   identityComponentsForRecord,
   normalizeMpn,
@@ -289,6 +290,22 @@ function modelsCompatible(a: IdentityComponents, b: IdentityComponents): boolean
   return a.modelKey === b.modelKey;
 }
 
+/** The folded-code set the classification pass computes over
+ * its own universe (the batch's rows + the record universe) —
+ * exported so staging can SNAPSHOT it on the batch (H-M1): apply
+ * composes identities from the snapshot, never from a set
+ * recomputed over state that moved after review. */
+export function foldedCodesForClassification(input: ClassifyInput): Set<string> {
+  const rowComponents = input.rows.map((row) =>
+    identityComponentsFor(row, { supplierCode: input.supplierCode, brand: input.brand, profile: input.profile ?? null }),
+  );
+  const universe = input.allRecords ?? [...input.previousRecords, ...input.otherRecords];
+  return computeFoldedCodes([
+    ...rowComponents,
+    ...universe.map((rec) => identityComponentsForRecord(rec, input.brand)),
+  ]);
+}
+
 export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   const { brand } = input;
 
@@ -307,17 +324,21 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   // proceeds on the provisional identity exactly as v1 matched on
   // the MPN.
   const universe = input.allRecords ?? [...input.previousRecords, ...input.otherRecords];
-  const foldedCodes = computeFoldedCodes([
-    ...rowComponents,
-    ...universe.map((rec) => identityComponentsForRecord(rec, brand)),
-  ]);
-  const isFolded = (c: IdentityComponents): boolean => foldedCodes.has(c.codeKey);
+  const foldedCodes = foldedCodesForClassification(input);
+  const isFolded = (c: IdentityComponents): boolean => foldedCodes.has(foldScopeKeyOf(c));
   /** Whether a staged row's identity COVERS a previous record's
    * (presence, for REMOVED): the provisional key already matched;
    * on a folded code between two unit identities, the models must
    * also agree — a sibling's row never covers this product. */
   const covers = (rowC: IdentityComponents, recC: IdentityComponents): boolean =>
-    !isFolded(rowC) || rowC.rowClass !== "unit" || recC.rowClass !== "unit" || modelsCompatible(rowC, recC);
+    // A record whose configuration was never captured (pre-P2) is
+    // covered by any row of its code whose model does not provably
+    // differ — an unknown configuration is not a mismatch (H-M3).
+    (recC.configUnknown && rowC.codeKey === recC.codeKey && (!isFolded(rowC) || modelsCompatible(rowC, recC))) ||
+    !isFolded(rowC) ||
+    rowC.rowClass !== "unit" ||
+    recC.rowClass !== "unit" ||
+    modelsCompatible(rowC, recC);
 
   // Item identities: an Item IS the product its latest ACTIVE cost
   // record describes (the record carries the full composed
@@ -358,6 +379,21 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   }
   for (const list of identityIndex.values()) list.sort(byCreation);
 
+  // Pre-P2 Items whose records never captured a configuration
+  // (configUnknown): indexed by code alone, consulted only when
+  // the exact composed key finds nothing — a configured successor
+  // still finds its product instead of duplicating it (H-M3).
+  const wildcardIndex = new Map<string, MatchableItem[]>();
+  for (const item of input.items) {
+    if (!brandInScope(item.brand, brand)) continue;
+    const c = itemComponents.get(item.id);
+    if (!c || !c.codeKey || !c.configUnknown) continue;
+    const list = wildcardIndex.get(c.codeKey) ?? [];
+    list.push(item);
+    wildcardIndex.set(c.codeKey, list);
+  }
+  for (const list of wildcardIndex.values()) list.sort(byCreation);
+
   const prevByItem = new Map<string, ExistingRecord>();
   for (const rec of input.previousRecords) {
     if (!prevByItem.has(rec.itemId)) prevByItem.set(rec.itemId, rec);
@@ -368,6 +404,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   // supplier is the scope difference, never part of the key).
   const otherComponents = new Map<string, IdentityComponents>();
   const otherByKey = new Map<string, ExistingRecord[]>();
+  const otherWildcardByCode = new Map<string, ExistingRecord[]>();
   for (const rec of input.otherRecords) {
     if (!brandInScope(rec.itemBrand, brand)) continue;
     const c = identityComponentsForRecord(rec, brand);
@@ -376,6 +413,11 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     const list = otherByKey.get(key) ?? [];
     list.push(rec);
     otherByKey.set(key, list);
+    if (c.configUnknown) {
+      const wild = otherWildcardByCode.get(c.codeKey) ?? [];
+      wild.push(rec);
+      otherWildcardByCode.set(c.codeKey, wild);
+    }
   }
 
   const presence = new Map<string, IdentityComponents[]>();
@@ -387,6 +429,12 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
    * is a true duplicate. */
   const batchKeyOf = (c: IdentityComponents): string =>
     isFolded(c) && c.rowClass === "unit" && c.modelKey ? `${provisionalKeyOf(c)}|m:${c.modelKey}` : provisionalKeyOf(c);
+  const rowComponentsByCode = new Map<string, IdentityComponents[]>();
+  for (const rc of rowComponents) {
+    const list = rowComponentsByCode.get(rc.codeKey) ?? [];
+    list.push(rc);
+    rowComponentsByCode.set(rc.codeKey, list);
+  }
   const out: ClassifiedRow[] = [];
 
   input.rows.forEach((row, idx) => {
@@ -454,7 +502,8 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     seenInBatch.set(batchKey, row.rowNumber);
 
     // Primary: the composed provisional identity, brand-scoped.
-    const candidates = identityIndex.get(identityKey) ?? [];
+    let candidates = identityIndex.get(identityKey) ?? [];
+    if (candidates.length === 0) candidates = wildcardIndex.get(c.codeKey) ?? [];
     let matched: MatchableItem | null = null;
     let ambiguous: MatchableItem[] = [];
     if (candidates.length === 1) {
@@ -516,7 +565,9 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
         base.nearMatches.push({
           itemId: extra.id,
           name: extra.name,
-          reason: "same part number and configuration on another product record — a different model",
+          reason: c.modelKey
+            ? "same part number and configuration on another product record — a different model"
+            : "same part number and configuration on another product record — this row carries no model to tell them apart",
         });
       }
     }
@@ -524,7 +575,7 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
     // Cross-source: the same composed identity in another supplier's
     // active list at a different DP (§2 — never auto-pick silently).
     if (base.classification !== "CONFLICT") {
-      const others = otherByKey.get(identityKey) ?? [];
+      const others = [...(otherByKey.get(identityKey) ?? []), ...(otherWildcardByCode.get(c.codeKey) ?? [])];
       const rowDp = row.dp?.toFixed(2) ?? null;
       const clash =
         rowDp === null
@@ -597,7 +648,9 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
   for (const rec of input.previousRecords) {
     const rc = identityComponentsForRecord(rec, brand);
     const key = provisionalKeyOf(rc);
-    const present = (presence.get(key) ?? []).some((c) => covers(c, rc));
+    const present =
+      (presence.get(key) ?? []).some((c) => covers(c, rc)) ||
+      (rc.configUnknown && (rowComponentsByCode.get(rc.codeKey) ?? []).some((c) => !isFolded(c) || modelsCompatible(c, rc)));
     if (present) continue;
     out.push({
       rowNumber: null,

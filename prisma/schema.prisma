@@ -2907,6 +2907,12 @@ model PricelistImportBatch {
   // Written atomically inside each act's transaction (§3.1.1(b));
   // rollback reverses exactly what the apply slice lists.
   applyJournal   Json?
+  /// The folded-code set (scope keys) the classification pass
+  /// computed for this batch, snapshotted at staging (H-M1):
+  /// apply composes identities from this set, never from a set
+  /// recomputed over state that moved after review. NULL on
+  /// batches staged before the snapshot existed.
+  foldedCodeKeys Json?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 

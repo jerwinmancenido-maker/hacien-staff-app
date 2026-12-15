@@ -132,6 +132,8 @@ import {
   finalKeyOf,
   identityComponentsFor,
   identityComponentsForRecord,
+  foldScopeKeyOf,
+  modelKeyScopedIn,
   normalizeIdentityText,
   type IdentityComponents,
 } from "./import/identity";
@@ -238,6 +240,10 @@ type ApplyJournal = {
      * time (Major B) — apply re-verifies it before writing. Absent on
      * journals written before the fix round; apply refuses those. */
     rowsDigest?: string;
+    /** The batch's folded-code snapshot as it stood at review
+     * (H-M1) — apply refuses if the batch's snapshot moved after
+     * review, and composes identities from the snapshot itself. */
+    foldedCodeKeys?: string[] | null;
     decisions: RowDecision[];
     reviewedById: string;
     reviewedAt: string;
@@ -643,6 +649,7 @@ export class PricelistApplyService {
           review: {
             digest,
             rowsDigest: rowDigest,
+            foldedCodeKeys: Array.isArray(fresh.foldedCodeKeys) ? [...(fresh.foldedCodeKeys as string[])].sort() : null,
             decisions: decisions.rows,
             reviewedById: actor.id,
             reviewedAt: new Date().toISOString(),
@@ -807,6 +814,18 @@ export class PricelistApplyService {
         "batchId",
       );
     }
+    // H-M1: the folded-code landscape the reviewer saw is bound
+    // the same way — if the batch's snapshot moved after review
+    // (a re-classification re-derived it), apply refuses whole.
+    if (journal.review.foldedCodeKeys != null) {
+      const currentSnapshot = Array.isArray(batch.foldedCodeKeys) ? [...(batch.foldedCodeKeys as string[])].sort() : null;
+      if (JSON.stringify(currentSnapshot) !== JSON.stringify(journal.review.foldedCodeKeys)) {
+        throw new PricelistRuleError(
+          "This list's product identities changed after it was reviewed — the folded-code set it was classified under no longer stands, so nothing was applied. Re-review the list before applying.",
+          "batchId",
+        );
+      }
+    }
     const orderedRows = [...rows].sort(
       (a, b) => (a.rowNumber ?? Number.MAX_SAFE_INTEGER) - (b.rowNumber ?? Number.MAX_SAFE_INTEGER) || a.createdAt.getTime() - b.createdAt.getTime(),
     );
@@ -882,7 +901,7 @@ export class PricelistApplyService {
       return row.configKey !== null ? { ...c, configKey: row.configKey } : c;
     };
     const stagedUniverse = await tx.pricelistImportRow.findMany({
-      where: { batch: { vendorBrand: batch.vendorBrand } },
+      where: { batch: { vendorBrand: batch.vendorBrand, status: { notIn: ["REJECTED", "ROLLED_BACK"] } } },
       select: {
         distributorPartCode: true,
         normalizedMpn: true,
@@ -892,13 +911,16 @@ export class PricelistApplyService {
         section: true,
         rowClass: true,
         configKey: true,
+        batch: { select: { supplierCode: true } },
       },
     });
     const activeRecords = await tx.itemCostRecord.findMany({
       where: { status: "ACTIVE" },
       include: { item: { select: { brand: true, name: true } } },
     });
-    const foldedCodes = computeFoldedCodes([
+    const foldedCodes: Set<string> = Array.isArray(batch.foldedCodeKeys)
+      ? new Set(batch.foldedCodeKeys as string[])
+      : computeFoldedCodes([
       ...stagedUniverse.map((r) =>
         identityComponentsFor(
           {
@@ -909,16 +931,16 @@ export class PricelistApplyService {
             name: r.name,
             section: r.section,
             rowClass: (r.rowClass as IdentityComponents["rowClass"] | null) ?? null,
+            configKey: r.configKey,
           },
-          { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+          { supplierCode: r.batch.supplierCode, brand: batch.vendorBrand, profile: null },
         ),
       ),
       ...activeRecords
         .filter((r) => brandInScope(r.item.brand, batch.vendorBrand))
         .map((r) => identityComponentsForRecord(r, batch.vendorBrand)),
-    ]);
+      ]);
     const itemIdentityById = new Map<string, IdentityComponents>();
-    const recordBackedItems = new Set<string>();
     {
       const latestByItem = new Map<string, (typeof activeRecords)[number]>();
       for (const rec of activeRecords) {
@@ -932,7 +954,6 @@ export class PricelistApplyService {
           itemId,
           identityComponentsForRecord({ ...rec, itemName: rec.item.name }, batch.vendorBrand),
         );
-        recordBackedItems.add(itemId);
       }
     }
     // A record-less Item's identity is its SKU, exactly as in
@@ -1008,17 +1029,23 @@ export class PricelistApplyService {
       const unit = create.unit.trim();
       const key = catalogMatchKey(name, kind, unit);
       const hits = activeByKey.get(key) ?? [];
-      // The G-2 pre-create match attaches only where the hit is the
-      // SAME product: a hit carrying a RECORD-BACKED identity (a
-      // real pricelist identity) whose final identity differs from
-      // this row's is a sibling variant — never attach (§4.2's
-      // fence); the row creates its own product instead. A
-      // record-less hit's SKU is an internal code, not a pricelist
-      // identity — the name-key attach stands for it, as designed.
+      // The G-2 pre-create match attaches only where the hit is
+      // the SAME product. An undiscriminated row (no configuration,
+      // no scoped model) attaches on the name key exactly as
+      // designed — G-2 exists to merge one product listed under
+      // two codes onto one Item. A DISCRIMINATED row (a
+      // configuration, or a model scoped in on a folded code)
+      // attaches only to a hit whose registered identity carries
+      // the SAME discriminator — record-backed, SKU-derived, or
+      // created earlier in this same apply; anything else is a
+      // sibling variant and the row creates its own product
+      // (§4.2's fence).
+      const rowDiscriminated = identity.configKey !== "" || modelKeyScopedIn(identity, foldedCodes);
       const attachable = hits.filter((hit) => {
-        if (!recordBackedItems.has(hit.id)) return true;
+        if (!rowDiscriminated) return true;
         const hitIdentity = itemIdentityById.get(hit.id);
-        return !hitIdentity || finalKeyOf(hitIdentity, foldedCodes) === rowFinalKey;
+        if (!hitIdentity) return true;
+        return hitIdentity.configKey === identity.configKey && hitIdentity.modelKey === identity.modelKey;
       });
       if (attachable.length) {
         const target = attachable[0]!;
@@ -1036,6 +1063,17 @@ export class PricelistApplyService {
           });
         }
         return target;
+      }
+      // H-M6: a unit row carrying NO model on a folded code
+      // cannot be told apart from its sibling variants — creating
+      // here would mint a guessed product. The person's routes
+      // are an explicit attach (suggestion / near-match decision)
+      // or correcting the list; a silent create is neither.
+      if (identity.rowClass === "unit" && !identity.codeLess && !identity.modelKey && foldedCodes.has(foldScopeKeyOf(identity))) {
+        throw new PricelistRuleError(
+          `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) carries no model, but its part code is shared by several models — attach it to the right product or correct the list; a guessed product is never created.`,
+          "decisions",
+        );
       }
       // §4.2: the SKU is composed from the identity (bare code, or
       // the distinguishing slug with the deterministic hash tail on
@@ -1143,7 +1181,37 @@ export class PricelistApplyService {
       const item = await resolveTargetItem(row, decision);
       await ensureSnapshot(item.id);
       if (row.classification === "DATES_ONLY") {
-        const current = await currentLineageRecord(item.id);
+        let current = await currentLineageRecord(item.id);
+        if (row.matchedCostRecordId) {
+          // H-M7: a dates-only row re-dates ITS OWN matched
+          // record — never the pair's latest by substitution.
+          const matched = await tx.itemCostRecord.findUnique({ where: { id: row.matchedCostRecordId } });
+          if (matched && matched.status === "ACTIVE") {
+            current = matched;
+          } else if (matched) {
+            // Superseded inside this same apply by a newer record
+            // for the same product: that record carries its own
+            // dates from its own row, so the dates move is moot —
+            // no-op with an audit trail, never a retarget.
+            const inBatch = await tx.itemCostRecord.findFirst({ where: { itemId: item.id, batchId } });
+            if (inBatch) {
+              await writeAudit(tx, {
+                userId: actor.id,
+                entityType: "PricelistImportRow",
+                entityId: row.id,
+                action: "update",
+                before: { recordId: matched.id, status: matched.status },
+                after: { recordId: inBatch.id, note: "matched record superseded inside this apply; dates-only no-op" },
+              });
+              processed += 1;
+              continue;
+            }
+            throw new PricelistRuleError(
+              "A dates-only row's cost record is no longer the active one — the list changed since staging. Re-stage before applying.",
+              "batchId",
+            );
+          }
+        }
         if (!current) {
           throw new PricelistRuleError(
             "A dates-only row's cost record is no longer the active one — the list changed since staging. Re-stage before applying.",
@@ -1162,11 +1230,26 @@ export class PricelistApplyService {
           data: { quoteDate: row.quoteDate, validUntil: row.validUntil },
         });
       } else if (row.classification === "REMOVED") {
-        const current = await currentLineageRecord(item.id);
-        if (current) {
-          await tx.itemCostRecord.update({ where: { id: current.id }, data: { status: "RETIRED" } });
-          effects.push({ type: "record-retired", recordId: current.id, itemId: item.id, priorStatus: "ACTIVE" });
-          recordsRetired += 1;
+        if (row.matchedCostRecordId) {
+          // H-M7: a REMOVED row retires ITS OWN matched record. If
+          // that record already fell inside this same apply (a
+          // sibling row superseded it with the product's new
+          // record), the removal has in effect already happened —
+          // never substitute the pair's latest record, which may
+          // be the new record this apply just created.
+          const matched = await tx.itemCostRecord.findUnique({ where: { id: row.matchedCostRecordId } });
+          if (matched && matched.status === "ACTIVE") {
+            await tx.itemCostRecord.update({ where: { id: matched.id }, data: { status: "RETIRED" } });
+            effects.push({ type: "record-retired", recordId: matched.id, itemId: item.id, priorStatus: "ACTIVE" });
+            recordsRetired += 1;
+          }
+        } else {
+          const current = await currentLineageRecord(item.id);
+          if (current) {
+            await tx.itemCostRecord.update({ where: { id: current.id }, data: { status: "RETIRED" } });
+            effects.push({ type: "record-retired", recordId: current.id, itemId: item.id, priorStatus: "ACTIVE" });
+            recordsRetired += 1;
+          }
         }
       } else {
         // Record-writing classes: MATCHED_CHANGED, SUGGESTED_MATCH,

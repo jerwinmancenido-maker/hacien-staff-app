@@ -28,7 +28,11 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: () => {} }));
 
 import { db } from "@/lib/db";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { pricelistImportStaging } from "@/lib/pricelist/import/stage";
+import { pricelistLineage } from "@/lib/pricelist/lineage";
 import { pricelistApply, type ApplyDecisions, type RowDecision } from "@/lib/pricelist/apply";
 import { makeUser, tag } from "./fixtures";
 
@@ -275,4 +279,186 @@ describe.skipIf(!hasDb)("pricelist P2 — composed identity end to end", () => {
     expect(recA.item.sku).toContain("MODEL-ONE");
     expect(recB.item.sku).toContain("MODEL-TWO");
   });
+
+  it("N1 pin: a folded variant whose composed name collides with its sibling's never attaches to the sibling Item created in the same apply", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2N1-${tag()}`;
+    const MH2 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const staged = await stageCsv(
+      admin,
+      MH2 +
+        "P2CODE-7,Series Widget 4125 4135 Standard,4125,Standard,100,2027-01-05,2027-01-31,\n" +
+        "P2CODE-7,Series Widget 4125 4135 Standard,4135,Standard,200,2027-01-05,2027-01-31,\n",
+      { supplierCode },
+    );
+    const rows = await rowsOf(staged.batchId!);
+    expect(rows.map((r) => r.classification)).toEqual(["CANDIDATE", "CANDIDATE"]);
+    const applied = await reviewAndApply(admin, staged.batchId!, {
+      rows: [
+        { rowId: rows[0]!.id, action: "apply", createItem: { unit: "unit" } },
+        { rowId: rows[1]!.id, action: "apply", createItem: { unit: "unit" } },
+      ],
+    });
+    expect(applied.status).toBe("APPLIED");
+    expect(applied.itemsCreated).toBe(2);
+    const records = await db.itemCostRecord.findMany({
+      where: { distributorPartCode: "P2CODE-7" },
+      include: { item: true },
+    });
+    expect(records).toHaveLength(2);
+    expect(new Set(records.map((r) => r.itemId)).size).toBe(2);
+    const skus = records.map((r) => r.item.sku ?? "").sort();
+    expect(skus[0]).toContain("4125");
+    expect(skus[1]).toContain("4135");
+  });
+
+  it("N4 pin: reclassification never strips a section-derived configKey (the M3 carry-through)", async () => {
+    const dirs = [
+      "/srv/muse/hacien/audit-srv/rehearsal-lists",
+      join(homedir(), "workspace/hacien/rehearsal-lists-2026-12-13"),
+    ];
+    const dir = dirs.find((d) => existsSync(join(d, "canon-copiers-and-consumables-dec2026.xlsx")));
+    if (!dir) return; // fixture not present in this environment
+    const admin = await makeUser("costs");
+    const bytes = readFileSync(join(dir, "canon-copiers-and-consumables-dec2026.xlsx"));
+    const staged = await pricelistImportStaging.stage(
+      {
+        supplierCode: `P2N4-${tag()}`,
+        vendorBrand: "Canon",
+        listDate: new Date("2026-12-01T00:00:00Z"),
+        validUntil: new Date("2026-12-31T00:00:00Z"),
+        sourceFileName: "canon-copiers-and-consumables-dec2026.xlsx",
+        sheet: "iF 1440",
+        headerRow: 10,
+        profile: "configurator",
+        bytes,
+        today: TODAY,
+      },
+      admin,
+    );
+    const before = await rowsOf(staged.batchId!);
+    const unit = before.find((r) => r.distributorPartCode === "7188C003AA");
+    expect(unit?.configKey).toBe("single tray configuration");
+    await pricelistLineage.reclassify(staged.batchId!, admin);
+    const after = await rowsOf(staged.batchId!);
+    const unitAfter = after.find((r) => r.distributorPartCode === "7188C003AA");
+    expect(unitAfter?.configKey).toBe("single tray configuration");
+  });
+
+  it("H-M3 pin: a configured successor matches its pre-P2 record (identity fields NULL) — no duplicate Item, no spurious REMOVED", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2HM3-${tag()}`;
+    const first = await stageCsv(admin, HEADER + "P2-OLD-9,Legacy Widget,,100,2027-01-05,2027-01-31,\n", { supplierCode });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const legacy = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2-OLD-9" } });
+    await db.itemCostRecord.update({
+      where: { id: legacy.id },
+      data: { model: null, configuration: null, rowClass: null },
+    });
+    const MH3 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const successor = await stageCsv(
+      admin,
+      MH3 + "P2-OLD-9,Legacy Widget,,2P 1U,110,2027-01-05,2027-01-31,\n",
+      { supplierCode, listDate: new Date("2027-01-08T00:00:00Z") },
+    );
+    const sRows = await rowsOf(successor.batchId!);
+    const product = sRows.find((r) => r.distributorPartCode === "P2-OLD-9");
+    expect(product?.classification).toBe("MATCHED_CHANGED");
+    expect(product?.matchedItemId).toBe(legacy.itemId);
+    expect(sRows.some((r) => r.classification === "REMOVED")).toBe(false);
+    const applied = await reviewAndApply(admin, successor.batchId!, decisionsFor(sRows));
+    expect(applied.itemsCreated).toBe(0);
+    const now = await db.itemCostRecord.findFirstOrThrow({
+      where: { itemId: legacy.itemId, status: "ACTIVE" },
+    });
+    expect(now.configuration).toBe("2P 1U");
+    expect(now.dp.toFixed(2)).toBe("110.00");
+  });
+
+  it("H-M1 pin: a sibling sheet staged after review never changes what the reviewed batch's apply composes", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2HM1-${tag()}`;
+    const MH4 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const batchA = await stageCsv(admin, MH4 + "P2CODE-11,Solo Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n", { supplierCode });
+    const aRow = await db.pricelistImportBatch.findUniqueOrThrow({ where: { id: batchA.batchId! } });
+    const scopeKey = `${supplierCode}|Canon|P2CODE11`;
+    expect((aRow.foldedCodeKeys as string[] | null) ?? []).not.toContain(scopeKey);
+    await pricelistApply.reviewBatch(batchA.batchId!, decisionsFor(await rowsOf(batchA.batchId!)), admin);
+    // A sibling sheet (a second model for the same code) is staged
+    // AFTER the review — under a recomputed folded set this would
+    // flip the code to folded and change batch A's composed SKU.
+    const batchB = await stageCsv(admin, MH4 + "P2CODE-11,Solo Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n" + "P2CODE-11,Solo Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      sourceFileName: "canon-feb.csv",
+      listDate: new Date("2027-01-08T00:00:00Z"),
+      confirmDifferentFileName: true,
+    });
+    const bRow = await db.pricelistImportBatch.findUniqueOrThrow({ where: { id: batchB.batchId! } });
+    expect((bRow.foldedCodeKeys as string[] | null) ?? []).toContain(scopeKey);
+    const applied = await pricelistApply.applyBatch(batchA.batchId!, decisionsFor(await rowsOf(batchA.batchId!)), admin, { today: TODAY });
+    expect(applied.status).toBe("APPLIED");
+    const rec = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "P2CODE-11", status: "ACTIVE" } });
+    const item = await db.item.findUniqueOrThrow({ where: { id: rec.itemId } });
+    expect(item.sku).toBe("P2CODE11-STANDARD");
+  });
+
+  it("H-M6 pin: a model-less row on a folded code is refused at apply — never a guessed product", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2HM6-${tag()}`;
+    const MH5 = "Part Number,Description,Model,Configuration,DP,Quote Date,Valid Until,Stock\n";
+    const pair = await stageCsv(
+      admin,
+      MH5 +
+        "P2CODE-13,HM6 Folded Widget,Model One,Standard,100,2027-01-05,2027-01-31,\n" +
+        "P2CODE-13,HM6 Folded Widget,Model Two,Standard,200,2027-01-05,2027-01-31,\n",
+      { supplierCode },
+    );
+    await reviewAndApply(admin, pair.batchId!, decisionsFor(await rowsOf(pair.batchId!)));
+    const blind = await stageCsv(admin, MH5 + "P2CODE-13,HM6 Folded Widget Renewal,,Standard,150,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      sourceFileName: "canon-feb.csv",
+      listDate: new Date("2027-01-08T00:00:00Z"),
+      confirmDifferentFileName: true,
+    });
+    const blindRows = await rowsOf(blind.batchId!);
+    const blindRow = blindRows.find((r) => r.distributorPartCode === "P2CODE-13")!;
+    expect(blindRow.classification).toBe("NEAR_MATCH");
+    await expect(
+      reviewAndApply(admin, blind.batchId!, {
+        rows: [{ rowId: blindRow.id, action: "apply", createItem: { unit: "unit" } }],
+      }),
+    ).rejects.toThrow(/shared by several models/);
+    const items = await db.itemCostRecord.findMany({ where: { distributorPartCode: "P2CODE-13" }, select: { itemId: true } });
+    expect(new Set(items.map((r) => r.itemId)).size).toBe(2);
+  });
+
+  it("H-M7 pin: a REMOVED row never retires the record a sibling row created inside the same apply", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P2HM7-${tag()}`;
+    const first = await stageCsv(admin, HEADER + "OLD-1,Shared Widget,,100,2027-01-05,2027-01-31,\n", { supplierCode });
+    await reviewAndApply(admin, first.batchId!, decisionsFor(await rowsOf(first.batchId!)));
+    const shared = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "OLD-1" } });
+    const successor = await stageCsv(admin, HEADER + "NEW-1,Shared Widget,,150,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      listDate: new Date("2027-01-08T00:00:00Z"),
+    });
+    const sRows = await rowsOf(successor.batchId!);
+    const writer = sRows.find((r) => r.distributorPartCode === "NEW-1")!;
+    const removed = sRows.find((r) => r.classification === "REMOVED")!;
+    expect(writer.classification).toBe("SUGGESTED_MATCH");
+    const applied = await reviewAndApply(admin, successor.batchId!, {
+      rows: [
+        { rowId: writer.id, action: "apply", attachToItemId: shared.itemId },
+        { rowId: removed.id, action: "apply" },
+      ],
+    });
+    expect(applied.status).toBe("APPLIED");
+    const fresh = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "NEW-1" } });
+    expect(fresh.status).toBe("ACTIVE");
+    const old = await db.itemCostRecord.findUniqueOrThrow({ where: { id: shared.id } });
+    expect(old.status).toBe("SUPERSEDED");
+    expect(applied.recordsRetired).toBe(0);
+  });
 });
+
+

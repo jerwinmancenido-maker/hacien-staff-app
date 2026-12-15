@@ -114,6 +114,13 @@ export interface IdentityComponents {
   rowClass: RowClass;
   /** True when the row carries no part code (codeKey is a name key). */
   codeLess: boolean;
+  /** Record-side only: the record never captured a configuration
+   * (a pre-P2 record — configuration AND row class both NULL).
+   * Its empty configKey means "unknown", not "none": matching
+   * treats it the way it treats a missing model — it proves
+   * nothing, so a configured successor still finds its product
+   * (H-M3). Always false for row-side components. */
+  configUnknown: boolean;
 }
 
 /** Text normalisation for identity components: the G-1 family
@@ -215,6 +222,7 @@ export function identityComponentsFor(
     modelKey: row.model ? normalizeModelKey(row.model) || null : null,
     rowClass,
     codeLess: codeKey.startsWith("name:"),
+    configUnknown: false,
   };
 }
 
@@ -264,7 +272,8 @@ export function identityComponentsForRecord(
     model: rec.model,
     modelKey: rec.model ? normalizeModelKey(rec.model) || null : null,
     rowClass: rec.rowClass === "compatibility" ? "compatibility" : "unit",
-    codeLess: rec.normalizedMpn === "",
+    codeLess: !rec.normalizedMpn,
+    configUnknown: rec.configuration == null && rec.rowClass == null,
   };
 }
 
@@ -277,21 +286,31 @@ export function provisionalKeyOf(c: Pick<IdentityComponents, "codeKey" | "config
   return `${c.codeKey}|${c.configKey}`;
 }
 
+/** The scope a code folds in: identity is (supplier, brand,
+ * codeKey, configKey) (§4.1), so the folded set is keyed by
+ * supplier + brand + code — a code folded under one supplier or
+ * brand never folds another scope's identities, whatever universe
+ * the caller computed over. */
+export function foldScopeKeyOf(c: Pick<IdentityComponents, "supplierCode" | "brand" | "codeKey">): string {
+  return `${c.supplierCode}|${c.brand}|${c.codeKey}`;
+}
+
 /** The folded-code set (§4.1.1), computed — never consulted from an
  * external list: a code is folded iff its rows carry more than one
  * distinct model value. Computed over whatever row universe the
  * caller supplies (the classification pass: every staged row of
  * the programme; apply: the brand's staged rows + cost records). */
 export function computeFoldedCodes(
-  rows: readonly { codeKey: string; modelKey: string | null; rowClass?: RowClass | null }[],
+  rows: readonly { supplierCode: string; brand: string; codeKey: string; modelKey: string | null; rowClass?: RowClass | null }[],
 ): Set<string> {
   const modelsByCode = new Map<string, Set<string>>();
   for (const row of rows) {
     if (row.rowClass != null && row.rowClass !== "unit") continue;
     if (!row.modelKey) continue;
-    const set = modelsByCode.get(row.codeKey) ?? new Set<string>();
+    const scope = foldScopeKeyOf(row);
+    const set = modelsByCode.get(scope) ?? new Set<string>();
     set.add(row.modelKey);
-    modelsByCode.set(row.codeKey, set);
+    modelsByCode.set(scope, set);
   }
   const folded = new Set<string>();
   for (const [code, models] of modelsByCode) {
@@ -308,7 +327,7 @@ export function modelKeyScopedIn(c: IdentityComponents, foldedCodes: ReadonlySet
   if (c.codeLess) return false;
   if (c.rowClass !== "unit") return false;
   if (!c.modelKey) return false;
-  return foldedCodes.has(c.codeKey);
+  return foldedCodes.has(foldScopeKeyOf(c));
 }
 
 /** The final identity key (§4.1): the provisional key plus the
@@ -374,9 +393,13 @@ export function composeItemSku(
   const scopedModel = modelKeyScopedIn(c, foldedCodes) ? c.model : null;
   if (!c.codeLess && !c.configKey && !scopedModel) {
     // The bare identity's SKU is the part code itself, verbatim
-    // (trimmed) — the value apply has always written.
+    // (trimmed) — the value apply has always written — UNLESS the
+    // brand already carries that SKU (a hand-made Item, or the
+    // same code under another supplier): then the composed slug
+    // below separates the two products deterministically.
     const code = (c.partCode ?? c.codeKey).trim();
-    return code.length <= ITEM_SKU_LIMIT ? code : null;
+    if (code.length > ITEM_SKU_LIMIT) return null;
+    if (!brandSkuKeys.has(normalizeMpn(code))) return code;
   }
   const parts: string[] = [];
   if (c.codeLess) {
@@ -396,11 +419,14 @@ export function composeItemSku(
   if (slug.length > ITEM_SKU_LIMIT) slug = slug.slice(0, ITEM_SKU_LIMIT).replace(/-+$/, "");
   if (!brandSkuKeys.has(normalizeMpn(slug))) return slug;
   const hash = createHash("sha256").update(fullIdentityString(c, foldedCodes)).digest("hex");
-  const tailed = `${slug.slice(0, ITEM_SKU_LIMIT - 9).replace(/-+$/, "")}-${hash.slice(0, 8)}`;
-  if (!brandSkuKeys.has(normalizeMpn(tailed))) return tailed;
-  // A second collision (the tailed form is itself taken): extend
-  // the deterministic tail rather than duplicate the SKU.
-  return `${slug.slice(0, ITEM_SKU_LIMIT - 17).replace(/-+$/, "")}-${hash.slice(0, 16)}`;
+  // Every tailed candidate is checked against the domain, the
+  // tail extending until one is free; null (no SKU) is the loud
+  // last resort rather than a silently duplicated SKU.
+  for (const tailLength of [8, 16, 24, 32, 40, 48, 56]) {
+    const tailed = `${slug.slice(0, ITEM_SKU_LIMIT - tailLength - 1).replace(/-+$/, "")}-${hash.slice(0, tailLength)}`;
+    if (!brandSkuKeys.has(normalizeMpn(tailed))) return tailed;
+  }
+  return null;
 }
 
 /**

@@ -74,7 +74,7 @@ describe.skipIf(!FIXTURE_DIR)("AT-P4 — identity composition on the real workbo
       ...CANON,
       profile: "configurator",
     });
-    expect(foldedCodes.has("7230C008AA")).toBe(true);
+    expect(foldedCodes.has("CANON-PH|Canon|7230C008AA")).toBe(true);
     const keyA = finalKeys[components.findIndex((c) => c.model === "iF 4125")];
     const keyB = finalKeys[components.findIndex((c) => c.model === "iF 4135,4145")];
     expect(keyA).toBeDefined();

@@ -89,7 +89,7 @@ import { lockPairBatchRows } from "../pair-lock";
 import { parsePricelistFile, type ColumnMapping } from "./parse";
 import type { LayoutProfileId } from "./profiles";
 import type { SheetSelection } from "./xlsx";
-import { classifyRows, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
+import { classifyRows, foldedCodesForClassification, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
 import type { RowClass } from "./profiles";
 
 export type PricelistActor = PermissionUser & { id: string };
@@ -449,7 +449,7 @@ export class PricelistImportStagingService {
           })
         ).map(toExisting);
 
-        const classified = classifyRows({
+        const classifyInput = {
           rows: parsed.rows,
           items,
           brand: vendorBrand,
@@ -458,7 +458,11 @@ export class PricelistImportStagingService {
           otherRecords,
           profile: input.profile,
           allRecords,
-        });
+        };
+        const classified = classifyRows(classifyInput);
+        // H-M1: snapshot the folded set this classification used;
+        // apply composes from the snapshot, not from live state.
+        const foldedCodeKeys = [...foldedCodesForClassification(classifyInput)].sort();
 
         const counts = Object.fromEntries(ALL_CLASSES.map((c) => [c, 0])) as Record<RowClassification, number>;
         for (const row of classified) counts[row.classification] += 1;
@@ -531,6 +535,7 @@ export class PricelistImportStagingService {
             classificationPredecessorId: prevBatch?.id ?? null,
             classificationBaseline: baseline as unknown as Prisma.InputJsonValue,
             classificationStale: false,
+            foldedCodeKeys,
           },
         });
         await tx.pricelistImportRow.createMany({

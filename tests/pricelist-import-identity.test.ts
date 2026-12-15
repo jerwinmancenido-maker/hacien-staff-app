@@ -17,6 +17,7 @@ import {
   computeFoldedCodes,
   finalKeyOf,
   identityComponentsFor,
+  modelKeyScopedIn,
   provisionalKeyOf,
   type IdentityRowInput,
 } from "@/lib/pricelist/import/identity";
@@ -115,7 +116,7 @@ describe("folded codes and the final identity (§4.1.1)", () => {
 
   it("computes the folded set from the universe: one code, two models", () => {
     const folded = computeFoldedCodes([unit4125, unit4145]);
-    expect(folded.has("7230C008AA")).toBe(true);
+    expect(folded.has("CANON-PH|Canon|7230C008AA")).toBe(true);
   });
 
   it("keeps the provisional key shared and splits only the final key", () => {
@@ -162,7 +163,7 @@ describe("folded codes and the final identity (§4.1.1)", () => {
       { distributorPartCode: "7230C008AA", model: "iF 4135,4145", configuration: null, name: "imageFORCE 4100 series", section: "Standard Configuration" },
     ];
     const { foldedCodes, finalKeys } = computeFinalIdentities(rows, { ...CANON, profile: "configurator" });
-    expect(foldedCodes.has("7230C008AA")).toBe(true);
+    expect(foldedCodes.has("CANON-PH|Canon|7230C008AA")).toBe(true);
     expect(finalKeys[0]).not.toBe(finalKeys[1]);
   });
 });
@@ -307,5 +308,40 @@ describe("Item name composition (§4.1.1 identity convention)", () => {
     );
     const name = composeItemName(c, NO_FOLDED, "imageFORCE 1440", longConfig);
     expect(name.length).toBeLessThanOrEqual(191);
+  });
+});
+
+describe("P2 fix round 3 — scoped folding + SKU collision domain", () => {
+  it("the folded set is scoped per supplier + brand: a code folded in one scope never folds another", () => {
+    const opts = (supplierCode: string) => ({ supplierCode, brand: "Canon", profile: null });
+    const a1 = identityComponentsFor({ distributorPartCode: "X-1", model: "M1", configuration: null, name: null, section: null }, opts("SUP-A"));
+    const a2 = identityComponentsFor({ distributorPartCode: "X-1", model: "M2", configuration: null, name: null, section: null }, opts("SUP-A"));
+    const b1 = identityComponentsFor({ distributorPartCode: "X-1", model: "M1", configuration: null, name: null, section: null }, opts("SUP-B"));
+    const folded = computeFoldedCodes([a1, a2, b1]);
+    expect(modelKeyScopedIn(a1, folded)).toBe(true);
+    expect(modelKeyScopedIn(b1, folded)).toBe(false);
+  });
+
+  it("a bare SKU already carried in the brand falls through to the composed slug", () => {
+    const c = comp({ distributorPartCode: "7230C008AA" });
+    const taken = new Set([normalizeMpn("7230C008AA")]);
+    const sku = composeItemSku(c, new Set<string>(), taken);
+    expect(sku).not.toBe("7230C008AA");
+    expect(sku).not.toBeNull();
+    expect(taken.has(normalizeMpn(sku!))).toBe(false);
+  });
+
+  it("every hash tail is checked: successive collisions extend the tail until one is free", () => {
+    const c = comp({ distributorPartCode: "P2CODE-5", configuration: "Std" });
+    const taken = new Set<string>();
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const sku = composeItemSku(c, new Set<string>(), taken);
+      expect(sku).not.toBeNull();
+      expect(taken.has(normalizeMpn(sku!))).toBe(false);
+      seen.push(sku!);
+      taken.add(normalizeMpn(sku!));
+    }
+    expect(new Set(seen).size).toBe(4);
   });
 });
