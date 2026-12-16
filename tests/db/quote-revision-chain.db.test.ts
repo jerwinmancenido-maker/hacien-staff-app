@@ -2,13 +2,19 @@
 // stores the Rev 1 quote's id, a revision of a revision keeps the same
 // root, and a plain duplicate (Rev 1) joins no chain. The quote view then
 // exposes the whole chain from any member.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
 import { db } from "@/lib/db";
 import { copyQuote, createQuote, type DocActor } from "@/lib/services/quotes";
 import { getQuoteView } from "@/lib/quotes/views";
 import { makeCustomer, makeUser, quoteInput } from "./fixtures";
 
-describe("quote revision chain (db)", () => {
+describe.skipIf(!env.hasDb)("quote revision chain (db)", () => {
   let admin: DocActor;
 
   beforeAll(async () => {

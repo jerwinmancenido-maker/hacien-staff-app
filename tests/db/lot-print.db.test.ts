@@ -4,14 +4,20 @@
 // about them — no component costs or supplier ids anywhere in the model.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
 import { ProfessionalPrintDocument } from "@/components/docs/ProfessionalPrintDocument";
 import { db } from "@/lib/db";
 import { approveQuote, convertQuoteToSalesOrder, createQuote, type DocActor } from "@/lib/services/quotes";
 import { getQuotePrintModel, getSalesOrderPrintModel } from "@/lib/print/views";
 import { freshYear, makeCustomer, makeSupplier, makeUser, quoteInput } from "./fixtures";
 
-describe("lot print models (db)", () => {
+describe.skipIf(!env.hasDb)("lot print models (db)", () => {
   let admin: DocActor;
 
   beforeAll(async () => {

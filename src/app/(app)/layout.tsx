@@ -77,6 +77,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         cashEnabled={cashEnabled}
         payablesEnabled={payablesEnabled}
         canApprove={can(user, "approve")}
+        canManageBilling={can(user, "manage_billing")}
         storeOrdersPaidCount={storeOrdersPaidCount}
       />
       <div className="sidebar-spacer" />

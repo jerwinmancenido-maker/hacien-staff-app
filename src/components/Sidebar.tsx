@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { BookIcon, BoxIcon, CartIcon, CoinIcon, FileIcon, GearIcon, HomeIcon, ListIcon, TruckIcon, UsersIcon } from "./Icons";
+import { BookIcon, BoxIcon, CartIcon, ChartIcon, CoinIcon, FileIcon, GearIcon, HomeIcon, ListIcon, TruckIcon, UsersIcon } from "./Icons";
 import { FALLBACK_SHORT_NAME } from "@/lib/settings/identity";
 import { guardedGet, guardedKeysWithPrefix, guardedRemove, guardedSet, sessionStorageOrNull } from "@/lib/guarded-storage";
 
@@ -20,6 +20,7 @@ type Item = {
   cashOnly?: boolean;
   payablesOnly?: boolean;
   approveOnly?: boolean;
+  billingOnly?: boolean;
 };
 
 const MAIN: Item[] = [
@@ -33,6 +34,7 @@ const LATER: Item[] = [
   { href: "/quotes", label: "Quotes", icon: <FileIcon /> },
   { href: "/items", label: "Items", icon: <BoxIcon /> },
   { href: "/sales-orders", label: "Sales Orders", icon: <CartIcon /> },
+  { href: "/sales-performance", label: "Sales Performance", icon: <ChartIcon />, billingOnly: true },
   { href: "/purchase-orders", label: "Purchase Orders", icon: <BoxIcon /> },
   { href: "/receiving", label: "Receiving", icon: <TruckIcon />, editOnly: true },
   { href: "/billing", label: "Billing & Collections", icon: <CoinIcon /> },
@@ -61,6 +63,7 @@ type DealsNavFlags = {
   booksEnabled?: boolean;
   canViewBooks?: boolean;
   canApprove?: boolean;
+  canManageBilling?: boolean;
 };
 
 /** Pure filter for Deals nav — unit-tested for CASH / PAYABLES / BOOKS feature gating. */
@@ -72,6 +75,7 @@ export function filterDealsNavItems<
     payablesOnly?: boolean;
     booksOnly?: boolean;
     approveOnly?: boolean;
+    billingOnly?: boolean;
   },
 >(items: readonly T[], flags: DealsNavFlags): T[] {
   const {
@@ -82,6 +86,7 @@ export function filterDealsNavItems<
     booksEnabled = false,
     canViewBooks = false,
     canApprove = false,
+    canManageBilling = false,
   } = flags;
   return items.filter(
     (i) =>
@@ -90,7 +95,8 @@ export function filterDealsNavItems<
       (!i.cashOnly || cashEnabled) &&
       (!i.payablesOnly || payablesEnabled) &&
       (!i.booksOnly || (booksEnabled && canViewBooks)) &&
-      (!i.approveOnly || canApprove),
+      (!i.approveOnly || canApprove) &&
+      (!i.billingOnly || canManageBilling),
   );
 }
 
@@ -195,6 +201,7 @@ export function SidebarNav({
   cashEnabled = false,
   payablesEnabled = false,
   canApprove = false,
+  canManageBilling = false,
   storeOrdersPaidCount = 0,
 }: {
   isAdmin: boolean;
@@ -205,6 +212,7 @@ export function SidebarNav({
   cashEnabled?: boolean;
   payablesEnabled?: boolean;
   canApprove?: boolean;
+  canManageBilling?: boolean;
   storeOrdersPaidCount?: number;
 }) {
   const path = usePathname();
@@ -268,6 +276,7 @@ export function SidebarNav({
         booksEnabled,
         canViewBooks,
         canApprove,
+        canManageBilling,
       }).map(render)}
       {isAdmin && (
         <>
@@ -293,6 +302,7 @@ const CRUMB_LABELS: Record<string, string> = {
   backups: "Backups",
   quotes: "Quotes",
   "sales-orders": "Sales Orders",
+  "sales-performance": "Sales Performance",
   "store-orders": "Store Orders",
   "store-catalogue": "Store Catalogue",
   leads: "Leads",

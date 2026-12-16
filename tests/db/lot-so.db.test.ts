@@ -2,14 +2,20 @@
 // components to the SO; an SO edit preserves them; Create POs buys the
 // components grouped by their own suppliers, tracks them per component,
 // and frees a component when its PO is voided.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
 import { db } from "@/lib/db";
 import { approveQuote, convertQuoteToSalesOrder, createQuote, type DocActor } from "@/lib/services/quotes";
 import { updateSalesOrder } from "@/lib/services/sales-orders";
 import { createPurchaseOrdersFromSalesOrder, voidPurchaseOrder } from "@/lib/services/purchase-orders";
 import { freshYear, makeCustomer, makeSupplier, makeUser, quoteInput } from "./fixtures";
 
-describe("lot sales orders and component POs (db)", () => {
+describe.skipIf(!env.hasDb)("lot sales orders and component POs (db)", () => {
   let admin: DocActor;
 
   beforeAll(async () => {

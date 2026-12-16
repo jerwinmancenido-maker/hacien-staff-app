@@ -16,6 +16,9 @@ const base = (size = 16) => ({
 export const HomeIcon = ({ size }: P) => (
   <svg {...base(size)}><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /></svg>
 );
+export const ChartIcon = ({ size }: P) => (
+  <svg {...base(size)}><path d="M4 20V4" /><path d="M4 20h16" /><path d="M8 16v-5M12 16V8M16 16v-3M20 16V6" /></svg>
+);
 export const UsersIcon = ({ size }: P) => (
   <svg {...base(size)}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.4 3.6 5.2" /></svg>
 );

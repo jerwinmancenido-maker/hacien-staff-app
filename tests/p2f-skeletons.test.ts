@@ -114,6 +114,7 @@ const EXEMPT: Record<string, string> = {
   "quotes/new": "create form — inherits the quotes skeleton (1b)",
   "receiving/[poId]": "record page — inherits the receiving skeleton",
   "receiving/[poId]/new": "create form — inherits the receiving skeleton",
+  "sales-performance": "dashboard — summary cards/tables, not a record list",
   "sales-orders/aging": "covered by the inherited sales-orders skeleton (1b)",
   "sales-orders/dispatch": "covered by the inherited sales-orders skeleton (1b)",
   "sales-orders/[id]": "record page — inherits the sales-orders skeleton (1b)",
