@@ -7,8 +7,12 @@ import { SalesPerformanceView } from "@/components/sales-performance/SalesPerfor
 
 const TODAY = new Date("2026-12-16T00:00:00.000Z");
 
-function pageData(over: Parameters<typeof computeSalesPerformance>[0], periodKey: "mtd" | "last_month" = "mtd"): SalesPerformancePageData {
-  const model = computeSalesPerformance(over, { periodKey, today: TODAY });
+function pageData(
+  over: Parameters<typeof computeSalesPerformance>[0],
+  periodKey: "mtd" | "last_month" = "mtd",
+  category?: string,
+): SalesPerformancePageData {
+  const model = computeSalesPerformance(over, { periodKey, today: TODAY, category });
   return {
     model,
     asOfLabel: "16 Dec 2026, 5:45 PM PHT",
@@ -130,6 +134,54 @@ describe("Sales Performance view", () => {
       expect(input).toBeLessThan(head);
       expect(head).toBeLessThan(twin);
     }
+  });
+
+  it("shows 'Not filtered by category' on non-category widgets, 'Filtered by category' on margin, and names all omissions in the footnote", () => {
+    const html = renderToStaticMarkup(
+      createElement(SalesPerformanceView, { data: pageData(rich, "mtd", "Laptops & desktops") }),
+    );
+    for (const metric of [
+      "sales_mtd",
+      "sales_ytd",
+      "invoiced",
+      "collected",
+      "ar_outstanding",
+      "ar_overdue",
+      "lifecycle",
+      "open_quotes",
+      "overdue_invoices",
+      "monthly_sales",
+    ]) {
+      const start = html.indexOf(`data-metric="${metric}"`);
+      expect(start, metric).toBeGreaterThan(-1);
+      const next = html.indexOf('data-metric="', start + 20);
+      const chunk = html.slice(start, next > start ? next : undefined);
+      expect(chunk, metric).toContain("Not filtered by category");
+    }
+    const marginStart = html.indexOf('data-metric="gross_margin"');
+    const marginEnd = html.indexOf('data-metric="ar_outstanding"');
+    const margin = html.slice(marginStart, marginEnd);
+    expect(margin).toContain("Filtered by category");
+    expect(margin).not.toContain("Not filtered by category");
+    const foot = html.slice(html.indexOf('<footer class="sp-footnote">'), html.indexOf("</footer>"));
+    expect(foot).toContain("target attainment");
+    expect(foot).toContain("customer mix");
+    expect(foot).toContain("customer-type filter");
+    expect(foot).toContain("stage aging and conversion");
+    expect(foot).toContain("per-stage history");
+    const uncat = {
+      ...rich,
+      orders: [
+        ...rich.orders,
+        { ...rich.orders[0]!, id: "so-uncat", number: "SO-2026-0003", lines: [{ description: "Misc", category: null, sales: "200.00", cost: "0.00", qty: "1" }] },
+      ],
+    };
+    const uncatHtml = renderToStaticMarkup(
+      createElement(SalesPerformanceView, { data: pageData(uncat, "mtd", "__uncategorised__") }),
+    );
+    expect(uncatHtml).toContain("Uncategorised");
+    expect(uncatHtml).toContain("Filtered by category");
+    expect((uncatHtml.match(/Not filtered by category/g) ?? []).length).toBeGreaterThanOrEqual(8);
   });
 
   it("renders the drill view with its total and as-of timestamp", () => {

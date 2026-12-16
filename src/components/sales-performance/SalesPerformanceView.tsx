@@ -317,9 +317,10 @@ export function SalesPerformanceView({ data, drillKey }: { data: SalesPerformanc
         <p>Amounts in Philippine pesos (₱), non-VAT basis. Sales counts confirmed sales orders only.</p>
         <p>Each figure opens the records behind it. Totals match their record lists as of the timestamp above.</p>
         <p>
-          Not shown: target attainment and customer mix. The ERP has no sales-target setting and no confirmed
-          government/private customer-type field. Margin excludes lines with no recorded cost. Category labels come from
-          live Item.category values; blank categories appear as Uncategorised.
+          Not shown: target attainment, customer mix, customer-type filter, and stage aging and conversion. The ERP has no
+          sales-target setting, no confirmed government/private customer-type field, and no per-stage history. Margin excludes
+          lines with no recorded cost. Category labels come from live Item.category values; blank categories appear as
+          Uncategorised.
         </p>
       </footer>
     </div>
@@ -387,6 +388,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-value">{peso(kpis.salesMtd.amount)}</p>
             <p className="sp-kpi-note">Confirmed sales orders dated {model.mtdRangeLabel}</p>
             <p className="sp-kpi-count">{countLabel(kpis.salesMtd.count, "confirmed order")}</p>
+            <p className="sp-filter-note">Not filtered by category</p>
             <span className="sp-kpi-link">View orders →</span>
           </Link>
         ) : (
@@ -394,6 +396,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">Sales this month</p>
             <p className="sp-absence-title">No confirmed sales orders this month.</p>
             <p className="sp-kpi-note">New orders will appear here once they are confirmed.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
           </div>
         )}
         {salesYtdHas ? (
@@ -402,6 +405,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-value">{peso(kpis.salesYtd.amount)}</p>
             <p className="sp-kpi-note">Confirmed sales orders dated {model.ytdRangeLabel}</p>
             <p className="sp-kpi-count">{countLabel(kpis.salesYtd.count, "confirmed order")}</p>
+            <p className="sp-filter-note">Not filtered by category</p>
             <span className="sp-kpi-link">View orders →</span>
           </Link>
         ) : (
@@ -409,6 +413,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">Sales year to date</p>
             <p className="sp-absence-title">No confirmed sales orders yet.</p>
             <p className="sp-kpi-note">New orders will appear here once they are confirmed.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
           </div>
         )}
       </div>
@@ -423,6 +428,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">Invoiced</p>
             <p className="sp-support-value">{peso(kpis.invoiced.amount)}</p>
             <p className="sp-kpi-note">Sales invoices dated in this period.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
             <span className="sp-kpi-link">View invoices →</span>
           </Link>
         ) : (
@@ -430,6 +436,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">Invoiced</p>
             <p className="sp-absence-title">No invoices in this period.</p>
             <p className="sp-kpi-note">Sales invoices dated in this period.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
           </div>
         )}
         {collectedHas ? (
@@ -437,6 +444,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">Collected</p>
             <p className="sp-support-value">{peso(kpis.collected.amount)}</p>
             <p className="sp-kpi-note">Official receipts dated in this period.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
             <span className="sp-kpi-link">View receipts →</span>
           </Link>
         ) : (
@@ -444,6 +452,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">Collected</p>
             <p className="sp-absence-title">No receipts in this period.</p>
             <p className="sp-kpi-note">Official receipts dated in this period.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
           </div>
         )}
         {kpis.margin.restricted ? (
@@ -451,6 +460,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">Gross margin</p>
             <p className="sp-absence-title">Cost data is restricted for your role.</p>
             <p className="sp-kpi-note">Margin is only shown to users who can see costs.</p>
+            {selectedCategory !== "all" ? <p className="sp-filter-note">Filtered by category</p> : null}
           </div>
         ) : marginHas ? (
           <Link className="sp-card sp-support-card" href={href(period.key, catQuery, "margin")} data-metric="gross_margin">
@@ -460,6 +470,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
               Margin based on {peso(kpis.margin.costedSales)} of {peso(kpis.margin.totalSales)} in confirmed sales with cost
               recorded.
             </p>
+            {selectedCategory !== "all" ? <p className="sp-filter-note">Filtered by category</p> : null}
             <span className="sp-kpi-link">View costed lines →</span>
           </Link>
         ) : (
@@ -467,6 +478,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">Gross margin</p>
             <p className="sp-absence-title">No cost data yet</p>
             <p className="sp-kpi-note">Margin appears once item cost is recorded on sales lines.</p>
+            {selectedCategory !== "all" ? <p className="sp-filter-note">Filtered by category</p> : null}
           </div>
         )}
         {arOpenHas ? (
@@ -474,6 +486,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">AR outstanding</p>
             <p className="sp-support-value">{peso(kpis.arOutstanding.amount)}</p>
             <p className="sp-kpi-note">Unpaid invoice balances as of {model.asOfYmd}.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
             <span className="sp-kpi-link">View open invoices →</span>
           </Link>
         ) : (
@@ -481,6 +494,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">AR outstanding</p>
             <p className="sp-absence-title">Nothing outstanding.</p>
             <p className="sp-kpi-note">Unpaid invoice balances as of today.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
           </div>
         )}
         {arOverdueHas ? (
@@ -490,6 +504,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-note">
               Past due date, private customers; government billings are not aged overdue.
             </p>
+            <p className="sp-filter-note">Not filtered by category</p>
             <span className="sp-kpi-link">View overdue invoices →</span>
           </Link>
         ) : (
@@ -497,6 +512,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <p className="sp-kpi-title">AR overdue</p>
             <p className="sp-absence-title">No overdue invoices.</p>
             <p className="sp-kpi-note">Past due date, private customers; government billings are not aged overdue.</p>
+            <p className="sp-filter-note">Not filtered by category</p>
           </div>
         )}
       </div>
@@ -507,6 +523,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
           Each order appears once, at the stage it is in today. Stage amounts are not added together. As-of snapshot, not
           period-filtered.
         </p>
+        <p className="sp-filter-note">Not filtered by category</p>
         <div className="sp-life-grid">
           {lifecycle.stages.map((stage, idx) => (
             <Fragment key={stage.key}>
@@ -610,6 +627,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <div>
               <h3>Open quotes nearing close</h3>
               <p className="sp-sub">Open quotes by Quote.validUntil · days left from {model.asOfYmd}</p>
+              <p className="sp-filter-note">Not filtered by category</p>
             </div>
             {openQ.count > 0 ? (
               <Link className="sp-link sp-view-all" href={href(period.key, catQuery, "open-quotes")}>
@@ -679,6 +697,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
                 Unpaid private-customer balances past Billing.dueDate · grace period {graceDays} {graceDays === 1 ? "day" : "days"} ·
                 government billings excluded · as of {model.asOfYmd}
               </p>
+              <p className="sp-filter-note">Not filtered by category</p>
             </div>
             {od.count > 0 ? (
               <Link className="sp-link sp-view-all" href={href(period.key, catQuery, "overdue-invoices")}>
@@ -755,6 +774,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
               <p className="sp-sub">
                 Confirmed sales orders by month · Jan–Dec {monthly.year}
               </p>
+              <p className="sp-filter-note">Not filtered by category</p>
             </div>
             {!monthly.lowTrend && monthly.activeMonths > 0 ? (
               <label htmlFor="sp-monthly-table-toggle" className="sp-toggle-btn">
