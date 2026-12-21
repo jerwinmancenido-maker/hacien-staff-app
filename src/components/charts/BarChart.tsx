@@ -24,6 +24,12 @@
 // a drag scrubs with capture and its release click is suppressed in the
 // capture-phase click handler, so a drag release over a link never
 // navigates (the pre-slice behaviour).
+//
+// The drill links also carry draggable={false}: an <a href> is natively
+// draggable, and a mouse press-and-move on one otherwise starts an HTML5
+// drag session after the first move — every later pointermove is then
+// delivered as a drag event instead, and the scrub freezes at the first
+// group (live-proven in fix round 2 with an event trace).
 // Keyboard: focus a group to select it; arrow keys on the plot move the
 // selection and focus. The sp-table-twin tables remain the surface's table
 // equivalent — this component never duplicates them.
@@ -232,6 +238,7 @@ export function BarChart({
                 key={g.key}
                 className={cls}
                 href={g.href}
+                draggable={false}
                 aria-label={g.ariaLabel}
                 ref={(el) => {
                   groupRefs.current[i] = el;
@@ -325,6 +332,7 @@ export function BarChart({
                 key={g.key}
                 className={cls}
                 href={g.href}
+                draggable={false}
                 aria-label={g.ariaLabel}
                 ref={(el) => {
                   groupRefs.current[i] = el;

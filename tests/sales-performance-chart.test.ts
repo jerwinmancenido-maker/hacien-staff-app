@@ -377,5 +377,9 @@ describe("P6 mobile category filter sheet (fix round)", () => {
     // setPointerCapture may only appear inside the threshold-crossing
     // move handler, never in a pointerdown handler.
     expect(src).not.toMatch(/onPointerDown=[\s\S]{0,200}setPointerCapture/);
+    // Drill links are not natively draggable: an <a href> dragstart would
+    // convert a scrub drag into an HTML5 drag session and freeze the
+    // selection at the first group (live-proven in fix round 2).
+    expect(src.match(/draggable=\{false\}/g)?.length).toBe(2);
   });
 });
