@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { billingBalance, unappliedCash } from "@/lib/billing/status";
-import { collectionInputSchema } from "@/lib/validation/billing";
+import { collectionInputSchema, parseCollectionForm } from "@/lib/validation/billing";
 
 const baseCollection = {
   customerId: "cust-1",
@@ -59,5 +59,68 @@ describe("record collection — pure centavo math", () => {
     expect(billingBalance("200.01", { cashApplied: "100.99", withholdingApplied: "0.00" })).toBe("99.02");
     expect(billingBalance("90364.80", { cashApplied: "90364.80", withholdingApplied: "0.00" })).toBe("0.00");
     expect(billingBalance("0.99", { cashApplied: "0.99", withholdingApplied: "0.00" })).toBe("0.00");
+  });
+});
+
+describe("record collection — entry layer (parseCollectionForm)", () => {
+  // Browser-shaped FormData mirroring CollectionForm.tsx field names exactly:
+  // customerId/date/method/amountReceived/receiptNo plus the allocation
+  // hidden/typed fields allocBillingId/allocCash/allocWithholding/allocRate/allocAtc.
+  function collectionForm(amountReceived: string, cashApplied: string) {
+    const form = new FormData();
+    form.set("customerId", "cust-1");
+    form.set("date", "2027-03-15");
+    form.set("method", "CASH");
+    form.set("reference", "");
+    form.set("checkBank", "");
+    form.set("checkDate", "");
+    form.set("receiptNo", "OR-CENT-ENTRY-1");
+    form.set("amountReceived", amountReceived);
+    form.set("feeAmount", "");
+    form.set("cashAccountId", "");
+    form.set("notes", "");
+    form.append("allocBillingId", "bill-1");
+    form.append("allocCash", cashApplied);
+    form.append("allocWithholding", "0");
+    form.append("allocRate", "");
+    form.append("allocAtc", "");
+    return form;
+  }
+
+  it("passes 90364.80 through the entry layer verbatim — amountReceived and allocation cashApplied", () => {
+    const parsed = parseCollectionForm(collectionForm("90364.80", "90364.80"));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.amountReceived).toBe("90364.80");
+      expect(parsed.data.amountReceived).not.toBe("90365");
+      expect(parsed.data.amountReceived).not.toBe("90365.00");
+      expect(parsed.data.allocations).toHaveLength(1);
+      expect(parsed.data.allocations[0]?.cashApplied).toBe("90364.80");
+    }
+  });
+
+  it("rejects a >2dp amountReceived (90364.805) at the entry layer with the up-to-2-decimals error", () => {
+    const parsed = parseCollectionForm(collectionForm("90364.805", "90364.80"));
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) {
+      expect(parsed.fieldErrors.amountReceived).toMatch(/up to 2 decimals/);
+    }
+  });
+
+  it("rejects a >2dp amountReceived (10.005) at the entry layer", () => {
+    const parsed = parseCollectionForm(collectionForm("10.005", "10.00"));
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) {
+      expect(parsed.fieldErrors.amountReceived).toMatch(/up to 2 decimals/);
+    }
+  });
+
+  it("passes the 0.01 boundary through the entry layer verbatim", () => {
+    const parsed = parseCollectionForm(collectionForm("0.01", "0.01"));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.amountReceived).toBe("0.01");
+      expect(parsed.data.allocations[0]?.cashApplied).toBe("0.01");
+    }
   });
 });

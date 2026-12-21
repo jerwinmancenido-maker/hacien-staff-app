@@ -217,7 +217,10 @@ describe.skipIf(!env.hasDb)("record collection — centavo-exact (MySQL)", () =>
     const after = await db.billing.findUniqueOrThrow({ where: { id: billing.id } });
     expect(after.status).toBe("PARTIALLY_PAID");
     expect(
-      billingBalance(after.amount.toFixed(2), { cashApplied: "100.99", withholdingApplied: "0.00" }),
+      billingBalance(after.amount.toFixed(2), {
+        cashApplied: stored.allocations[0]!.cashApplied.toFixed(2),
+        withholdingApplied: "0.00",
+      }),
     ).toBe("99.02");
   });
 
