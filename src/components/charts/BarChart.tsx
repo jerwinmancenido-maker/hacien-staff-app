@@ -13,6 +13,17 @@
 // is clamped inside the card; dragging follows the pointer exactly with no
 // tweening while held (MASTER §15 rule 14) — there are no transitions on
 // the bars or the tooltip. Tap-to-select works on touch via pointer events.
+//
+// Pointer capture is LAZY (fix round 2): the container does NOT capture on
+// pointerdown. Capturing on pointerdown retargets the following mouse
+// pointerup/click to the container, so a plain desktop mouse click on a
+// drill <Link> selected but never navigated. Capture is taken only once
+// the pointer has moved past DRAG_THRESHOLD_PX from the down point — i.e.
+// only for a genuine drag — so: a plain mouse click and a touch tap on a
+// drill link navigate normally; selection still happens on pointerdown;
+// a drag scrubs with capture and its release click is suppressed in the
+// capture-phase click handler, so a drag release over a link never
+// navigates (the pre-slice behaviour).
 // Keyboard: focus a group to select it; arrow keys on the plot move the
 // selection and focus. The sp-table-twin tables remain the surface's table
 // equivalent — this component never duplicates them.
@@ -71,6 +82,58 @@ export function BarChart({
   const groupsRef = useRef<HTMLDivElement>(null);
   const groupRefs = useRef<(HTMLElement | null)[]>([]);
   const scrubbingRef = useRef(false);
+  // Lazy-capture drag state (fix round 2): where the current press started,
+  // whether it has become a genuine drag (moved past the threshold), and
+  // whether the click that follows a drag release must be swallowed.
+  const downPointRef = useRef<{ x: number; y: number } | null>(null);
+  const draggedRef = useRef(false);
+  const suppressClickRef = useRef(false);
+
+  const DRAG_THRESHOLD_PX = 6;
+
+  // Press start, shared by both chart containers: select on pointerdown
+  // (tap/click selection), but take NO pointer capture yet.
+  const beginScrub = (clientX: number, clientY: number, scrub: () => void) => {
+    scrubbingRef.current = true;
+    draggedRef.current = false;
+    suppressClickRef.current = false;
+    downPointRef.current = { x: clientX, y: clientY };
+    scrub();
+  };
+
+  // Pointer move during a press: once the pointer has moved past the drag
+  // threshold this press is a drag — only NOW take pointer capture (so the
+  // scrub follows the pointer exactly, rule 14, even outside the plot) and
+  // mark the press as dragged so its release click is suppressed.
+  const moveScrub = (e: React.PointerEvent, scrub: () => void) => {
+    if (!scrubbingRef.current) return;
+    const start = downPointRef.current;
+    if (start && !draggedRef.current) {
+      const dist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      if (dist > DRAG_THRESHOLD_PX) {
+        draggedRef.current = true;
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      }
+    }
+    scrub();
+  };
+
+  const endScrub = () => {
+    if (draggedRef.current) suppressClickRef.current = true;
+    scrubbingRef.current = false;
+    draggedRef.current = false;
+    downPointRef.current = null;
+  };
+
+  // Capture-phase click guard on both containers: the click that follows
+  // a drag release is swallowed before it can reach a drill link. Plain
+  // clicks and taps never set the flag, so they navigate untouched.
+  const onClickCapture = (e: React.SyntheticEvent) => {
+    if (!suppressClickRef.current) return;
+    suppressClickRef.current = false;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   const scrubTo = (clientX: number) => {
     const el = groupsRef.current;
@@ -114,20 +177,15 @@ export function BarChart({
         aria-label={ariaLabel}
         tabIndex={0}
         onKeyDown={onPlotKeyDown}
+        onClickCapture={onClickCapture}
         onPointerDown={(e) => {
-          scrubbingRef.current = true;
-          (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-          scrubToY(e.clientY);
+          beginScrub(e.clientX, e.clientY, () => scrubToY(e.clientY));
         }}
         onPointerMove={(e) => {
-          if (scrubbingRef.current) scrubToY(e.clientY);
+          moveScrub(e, () => scrubToY(e.clientY));
         }}
-        onPointerUp={() => {
-          scrubbingRef.current = false;
-        }}
-        onPointerCancel={() => {
-          scrubbingRef.current = false;
-        }}
+        onPointerUp={endScrub}
+        onPointerCancel={endScrub}
       >
         <div ref={groupsRef} className="bc-hrows-inner">
           {model.groups.map((g, i) => {
@@ -217,20 +275,15 @@ export function BarChart({
         aria-label={ariaLabel}
         tabIndex={0}
         onKeyDown={onPlotKeyDown}
+        onClickCapture={onClickCapture}
         onPointerDown={(e) => {
-          scrubbingRef.current = true;
-          (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-          scrubTo(e.clientX);
+          beginScrub(e.clientX, e.clientY, () => scrubTo(e.clientX));
         }}
         onPointerMove={(e) => {
-          if (scrubbingRef.current) scrubTo(e.clientX);
+          moveScrub(e, () => scrubTo(e.clientX));
         }}
-        onPointerUp={() => {
-          scrubbingRef.current = false;
-        }}
-        onPointerCancel={() => {
-          scrubbingRef.current = false;
-        }}
+        onPointerUp={endScrub}
+        onPointerCancel={endScrub}
       >
         <div className="sp-gridlines" aria-hidden="true">
           {model.ticks.map((t) => (

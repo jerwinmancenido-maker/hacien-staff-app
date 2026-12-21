@@ -291,7 +291,7 @@ describe("stacked chart model (H5) — legend consistency (fix round)", () => {
 });
 
 describe("P6 mobile category filter sheet (fix round)", () => {
-  it("renders the sheet trigger alongside the desktop category menu", () => {
+  it("SSR renders the desktop category menu; the sheet trigger is hydration-gated (fix round 2)", () => {
     const model = computeSalesPerformance(
       { categories: ["Laptops & desktops"], hasAnyQuotes: false, orders: [], invoices: [], collections: [], openQuotes: [] },
       { periodKey: "ytd", today: TODAY },
@@ -305,9 +305,11 @@ describe("P6 mobile category filter sheet (fix round)", () => {
       graceDays: 0,
     };
     const html = renderToStaticMarkup(createElement(SalesPerformanceView, { data }));
-    expect(html).toContain("sp-cat-sheet-trigger");
+    // Progressive enhancement: server markup carries the working native
+    // details menu; the sheet trigger appears only after the client
+    // component mounts (so a no-JS page never shows a dead trigger).
     expect(html).toContain("sp-cat-select");
-    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).not.toContain("sp-cat-sheet-trigger");
   });
 
   it("sheet is built on ModalPortal with drag-dismiss and token motion", async () => {
@@ -330,7 +332,40 @@ describe("P6 mobile category filter sheet (fix round)", () => {
     // (this exact bug was caught live in the fix round).
     expect(css).toMatch(/@media \(min-width: 769px\) \{\s*\.sp-cat-sheet-trigger \{ display: none; \}/);
     expect(css).not.toMatch(/^\.sp-cat-sheet-trigger \{ display: none; \}/m);
-    expect(mobile![0]).toContain(".sp-cat-select { display: none; }");
-    expect(mobile![0]).toContain(".sp-cat-sheet-trigger { display: inline-flex; }");
+    // Fix round 2: the <=768px hide of the desktop menu is gated on the
+    // hydration marker, and the sheet trigger is >=44px at <=768px.
+    expect(mobile![0]).toContain("html.sp-sheet-ready .sp-cat-select { display: none; }");
+    expect(mobile![0]).toContain(".sp-cat-sheet-trigger { display: inline-flex; height: 44px; }");
+  });
+
+  it("sheet exit is implemented: is-exiting state at 80% duration, focus via close() on every path", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/sales-performance/SpCategorySheet.tsx", "utf8");
+    const css = readFileSync("src/app/globals.css", "utf8");
+    expect(src).toContain("is-exiting");
+    expect(src).toContain("exitDurationMs");
+    // Option clicks route through the same close() as every dismissal.
+    expect(src).toMatch(/onClick=\{close\}/);
+    expect(src).not.toContain("onClick={() => setOpen(false)}");
+    // Hydration marker set by the mounted component.
+    expect(src).toContain("sp-sheet-ready");
+    // Exit transition at 80% of the entrance token; sheet body scrolls on
+    // touch (touch-action lives on the handle only, never the sheet).
+    expect(css).toMatch(/\.sp-sheet\.is-exiting \{ animation: none; transition: transform calc\(var\(--motion-base\) \* 0\.8\)/);
+    const sheetRule = css.match(/\.sp-sheet \{[^}]*\}/);
+    expect(sheetRule).not.toBeNull();
+    expect(sheetRule![0]).not.toContain("touch-action");
+    expect(css).toContain(".sp-sheet-handle { display: flex; justify-content: center; padding: 6px 0 2px; cursor: grab; touch-action: none; }");
+  });
+
+  it("BarChart capture is lazy: no capture on pointerdown, drag-release click suppressed", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/charts/BarChart.tsx", "utf8");
+    expect(src).toContain("DRAG_THRESHOLD_PX");
+    expect(src).toContain("onClickCapture");
+    expect(src).toContain("suppressClickRef");
+    // setPointerCapture may only appear inside the threshold-crossing
+    // move handler, never in a pointerdown handler.
+    expect(src).not.toMatch(/onPointerDown=[\s\S]{0,200}setPointerCapture/);
   });
 });

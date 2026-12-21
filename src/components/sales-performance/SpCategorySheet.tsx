@@ -12,15 +12,32 @@
 // Motion (MASTER §15): entry rises from the bottom edge the sheet is
 // anchored to, at the --motion-base token duration (rules 10-12); no
 // spring or bounce anywhere (rule 13); while dragging, the sheet follows
-// the pointer exactly with no transition (rule 14); dismissal settles at
-// 80% of the entrance duration (rule 15); prefers-reduced-motion renders
-// the final state immediately (see globals.css .sp-sheet rules).
+// the pointer exactly with no transition (rule 14); dismissal runs a
+// slide-down exit at 80% of the entrance duration (rule 15) — close()
+// keeps the sheet mounted in its exiting state for exactly that long
+// (see EXIT handling below) before unmounting; a drag-past-threshold
+// dismissal exits from the dragged position. Under
+// prefers-reduced-motion the exit is skipped and the sheet unmounts at
+// once (final state, no movement), matching the .sp-sheet rules in
+// globals.css.
+//
+// Focus: like ConfirmDialog and FinderPalette, the sheet returns focus
+// to its trigger on close (every dismissal path, option clicks included)
+// and does NOT trap focus — neither of those existing dialogs traps
+// focus, and this slice does not invent a new trap pattern.
+//
+// Progressive enhancement (fix round 2): the trigger renders only after
+// this component has mounted on the client, and mounting adds the
+// `sp-sheet-ready` marker class to <html>. The globals.css rule that
+// hides the desktop .sp-cat-select details menu at <=768px is gated on
+// that marker, so with JavaScript disabled the native <details> filter
+// stays visible and usable and no dead sheet trigger is ever presented.
 //
 // Every option is a real link to the same URL the desktop menu uses, so
 // the filter works identically from the sheet; the current selection is
 // announced in a role="status" live region.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ModalPortal } from "@/components/ModalPortal";
 
@@ -32,6 +49,29 @@ export type SpCategorySheetOption = {
 };
 
 const DISMISS_THRESHOLD_PX = 90;
+const HYDRATION_MARKER = "sp-sheet-ready";
+
+// Exit duration (rule 15): 80% of the --motion-base entrance token.
+// Read from the live token so the unmount timer matches the CSS exit
+// transition exactly; falls back to 80% of the token's current 180ms.
+function exitDurationMs(): number {
+  if (typeof window === "undefined") return 144;
+  const raw = window
+    .getComputedStyle(document.documentElement)
+    .getPropertyValue("--motion-base")
+    .trim();
+  const base = Number.parseFloat(raw);
+  if (!Number.isFinite(base) || base <= 0) return 144;
+  return Math.round(base * 0.8);
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 export function SpCategorySheet({
   options,
@@ -40,20 +80,52 @@ export function SpCategorySheet({
   options: SpCategorySheetOption[];
   selectedLabel: string;
 }) {
+  const [hydrated, setHydrated] = useState(false);
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const dragStartY = useRef<number | null>(null);
+  const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const close = () => {
+  // Hydration marker: the sheet trigger exists, and the desktop details
+  // menu may be hidden at mobile widths, only once this component has
+  // actually mounted on the client.
+  useEffect(() => {
+    document.documentElement.classList.add(HYDRATION_MARKER);
+    setHydrated(true);
+    return () => {
+      document.documentElement.classList.remove(HYDRATION_MARKER);
+      if (exitTimerRef.current !== null) clearTimeout(exitTimerRef.current);
+    };
+  }, []);
+
+  const finishClose = useCallback(() => {
+    exitTimerRef.current = null;
     setOpen(false);
+    setClosing(false);
     setDragY(0);
     setDragging(false);
     dragStartY.current = null;
     triggerRef.current?.focus({ preventScroll: true });
-  };
+  }, []);
+
+  // The single dismissal path — backdrop, Escape, Close button,
+  // drag-past-threshold and option clicks ALL route through here, so
+  // every path runs the rule-15 exit and returns focus to the trigger.
+  const close = useCallback(() => {
+    if (closing) return;
+    if (prefersReducedMotion()) {
+      finishClose();
+      return;
+    }
+    setClosing(true);
+    setDragging(false);
+    dragStartY.current = null;
+    exitTimerRef.current = setTimeout(finishClose, exitDurationMs());
+  }, [closing, finishClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -63,9 +135,10 @@ export function SpCategorySheet({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open ]);
+  }, [open, close ]);
 
   const onHandlePointerDown = (e: React.PointerEvent) => {
+    if (closing) return;
     dragStartY.current = e.clientY;
     setDragging(true);
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -86,26 +159,34 @@ export function SpCategorySheet({
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="sp-chip sp-cat-sheet-trigger"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`Category filter: ${selectedLabel}`}
-        onClick={() => setOpen(true)}
-      >
-        {selectedLabel} <span aria-hidden="true">▾</span>
-      </button>
+      {hydrated ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          className="sp-chip sp-cat-sheet-trigger"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`Category filter: ${selectedLabel}`}
+          onClick={() => setOpen(true)}
+        >
+          {selectedLabel} <span aria-hidden="true">▾</span>
+        </button>
+      ) : null}
       {open ? (
         <ModalPortal>
           <div className="sp-sheet-backdrop" onClick={close}>
             <div
-              className={`sp-sheet${dragging ? " is-dragging" : " is-settling"}`}
+              className={`sp-sheet${closing ? " is-exiting" : dragging ? " is-dragging" : " is-settling"}`}
               role="dialog"
               aria-modal="true"
               aria-label="Category filter"
-              style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
+              style={
+                closing
+                  ? { transform: "translateY(100%)" }
+                  : dragY > 0
+                    ? { transform: `translateY(${dragY}px)` }
+                    : undefined
+              }
               onClick={(e) => e.stopPropagation()}
             >
               <div
@@ -129,12 +210,7 @@ export function SpCategorySheet({
               </p>
               <nav className="sp-sheet-list" aria-label="Category options">
                 {options.map((opt) => (
-                  <Link
-                    key={opt.value}
-                    href={opt.href}
-                    aria-current={opt.selected ? "true" : undefined}
-                    onClick={() => setOpen(false)}
-                  >
+                  <Link key={opt.value} href={opt.href} aria-current={opt.selected ? "true" : undefined} onClick={close}>
                     {opt.label}
                   </Link>
                 ))}

@@ -2052,9 +2052,15 @@ tr.inactive .cell-primary .sub {
   .sp-period-control .sp-chip { border: 1px solid var(--sp-divider); background: var(--sp-card); height: 44px; }
   .sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
   /* P6 (Slice 1): at mobile widths the category filter lives in the sheet,
-     not the desktop details menu. */
-  .sp-cat-select { display: none; }
-  .sp-cat-sheet-trigger { display: inline-flex; }
+     not the desktop details menu — but ONLY once the sheet component has
+     hydrated (fix round 2): the hide is gated on the html.sp-sheet-ready
+     marker the mounted component sets, so with JavaScript disabled the
+     native details menu stays visible and usable and no dead sheet
+     trigger is presented (the trigger itself renders only post-hydration).
+     The trigger meets the 44px touch-target floor at every width <=768px,
+     like the period chips above. */
+  html.sp-sheet-ready .sp-cat-select { display: none; }
+  .sp-cat-sheet-trigger { display: inline-flex; height: 44px; }
 }
 @media (max-width: 768px) {
   .settings-layout {
@@ -11956,10 +11962,16 @@ a.home-count {
    tokens the sheet uses, or every var() inside it resolves to nothing
    (transparent sheet; caught in the fix-round live capture). */
 .sp-sheet-backdrop { --sp-card: #ffffff; --sp-ink: #0a0a0a; --sp-divider: #e5e5e5; --sp-fill: #f5f5f5; position: fixed; inset: 0; z-index: 60; background: rgba(10, 10, 10, 0.44); display: flex; align-items: flex-end; justify-content: center; }
-.sp-sheet { background: var(--sp-card); color: var(--sp-ink); width: 100%; max-height: 78vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.22); animation: sp-sheet-in var(--motion-base) var(--motion-ease); touch-action: none; }
+.sp-sheet { background: var(--sp-card); color: var(--sp-ink); width: 100%; max-height: 78vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.22); animation: sp-sheet-in var(--motion-base) var(--motion-ease); }
 @keyframes sp-sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
 .sp-sheet.is-dragging { animation: none; transition: none; }
 .sp-sheet.is-settling { animation: none; transition: transform calc(var(--motion-base) * 0.8) var(--motion-ease); }
+/* Rule-15 exit (fix round 2): on dismissal the component keeps the sheet
+   mounted with .is-exiting and an inline translateY(100%) target for
+   exactly this transition (80% of the entrance duration), then unmounts.
+   From a drag dismissal the inline start point is the dragged offset, so
+   the exit runs from the dragged position. */
+.sp-sheet.is-exiting { animation: none; transition: transform calc(var(--motion-base) * 0.8) var(--motion-ease); }
 .sp-sheet-handle { display: flex; justify-content: center; padding: 6px 0 2px; cursor: grab; touch-action: none; }
 .sp-sheet-handle i { display: block; width: 40px; height: 4px; border-radius: 999px; background: var(--sp-divider); }
 .sp-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 8px; }
@@ -11972,6 +11984,7 @@ a.home-count {
 @media (prefers-reduced-motion: reduce) {
   .sp-sheet { animation: none; }
   .sp-sheet.is-settling { transition: none; }
+  .sp-sheet.is-exiting { transition: none; }
 }
 
 /* ==========================================================================
