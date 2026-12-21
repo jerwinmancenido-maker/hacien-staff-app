@@ -293,6 +293,95 @@ export function rebaseRowOntoRecord(row: ClassifiedRow, record: ExistingRecord):
   };
 }
 
+/** The variant-code stem: the normalised code with its trailing
+ * letter run removed. Canon part codes carry their sheet-family
+ * variant in the trailing letters (AA/AB, BA/AA) while the stem
+ * identifies the product — a code differing in a DIGIT (Paper Deck
+ * 6595C003AA vs 6595C006AA) is a different stem, not a variant. */
+function codeStem(normalizedCode: string): string {
+  return normalizedCode.replace(/[A-Z]+$/, "");
+}
+
+/** Whether a NEAR_MATCH row may re-base onto a near-match target's
+ * record (P4 adjudication, 2026-12-22 — the 26 re-based governing
+ * rows adjudicated per-row: 2 ALIAS / 24 DISTINCT). A near-match is
+ * a suggestion, never an attach: the re-base writes the row's price
+ * onto the target Item, so it is allowed only when row and record
+ * are the same product:
+ * - the codes are identical — the row's own product under its own
+ *   code (the existing re-base path, unchanged); or
+ * - the adjudicated ALIAS shape: identical normalised name,
+ *   identical DP, and codes differing only in their trailing letter
+ *   suffix — MC-30 1156C002AA -> 1156C002AB and Utility Tray-B1
+ *   0165C001BA -> 0165C001AA, one product whose code varies by
+ *   sheet family, at one price under one name.
+ * The alias limb additionally requires a NON-EMPTY shared stem
+ * and that the two codes are NOT co-listed as separate line items
+ * in one staged batch/sheet population (see the co-listing deny
+ * inside the function — the NPG-71/NPG-73 UNVERIFIABLE pairs of
+ * the 2026-12-22 delta adjudication).
+ * Every other different-code pair is a DISTINCT product (PF-10
+ * 0861C001AA vs PF-06 2352C001AB; RU-23/RU-43 onto RU-44's
+ * 2455C011AA; the PFI cross-series inks): the row keeps its
+ * NEAR_MATCH class and flows to create/match its OWN Item under
+ * its own code at apply. */
+export function nearMatchRebaseAllowed(
+  row: ClassifiedRow,
+  record: ExistingRecord,
+  coListedCodesForRow?: ReadonlySet<string>,
+): boolean {
+  const rowCode = row.normalizedMpn ?? (row.distributorPartCode ? normalizeMpn(row.distributorPartCode) : null);
+  const recordCode = record.normalizedMpn ?? (record.distributorPartCode ? normalizeMpn(record.distributorPartCode) : null);
+  if (!rowCode || !recordCode) return false;
+  if (rowCode === recordCode) return true;
+  // The stem must be NON-EMPTY: two all-letter codes both stem to ""
+  // and "" === "" proves nothing about identity.
+  const stem = codeStem(rowCode);
+  if (!stem || stem !== codeStem(recordCode)) return false;
+  // Co-listing deny (adjudication delta, 2026-12-22): when the row
+  // code and the record code both appear as separate line items in
+  // one staged batch/sheet population, the sheet itself lists them
+  // as separate products — NPG-71 DRUM UNIT 0488C001BA/0488C001BB
+  // and NPG-73 DU 0475C001AA/0475C001AB are UNVERIFIABLE pairs in
+  // exactly that shape, and an unverifiable pair is never guessed
+  // into an alias. The adjudicated aliases (MC-30, Tray-B1, RU-23)
+  // are never co-listed — their codes split by sheet family — so
+  // they still pass. A person may still attach explicitly at
+  // review (apply.ts attachToItemId); only the automatic limb is
+  // denied.
+  if (coListedCodesForRow?.has(recordCode)) return false;
+  const rowDp = row.dp?.toFixed(2) ?? null;
+  if (rowDp === null || rowDp !== record.dp) return false;
+  if (!row.name || !record.itemName) return false;
+  return normalizeCatalogText(row.name) === normalizeCatalogText(record.itemName);
+}
+
+/** Group staged-row codes by batch and return, per code, the set of
+ * OTHER codes that share a batch with it (its co-listed codes).
+ * Pure and bounded: the caller feeds it only rows whose code is a
+ * candidate alias-pair code, never the whole staged population. */
+export function coListedCodesByCode(
+  rows: readonly { batchId: string; code: string | null }[],
+): Map<string, Set<string>> {
+  const byBatch = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!r.code) continue;
+    const set = byBatch.get(r.batchId) ?? new Set<string>();
+    set.add(r.code);
+    byBatch.set(r.batchId, set);
+  }
+  const out = new Map<string, Set<string>>();
+  for (const codes of byBatch.values()) {
+    if (codes.size < 2) continue;
+    for (const code of codes) {
+      const set = out.get(code) ?? new Set<string>();
+      for (const other of codes) if (other !== code) set.add(other);
+      out.set(code, set);
+    }
+  }
+  return out;
+}
+
 function byCreation(a: MatchableItem, b: MatchableItem): number {
   return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
 }
