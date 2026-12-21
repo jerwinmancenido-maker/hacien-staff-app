@@ -1030,7 +1030,8 @@ describe.skipIf(!hasDb)("pricelist restore — centavo guard on the typed price 
   it("a >2dp typed price is rejected before any write; 2dp and 1dp prices store exactly", async () => {
     const admin = await makeUser("costs");
     const item = await makeItem();
-    await svc.createRecord({ itemId: item.id }, admin);
+    const created = await svc.createRecord({ itemId: item.id }, admin);
+    await makeReady(admin, created.id, item);
     const batch = await applyListFor(admin, item, {
       dp: "2000",
       quoteDate: "2027-01-05",
