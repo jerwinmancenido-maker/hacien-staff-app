@@ -380,6 +380,6 @@ describe("P6 mobile category filter sheet (fix round)", () => {
     // Drill links are not natively draggable: an <a href> dragstart would
     // convert a scrub drag into an HTML5 drag session and freeze the
     // selection at the first group (live-proven in fix round 2).
-    expect(src.match(/draggable=\{false\}/g)?.length).toBe(2);
+    expect(src.split("\n").filter((l) => l.trim() === "draggable={false}").length).toBe(2);
   });
 });
