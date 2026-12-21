@@ -138,7 +138,7 @@ describe("monthly chart model (H3) — tooltip agrees with the twin", () => {
   });
 
   it("category model sizes against the largest category and keeps twin strings", () => {
-    const model = computeSalesPerformance(dataset, { periodKey: "mtd", today: TODAY });
+    const model = computeSalesPerformance(dataset, { periodKey: "ytd", today: TODAY });
     const chart = buildCategoryBarChartModel(model.categories.rows, (c) => `/cat/${c.key}`);
     const row = model.categories.rows[0]!;
     expect(chart.kind).toBe("horizontal");

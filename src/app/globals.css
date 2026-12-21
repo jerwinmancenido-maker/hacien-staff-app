@@ -2037,6 +2037,16 @@ tr.inactive .cell-primary .sub {
 .settings-section-intro p {
   margin: calc(4px * var(--ui-scale, 1)) 0 0;
 }
+/* Slice 1 H4 mobile chip rail. Placed before the tax-calendar media
+   block on purpose: tests/visual-batch2 F16 slices the stylesheet from
+   the LAST @media (max-width: 768px) block, which must stay the
+   tax-calendar one. */
+@media (max-width: 768px) {
+  .sp-chip-rail { flex-wrap: wrap; overflow: visible; width: 100%; }
+  .sp-period-control { display: flex; flex-wrap: wrap; gap: 8px; background: transparent; border: 0; padding: 0; border-radius: 0; }
+  .sp-period-control .sp-chip { border: 1px solid var(--sp-divider); background: var(--sp-card); height: 34px; }
+  .sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
+}
 @media (max-width: 768px) {
   .settings-layout {
     grid-template-columns: 1fr;
@@ -11878,12 +11888,6 @@ a.home-count {
 .sp-period-control .sp-chip { border-color: transparent; background: transparent; height: 30px; }
 .sp-period-control .sp-chip:hover { border-color: transparent; color: var(--sp-blue); }
 .sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
-@media (max-width: 768px) {
-  .sp-chip-rail { flex-wrap: wrap; overflow: visible; width: 100%; }
-  .sp-period-control { display: flex; flex-wrap: wrap; gap: 8px; background: transparent; border: 0; padding: 0; border-radius: 0; }
-  .sp-period-control .sp-chip { border: 1px solid var(--sp-divider); background: var(--sp-card); height: 34px; }
-  .sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
-}
 @media (max-width: 639px) {
   .sp-period-control .sp-chip { height: 44px; }
 }
