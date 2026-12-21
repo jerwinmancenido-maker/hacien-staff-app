@@ -1025,3 +1025,90 @@ describe.skipIf(!hasDb)("pricelist B5 fix round — Minor (e): clearing the pric
     expect(reread!.priceValidUntil).toBeNull();
   });
 });
+
+describe.skipIf(!hasDb)("pricelist restore — centavo guard on the typed price override", () => {
+  it("a >2dp typed price is rejected before any write; 2dp and 1dp prices store exactly", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    await svc.createRecord({ itemId: item.id }, admin);
+    const batch = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      designate: true,
+      firm: true,
+    });
+    let cat = await catOf(item.id);
+    expect(pesos(cat.sellingPrice)).toBe("2570.00");
+    await db.storeCatalogueItem.update({ where: { id: cat.id }, data: { publishedAt: new Date("2027-01-10T00:00:00Z") } });
+    const designation = await committedSourceDesignations.activeForBatch(batch.id);
+    await committedSourceDesignations.revoke(designation!.id, admin, "Centavo guard fixture revocation");
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    expect(cat.sellingPrice).toBeNull();
+
+    const at = { today: new Date("2027-01-12T00:00:00Z") };
+    // 100.005-style: more than 2 decimals must be refused with the
+    // money validation message, and nothing may be written — the
+    // Decimal(15,2) column must never silently round a typed price.
+    await expect(
+      pricelistRestore.restore(batch.id, [{ itemId: item.id, price: "100.005" }], admin, at),
+    ).rejects.toThrow(/up to 2 decimals/);
+    await expect(
+      pricelistRestore.restore(batch.id, [{ itemId: item.id, price: "2570.005" }], admin, at),
+    ).rejects.toThrow(/up to 2 decimals/);
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true); // nothing moved
+    expect(cat.sellingPrice).toBeNull();
+
+    // A normal 2dp typed price lands and stores exactly.
+    const result = await pricelistRestore.restore(batch.id, [{ itemId: item.id, price: "2570.00" }], admin, at);
+    expect(result.restored).toHaveLength(1);
+    expect(result.restored[0]!.sellingPrice).toBe("2570.00");
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(false);
+    expect(pesos(cat.sellingPrice)).toBe("2570.00");
+  });
+
+  it("a 1dp typed price (100.5 style) is accepted and stored exactly as 2570.50", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    await svc.createRecord({ itemId: item.id }, admin);
+    const batch = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      designate: true,
+    });
+    let cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true); // flagged by the apply
+    expect(pesos(cat.sellingPrice)).toBe("2570.00"); // unpublished: price stands
+
+    const result = await pricelistRestore.restore(batch.id, [{ itemId: item.id, price: "2570.5" }], admin, { today: TODAY });
+    expect(result.restored).toHaveLength(1);
+    expect(result.restored[0]!.sellingPrice).toBe("2570.50");
+    cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(false);
+    expect(pesos(cat.sellingPrice)).toBe("2570.50");
+  });
+
+  it("the normal restore flow is unaffected: no typed price restores the proposed formula price", async () => {
+    const admin = await makeUser("costs");
+    const item = await makeItem();
+    await svc.createRecord({ itemId: item.id }, admin);
+    const batch = await applyListFor(admin, item, {
+      dp: "2000",
+      quoteDate: "2027-01-05",
+      validUntil: "2027-01-31",
+      designate: true,
+    });
+    const cat = await catOf(item.id);
+    expect(cat.reviewFlag).toBe(true);
+    const result = await pricelistRestore.restore(batch.id, [{ itemId: item.id }], admin, { today: TODAY });
+    expect(result.restored).toHaveLength(1);
+    expect(result.restored[0]!.sellingPrice).toBe("2570.00");
+    const after = await catOf(item.id);
+    expect(after.reviewFlag).toBe(false);
+    expect(pesos(after.sellingPrice)).toBe("2570.00");
+  });
+});
