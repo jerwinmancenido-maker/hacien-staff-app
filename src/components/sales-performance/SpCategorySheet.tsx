@@ -37,9 +37,16 @@
 // the filter works identically from the sheet; the current selection is
 // announced in a role="status" live region.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ModalPortal } from "@/components/ModalPortal";
+
+// Mounted flag without an effect (the ModalPortal idiom): false for the
+// server snapshot, true on the client — so the trigger renders exactly
+// when the component has hydrated, never in server markup.
+const subscribe = () => () => undefined;
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 export type SpCategorySheetOption = {
   value: string;
@@ -80,7 +87,7 @@ export function SpCategorySheet({
   options: SpCategorySheetOption[];
   selectedLabel: string;
 }) {
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(subscribe, getClientSnapshot, getServerSnapshot);
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const [dragY, setDragY] = useState(0);
@@ -95,7 +102,6 @@ export function SpCategorySheet({
   // actually mounted on the client.
   useEffect(() => {
     document.documentElement.classList.add(HYDRATION_MARKER);
-    setHydrated(true);
     return () => {
       document.documentElement.classList.remove(HYDRATION_MARKER);
       if (exitTimerRef.current !== null) clearTimeout(exitTimerRef.current);
