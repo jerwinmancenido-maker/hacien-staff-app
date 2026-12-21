@@ -8159,7 +8159,7 @@ a.home-count {
 }
 .home-sales-tip {
   position: absolute;
-  right: calc(4px * var(--ui-scale, 1));
+  transform: translateX(-50%);
   top: calc(-2px * var(--ui-scale, 1));
   background: #0a0a0a;
   color: #fff;
@@ -11602,9 +11602,9 @@ a.home-count {
   --sp-charcoal: #1e2129;
   --sp-charcoal-hover: #2a2e38;
   --sp-charcoal-label: #f4f6fa;
-  --sp-bar: #404040;
+  --sp-bar: #525252;
   --sp-bar-hover: #0a0a0a;
-  --sp-bar-prior: #8c8c8c;
+  --sp-bar-prior: #a3a3a3;
   --sp-success: #15803d;
   --sp-success-bg: #f0fdf4;
   --sp-warning: #b45309;
@@ -11855,6 +11855,63 @@ a.home-count {
   /* Phone .content is full-bleed white with no side padding: give this dashboard its own surface and inset so the 20px cards still separate by tone. */
   .sp-dashboard { background: var(--sp-surface); padding: 16px 16px 24px; }
 }
+
+/* ==========================================================================
+   Slice 1 (Template Plan rev 3) — H1-SP card anatomy, H2/H5 shared bar
+   chart (BarChart.tsx), H4 period control.
+   Bar colours: --sp-bar / --sp-bar-prior now carry the approved spec greys
+   #525252 / #a3a3a3 (plan C1) — a deliberate change from the as-built
+   #404040 / #8c8c8c shipped in Release 32.
+   ========================================================================== */
+.sp-badge { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; background: var(--sp-fill); color: var(--sp-text-2); }
+.sp-head-side { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sp-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--sp-fill); color: var(--sp-text-2); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.sp-card-rule { border: 0; border-top: 1.5px dashed var(--sp-divider); margin: 2px 0 12px; }
+.sp-card-foot { margin: 12px 0 0; font-size: 12px; color: var(--sp-text-3); line-height: 1.4; }
+
+/* H4 — period control: segmented at >=769px, wrapping chip rail below.
+   Link-driven and server-rendered; the active state changes instantly on
+   the new render (no sliding indicator, no overshoot — MASTER §15 rule 13).
+   At most a colour transition within motion tokens. */
+.sp-chip { transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, border-color var(--motion-fast) ease; }
+.sp-period-control { display: inline-flex; align-items: center; gap: 2px; background: var(--sp-fill); border: 1px solid var(--sp-divider); border-radius: 999px; padding: 3px; }
+.sp-period-control .sp-chip { border-color: transparent; background: transparent; height: 30px; }
+.sp-period-control .sp-chip:hover { border-color: transparent; color: var(--sp-blue); }
+.sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
+@media (max-width: 768px) {
+  .sp-chip-rail { flex-wrap: wrap; overflow: visible; width: 100%; }
+  .sp-period-control { display: flex; flex-wrap: wrap; gap: 8px; background: transparent; border: 0; padding: 0; border-radius: 0; }
+  .sp-period-control .sp-chip { border: 1px solid var(--sp-divider); background: var(--sp-card); height: 34px; }
+  .sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
+}
+@media (max-width: 639px) {
+  .sp-period-control .sp-chip { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-chip { transition: none; }
+}
+
+/* H2/H3/H5 — shared bar chart. No transitions on bars or tooltip: while
+   scrubbing, everything follows the pointer exactly (rule 14). */
+.bc-chart { --bc-seg-2: #737373; --bc-seg-3: #d4d4d4; --bc-seg-4: #e5e5e5; }
+.bc-plot { outline: none; }
+.bc-plot:focus-visible { box-shadow: var(--sp-focus); border-radius: 6px; }
+.sp-bar.bc-tone-primary { background: var(--sp-bar); }
+.sp-bar.bc-tone-prior { background: var(--sp-bar-prior); }
+.bc-group:hover .sp-bar.bc-tone-primary, .bc-group.is-selected .sp-bar.bc-tone-primary { background: var(--sp-bar-hover); }
+.bc-group.is-selected { background: rgba(64, 64, 64, 0.05); }
+.bc-bars.is-stacked { position: relative; display: block; }
+.bc-seg { position: absolute; left: 50%; transform: translateX(-50%); width: 14px; border-radius: 3px 3px 0 0; min-height: 2px; }
+.bc-seg.bc-tone-segment0 { background: var(--sp-bar); }
+.bc-seg.bc-tone-segment1 { background: var(--sp-bar-prior); }
+.bc-seg.bc-tone-segment2 { background: var(--bc-seg-2); }
+.bc-seg.bc-tone-segment3 { background: var(--bc-seg-3); }
+.bc-seg.bc-tone-segment4 { background: var(--bc-seg-4); }
+.bc-tip { position: absolute; top: 0; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; gap: 1px; background: var(--sp-ink); color: var(--sp-card); border-radius: 8px; padding: 6px 9px; font-size: 11.5px; line-height: 1.35; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
+.bc-tip-title { font-weight: 700; font-size: 12px; }
+.bc-hrows { position: relative; }
+.bc-hrow.is-selected { background: var(--sp-fill); }
+.bc-tip-h { top: 0; }
 
 /* ==========================================================================
    Release 19 (Done Review Step 3) — unified checkbox look.

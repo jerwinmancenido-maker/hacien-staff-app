@@ -6,6 +6,12 @@ import {
   type SalesPerformanceModel,
 } from "@/lib/sales-performance/compute";
 import { PERIOD_KEYS, PERIOD_LABELS, type PeriodKey } from "@/lib/sales-performance/period";
+import {
+  buildCategoryBarChartModel,
+  buildMonthlyBarChartModel,
+} from "@/lib/sales-performance/chart-model";
+import { BarChart } from "@/components/charts/BarChart";
+import { ChartIcon, ClockIcon, FileIcon, UsersIcon } from "@/components/Icons";
 import type { SalesPerformancePageData } from "@/lib/sales-performance/load";
 import { fromScaled, toScaled } from "@/lib/quotes/calc";
 
@@ -31,39 +37,25 @@ function countLabel(count: number, singular: string, plural = `${singular}s`): s
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-function niceAxis(maxVal: number): { max: number; ticks: number[] } {
-  if (!Number.isFinite(maxVal) || maxVal <= 0) return { max: 100, ticks: [100, 75, 50, 25, 0] };
-  const exp = Math.pow(10, Math.floor(Math.log10(maxVal)));
-  const frac = maxVal / exp;
-  const nice = frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 2.5 ? 2.5 : frac <= 5 ? 5 : 10;
-  const top = nice * exp;
-  return { max: top, ticks: [top, top * 0.75, top * 0.5, top * 0.25, 0] };
-}
-
-function axisLabel(tick: number): string {
-  if (tick === 0) return "₱0";
-  if (tick >= 1_000_000) return `₱${(tick / 1_000_000).toFixed(1)}M`;
-  if (tick >= 1_000) return `₱${Math.round(tick / 1_000)}k`;
-  return `₱${Math.round(tick)}`;
-}
-
 function FilterBar({ model }: { model: SalesPerformanceModel }) {
   const { period, selectedCategory } = model;
   const filtered = period.key !== "mtd" || selectedCategory !== "all";
   return (
     <div className="sp-filters">
-      <div className="sp-chip-rail" role="group" aria-label="Period">
-        {PERIOD_KEYS.map((key) => (
-          <Link
-            key={key}
-            className={`sp-chip${key === period.key ? " is-active" : ""}`}
-            href={href(key, selectedCategory)}
-            aria-current={key === period.key ? "true" : undefined}
-            aria-pressed={key === period.key}
-          >
-            {PERIOD_LABELS[key]}
-          </Link>
-        ))}
+      <div className="sp-chip-rail">
+        <div className="sp-period-control" role="group" aria-label="Period">
+          {PERIOD_KEYS.map((key) => (
+            <Link
+              key={key}
+              className={`sp-chip${key === period.key ? " is-active" : ""}`}
+              href={href(key, selectedCategory)}
+              aria-current={key === period.key ? "true" : undefined}
+              aria-pressed={key === period.key}
+            >
+              {PERIOD_LABELS[key]}
+            </Link>
+          ))}
+        </div>
         <details className="sp-cat-select">
           <summary className="sp-chip" aria-label={`Category filter: ${model.selectedCategoryLabel}`}>
             {model.selectedCategoryLabel} <span aria-hidden="true">▾</span>
@@ -229,6 +221,9 @@ function DashboardEmptyState({ model, asOfLabel, drillKey, backHref }: { model: 
       <div className="sp-tables-grid">
         <div className="sp-card sp-table-card sp-span-7">
           <div className="sp-card-head">
+            <span className="sp-badge" aria-hidden="true">
+              <UsersIcon size={16} />
+            </span>
             <div>
               <h3>Top customers by sales</h3>
               <p className="sp-sub">Confirmed sales orders dated in the selected period</p>
@@ -262,21 +257,31 @@ function DashboardEmptyState({ model, asOfLabel, drillKey, backHref }: { model: 
       <div className="sp-charts-grid">
         <div className="sp-card sp-chart-card sp-span-7">
           <div className="sp-card-head">
+            <span className="sp-badge" aria-hidden="true">
+              <ChartIcon size={16} />
+            </span>
             <div>
               <h3>Monthly sales vs last year</h3>
               <p className="sp-sub">Confirmed sales orders by month</p>
             </div>
           </div>
+          <hr className="sp-card-rule" />
           <p className="sp-empty-line">No confirmed sales orders yet. No months to plot.</p>
+          <p className="sp-card-foot">Source: confirmed sales orders · As of {asOfLabel}</p>
         </div>
         <div className="sp-card sp-chart-card sp-span-5">
           <div className="sp-card-head">
+            <span className="sp-badge" aria-hidden="true">
+              <ChartIcon size={16} />
+            </span>
             <div>
               <h3>Sales by category</h3>
               <p className="sp-sub">Real Item.category values; blank categories appear as Uncategorised</p>
             </div>
           </div>
+          <hr className="sp-card-rule" />
           <p className="sp-empty-line">No categorised sales yet.</p>
+          <p className="sp-card-foot">Source: Item.category on confirmed sales order lines · As of {asOfLabel}</p>
         </div>
       </div>
     </>
@@ -370,15 +375,11 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
     monthly.months.map((m) => ({ amount: m.priorAmount ?? "0.00" })),
     "amount",
   );
-  const maxMonthly = Math.max(
-    ...monthly.months.map((m) => Math.max(Number(m.amount), Number(m.priorAmount ?? 0))),
-    0,
-  );
-  const axis = niceAxis(maxMonthly);
   const activeMonthRows = monthly.months.filter((m) => m.orders > 0);
+  const monthlyModel = buildMonthlyBarChartModel(monthly.months, (m) => href(period.key, catQuery, `month-${m.key}`));
 
   const cats = model.categories.rows;
-  const maxCat = Math.max(...cats.map((c) => Number(c.amount)), 0);
+  const catModel = buildCategoryBarChartModel(cats, (c) => href(period.key, c.key, "category"));
   const lifecycle = model.lifecycle;
 
   return (
@@ -630,6 +631,9 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
 
         <div className="sp-card sp-table-card sp-span-7" data-metric="open_quotes">
           <div className="sp-card-head">
+            <span className="sp-badge" aria-hidden="true">
+              <FileIcon size={16} />
+            </span>
             <div>
               <h3>Open quotes nearing close</h3>
               <p className="sp-sub">Open quotes by Quote.validUntil · days left from {model.asOfYmd}</p>
@@ -697,6 +701,9 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
 
         <div className="sp-card sp-table-card sp-span-12" data-metric="overdue_invoices">
           <div className="sp-card-head">
+            <span className="sp-badge" aria-hidden="true">
+              <ClockIcon size={16} />
+            </span>
             <div>
               <h3>Overdue invoices</h3>
               <p className="sp-sub">
@@ -775,6 +782,9 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <input type="checkbox" id="sp-monthly-table-toggle" className="sp-toggle-input" aria-label="Show monthly sales table" />
           ) : null}
           <div className="sp-card-head">
+            <span className="sp-badge" aria-hidden="true">
+              <ChartIcon size={16} />
+            </span>
             <div>
               <h3>Monthly sales vs last year</h3>
               <p className="sp-sub">
@@ -782,12 +792,16 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
               </p>
               <p className="sp-filter-note">Not filtered by category</p>
             </div>
-            {!monthly.lowTrend && monthly.activeMonths > 0 ? (
-              <label htmlFor="sp-monthly-table-toggle" className="sp-toggle-btn">
-                Table
-              </label>
-            ) : null}
+            <span className="sp-head-side">
+              <span className="sp-tag">{countLabel(monthly.activeMonths, "month")} with sales</span>
+              {!monthly.lowTrend && monthly.activeMonths > 0 ? (
+                <label htmlFor="sp-monthly-table-toggle" className="sp-toggle-btn">
+                  Table
+                </label>
+              ) : null}
+            </span>
           </div>
+          <hr className="sp-card-rule" />
           {monthly.activeMonths === 0 ? (
             <p className="sp-empty-line">No confirmed sales orders yet. No months to plot.</p>
           ) : monthly.lowTrend ? (
@@ -834,58 +848,19 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
           ) : (
             <>
               <p className="sp-yoy">{monthly.yoyText}</p>
+              <BarChart
+                model={monthlyModel}
+                chartId="sp-monthly"
+                ariaLabel={`Monthly confirmed sales for ${monthly.year} versus ${monthly.year - 1}`}
+                className="sp-monthly-chart"
+              />
               <div className="sp-legend">
-                <span>
-                  <i className="sp-swatch is-this" />
-                  This year (confirmed sales orders)
-                </span>
-                <span>
-                  <i className="sp-swatch is-prior" />
-                  Last year
-                </span>
-              </div>
-              <div className="sp-monthly-chart" role="img" aria-label={`Monthly confirmed sales for ${monthly.year} versus ${monthly.year - 1}`}>
-                <div className="sp-yaxis" aria-hidden="true">
-                  {axis.ticks.map((t) => (
-                    <span key={t}>{axisLabel(t)}</span>
-                  ))}
-                </div>
-                <div className="sp-plot">
-                  <div className="sp-gridlines" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                  </div>
-                  <div className="sp-bar-groups">
-                    {monthly.months.map((m) => {
-                      const hThis = Math.min(100, (Number(m.amount) / axis.max) * 100);
-                      const hPrior = m.hasPrior ? Math.min(100, (Number(m.priorAmount ?? 0) / axis.max) * 100) : 0;
-                      return (
-                        <Link
-                          key={m.key}
-                          className="sp-month-group"
-                          href={href(period.key, catQuery, `month-${m.key}`)}
-                          aria-label={`${m.fullLabel}: ${peso(m.amount)}, ${countLabel(m.orders, "order")}; last year: ${
-                            m.hasPrior ? peso(m.priorAmount ?? "0.00") : "No prior-year data"
-                          }`}
-                        >
-                          <span className="sp-bars">
-                            <span className="sp-bar is-this" style={{ height: `${hThis}%` }} />
-                            {m.hasPrior ? (
-                              <span className="sp-bar is-prior" style={{ height: `${hPrior}%` }} />
-                            ) : (
-                              <span className="sp-bar-missing" />
-                            )}
-                          </span>
-                          <span className="sp-month-label">{m.label}</span>
-                          {!m.hasPrior ? <span className="sp-no-prior">No prior-year data</span> : null}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </div>
+                {monthlyModel.series.map((series) => (
+                  <span key={series.key}>
+                    <i className={`sp-swatch ${series.tone === "prior" ? "is-prior" : "is-this"}`} />
+                    {series.legendLabel}
+                  </span>
+                ))}
               </div>
               <div className="sp-table-twin">
                 <div className="sp-table-wrap">
@@ -939,6 +914,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
                   </table>
                 </div>
               </div>
+              <p className="sp-card-foot">Source: confirmed sales orders · As of {data.asOfLabel}</p>
             </>
           )}
         </div>
@@ -948,35 +924,38 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
             <input type="checkbox" id="sp-cat-table-toggle" className="sp-toggle-input" aria-label="Show sales by category table" />
           ) : null}
           <div className="sp-card-head">
+            <span className="sp-badge" aria-hidden="true">
+              <ChartIcon size={16} />
+            </span>
             <div>
               <h3>Sales by category</h3>
               <p className="sp-sub">Real Item.category values; blank categories appear as Uncategorised</p>
             </div>
-            {cats.length > 0 ? (
-              <label htmlFor="sp-cat-table-toggle" className="sp-toggle-btn">
-                Table
-              </label>
-            ) : null}
+            <span className="sp-head-side">
+              <span className="sp-tag">{countLabel(cats.length, "category", "categories")}</span>
+              {cats.length > 0 ? (
+                <label htmlFor="sp-cat-table-toggle" className="sp-toggle-btn">
+                  Table
+                </label>
+              ) : null}
+            </span>
           </div>
+          <hr className="sp-card-rule" />
           {cats.length === 0 ? (
             <p className="sp-empty-line">No categorised sales yet.</p>
           ) : (
             <>
-              <div className="sp-cat-bars">
-                {cats.map((c) => (
-                  <Link key={c.key} className="sp-cat-row" href={href(period.key, c.key, "category")}>
-                    <span className="sp-cat-name">
-                      {c.label}
-                      {c.sublabel ? <span className="sp-cat-sub">{c.sublabel}</span> : null}
-                    </span>
-                    <span className="sp-cat-track">
-                      <span className="sp-cat-fill" style={{ width: `${maxCat > 0 ? (Number(c.amount) / maxCat) * 100 : 0}%` }} />
-                    </span>
-                    <span className="sp-cat-val">
-                      {peso(c.amount)} · {c.share}
-                    </span>
-                  </Link>
-                ))}
+              <BarChart
+                model={catModel}
+                chartId="sp-category"
+                ariaLabel="Sales by category"
+                className="sp-cat-bars"
+              />
+              <div className="sp-legend">
+                <span>
+                  <i className="sp-swatch is-this" />
+                  Confirmed sales · {peso(model.categories.totalAmount)} total
+                </span>
               </div>
               <div className="sp-table-twin">
                 <div className="sp-table-wrap">
@@ -1019,6 +998,7 @@ function Dashboard({ data }: { data: SalesPerformancePageData }) {
                   </table>
                 </div>
               </div>
+              <p className="sp-card-foot">Source: Item.category on confirmed sales order lines · As of {data.asOfLabel}</p>
             </>
           )}
         </div>

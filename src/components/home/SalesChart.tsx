@@ -141,9 +141,39 @@ export function SalesChart({
 
   const salesSeries = seriesPaths(salesPoints, empty);
   const billedSeries = seriesPaths(billedPoints, empty);
-  const current = salesSeries.current;
-  const currentIsPartial = salesSeries.currentIsPartial;
-  const currentBilled = billedSeries.current;
+  // H3 (Slice 1): pointer scrub / keyboard selection. Default selection is
+  // the current month, exactly as shipped; scrubbing moves the highlight
+  // and the tooltip to the nearest point. The tooltip is clamped inside
+  // the card and follows the pointer with no tweening (MASTER §15 r.14).
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const current =
+    selectedIdx !== null && salesPoints[selectedIdx] ? salesPoints[selectedIdx]! : salesSeries.current;
+  const currentIsPartial = Boolean(current?.month.isPartial ?? current?.month.isCurrent);
+  const currentBilled =
+    selectedIdx !== null && billedPoints[selectedIdx] ? billedPoints[selectedIdx]! : billedSeries.current;
+  const chwRef = useRef<HTMLDivElement>(null);
+  const scrubToClientX = (clientX: number) => {
+    const el = chwRef.current;
+    if (!el || months.length === 0) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const frac = (clientX - rect.left) / rect.width;
+    const idx = Math.round(frac * (months.length - 1));
+    setSelectedIdx(Math.min(months.length - 1, Math.max(0, idx)));
+  };
+  const onChwKeyDown = (e: React.KeyboardEvent) => {
+    if (months.length === 0) return;
+    const base = selectedIdx ?? current?.i ?? months.length - 1;
+    let next: number | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = Math.min(months.length - 1, base + 1);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = Math.max(0, base - 1);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = months.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    setSelectedIdx(next);
+  };
+  const tipLeftPct = current ? Math.min(88, Math.max(12, (current.x / Math.max(1, vbW)) * 100)) : 88;
 
   const areaPath =
     salesPoints.length > 0
@@ -171,7 +201,22 @@ export function SalesChart({
       ) : null}
       {/* Y-axis lives inside .home-sales-chw so absolute top lines up with the
           SVG plot — not the legend above it (Bugbot: axis/legend overlap). */}
-      <div className="home-sales-chw">
+      <div
+        className="home-sales-chw"
+        ref={chwRef}
+        tabIndex={empty ? undefined : 0}
+        role={empty ? undefined : "group"}
+        aria-label={empty ? undefined : "Sales chart scrubber: use arrow keys or drag to inspect a month"}
+        onKeyDown={empty ? undefined : onChwKeyDown}
+        onPointerDown={empty ? undefined : (e) => scrubToClientX(e.clientX)}
+        onPointerMove={
+          empty
+            ? undefined
+            : (e) => {
+                if (e.buttons > 0) scrubToClientX(e.clientX);
+              }
+        }
+      >
         {showAxis ? (
           <div className="home-sales-yl" aria-hidden="true">
             {axisLabels.map((t) => (
@@ -326,7 +371,7 @@ export function SalesChart({
         </svg>
 
         {!empty && current && (current.value > 0 || (currentBilled?.value ?? 0) > 0) ? (
-          <div id={tipId} className="home-sales-tip" role="status">
+          <div id={tipId} className="home-sales-tip" role="status" style={{ left: `${tipLeftPct}%` }}>
             <span>
               {current.month.shortLabel} {current.month.key.slice(0, 4)}
               {currentIsPartial ? " · so far" : ""}
@@ -339,7 +384,7 @@ export function SalesChart({
 
       <div className="home-sales-ml" aria-hidden="true">
         {months.map((m) => (
-          <span key={m.key} className={m.isCurrent || m.isPartial ? "on" : undefined}>
+          <span key={m.key} className={m.isCurrent || m.isPartial || m.key === current?.month.key ? "on" : undefined}>
             {m.shortLabel}
           </span>
         ))}
