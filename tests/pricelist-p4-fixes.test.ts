@@ -367,3 +367,227 @@ describe("classifyRows — the WAP batch shape", () => {
     expect(out[1]!.conflict).toEqual({ kind: "in-batch", firstRowNumber: out[0]!.rowNumber });
   });
 });
+
+// ---------------------------------------------------------------------------
+// (C) Folded-code model gate — the 7230C008AA shape (P4 follow-up,
+// 2026-12-22). The Canon copiers workbook carries the imageFORCE
+// 4100 base unit under ONE part code (7230C008AA) on two sheets:
+// iF 4125 (SL) prices it at 249,900 / 294,000 (Standard / 4 Cassette)
+// and iF 4135,4145 (SL) prices it in four blocks — the block title
+// gives the configuration, the block's speed-license row gives the
+// model (7269C008AA = 4135 licence in blocks 1-2, 7268C008AA = 4145
+// licence in blocks 3-4):
+//   4135 + Standard    331,500      4145 + Standard    398,900
+//   4135 + 4 Cassette  370,000      4145 + 4 Cassette  437,500
+// (cassette delta +38,500/+38,600 within a speed; speed delta
+// +67,400/+67,500 within a configuration — a deliberate 2x2 matrix.)
+// Adjudication: four DISTINCT products, each also distinct from the
+// 4125 pair. But once the 4125 batch had applied, the four rows
+// classified MATCHED_CHANGED onto the two 4125 Items: classifyRows
+// fenced them as folded siblings, then the lineage re-basing wrote
+// them onto the sibling records anyway — the near-match gate's
+// identical-code limb never looked at the model, and the G-1 name
+// suggestion promoted them onto the sibling because the composed
+// Item name (series name + configuration suffix) is identical for
+// every model of the series (the model discriminator is a substring
+// of the series name, so composeItemName never appends it). The
+// rehearsal's decision generation then skipped MATCHED rows, and
+// the four governing prices landed nowhere. The gate below is the
+// folded-model deny: on a folded code, two unit identities whose
+// models both stand and provably differ are different products —
+// for the re-base gate, for the lineage re-base loop, and for the
+// name suggestions alike.
+
+describe("nearMatchRebaseAllowed — the folded-code model deny (7230C008AA)", () => {
+  const foldedRow = (model: string | null) =>
+    classifiedRow({
+      name: "imageFORCE 4100 series (4145/4135/4125) 230V",
+      distributorPartCode: "7230C008AA",
+      normalizedMpn: "7230C008AA",
+      model,
+      dp: new Prisma.Decimal("331500.00"),
+    });
+  const foldedRec = (model: string | null) =>
+    existingRecord({
+      itemName: "imageFORCE 4100 series (4145/4135/4125) 230V — Standard Configuration",
+      normalizedMpn: "7230C008AA",
+      distributorPartCode: "7230C008AA",
+      model,
+      configuration: "Standard Configuration",
+      rowClass: "unit",
+      dp: "249900.00",
+    });
+
+  it("DISTINCT: a 4135 row never re-bases onto the 4125 record of the same code on a folded code", () => {
+    expect(nearMatchRebaseAllowed(foldedRow("4135"), foldedRec("4125"), undefined, true)).toBe(false);
+    expect(nearMatchRebaseAllowed(foldedRow("4145"), foldedRec("4125"), undefined, true)).toBe(false);
+  });
+
+  it("the deny is folded-scoped: without the folded fact the identical-code path is unchanged (v1 reach)", () => {
+    expect(nearMatchRebaseAllowed(foldedRow("4135"), foldedRec("4125"))).toBe(true);
+    expect(nearMatchRebaseAllowed(foldedRow("4135"), foldedRec("4125"), undefined, false)).toBe(true);
+  });
+
+  it("same model on both sides still re-bases on a folded code (the row's own product)", () => {
+    expect(nearMatchRebaseAllowed(foldedRow("4135"), foldedRec("4135"), undefined, true)).toBe(true);
+  });
+
+  it("a missing model on either side proves nothing — no deny (model-less rows are the lineage R5-S1 fence's charge)", () => {
+    expect(nearMatchRebaseAllowed(foldedRow("4135"), foldedRec(null), undefined, true)).toBe(true);
+    expect(nearMatchRebaseAllowed(foldedRow(null), foldedRec("4125"), undefined, true)).toBe(true);
+  });
+
+  it("a compatibility pair's models are context, never a deny: the alias limb still decides", () => {
+    const row = classifiedRow({
+      name: "Utility Tray-B1",
+      distributorPartCode: "0165C001BA",
+      normalizedMpn: "0165C001BA",
+      model: "iF 6100 ACC",
+      rowClass: "compatibility",
+      dp: new Prisma.Decimal("3000.00"),
+    });
+    const rec = existingRecord({
+      itemName: "Utility Tray-B1",
+      normalizedMpn: "0165C001AA",
+      distributorPartCode: "0165C001AA",
+      model: "iF 4000 ACC",
+      rowClass: "compatibility",
+      dp: "3000.00",
+    });
+    expect(nearMatchRebaseAllowed(row, rec, undefined, true)).toBe(true);
+  });
+});
+
+describe("classifyRows — the 7230C008AA rehearsal shape", () => {
+  const SERIES = "imageFORCE 4100 series (4145/4135/4125) 230V";
+  function foldItem(overrides: Partial<MatchableItem> = {}): MatchableItem {
+    return {
+      id: "item-x",
+      name: SERIES,
+      brand: "Canon",
+      sku: null,
+      kind: "GOODS",
+      unit: "pc",
+      active: true,
+      createdAt: new Date("2026-10-05T00:00:00Z"),
+      isOption: false,
+      ...overrides,
+    };
+  }
+  const itemStd4125 = foldItem({
+    id: "item-std-4125",
+    name: `${SERIES} — Standard Configuration`,
+    sku: "7230C008AA-4125-STANDARD-CONFIGURATION",
+  });
+  const itemCass4125 = foldItem({
+    id: "item-cass-4125",
+    name: `${SERIES} — 4 Cassette Configuration`,
+    sku: "7230C008AA-4125-4-CASSETTE-CONFIGURATION",
+    createdAt: new Date("2026-10-06T00:00:00Z"),
+  });
+  const recStd4125 = existingRecord({
+    id: "rec-std-4125",
+    itemId: "item-std-4125",
+    itemName: itemStd4125.name,
+    normalizedMpn: "7230C008AA",
+    distributorPartCode: "7230C008AA",
+    model: "4125",
+    configuration: "Standard Configuration",
+    rowClass: "unit",
+    dp: "249900.00",
+  });
+  const recCass4125 = existingRecord({
+    id: "rec-cass-4125",
+    itemId: "item-cass-4125",
+    itemName: itemCass4125.name,
+    normalizedMpn: "7230C008AA",
+    distributorPartCode: "7230C008AA",
+    model: "4125",
+    configuration: "4 Cassette Configuration",
+    rowClass: "unit",
+    dp: "294000.00",
+  });
+  const unitRow = (rowNumber: number, model: string, section: string, dpRaw: string) =>
+    parsedRow({
+      rowNumber,
+      name: SERIES,
+      model,
+      configuration: null,
+      section,
+      distributorPartCode: "7230C008AA",
+      dp: null,
+      dpRaw,
+    });
+
+  it("the four 4135/4145 rows surface as NEAR_MATCH — never matched, never suggested onto the 4125 siblings", () => {
+    const out = classifyRows({
+      ...CANON,
+      items: [itemStd4125, itemCass4125],
+      previousRecords: [],
+      otherRecords: [],
+      allRecords: [recStd4125, recCass4125],
+      profile: "configurator",
+      rows: [
+        unitRow(12, "4135", "Standard Configuration", "331500"),
+        unitRow(22, "4135", "4 Cassette Configuration", "370000"),
+        unitRow(32, "4145", "Standard Configuration", "398900"),
+        unitRow(42, "4145", "4 Cassette Configuration", "437500"),
+      ],
+    });
+    const byRow = new Map(out.filter((r) => r.rowNumber !== null).map((r) => [r.rowNumber, r]));
+    for (const n of [12, 22, 32, 42]) {
+      const r = byRow.get(n)!;
+      expect(r.classification).toBe("NEAR_MATCH");
+      expect(r.matchedItemId).toBeNull();
+      expect(r.suggestions).toEqual([]);
+    }
+    expect(byRow.get(12)!.nearMatches.map((x) => x.itemId)).toContain("item-std-4125");
+    expect(byRow.get(22)!.nearMatches.map((x) => x.itemId)).toContain("item-cass-4125");
+    expect(byRow.get(32)!.nearMatches.map((x) => x.itemId)).toContain("item-std-4125");
+    expect(byRow.get(42)!.nearMatches.map((x) => x.itemId)).toContain("item-cass-4125");
+  });
+
+  it("the 4125 row itself still matches its own product (regression)", () => {
+    const out = classifyRows({
+      ...CANON,
+      items: [itemStd4125],
+      previousRecords: [recStd4125],
+      otherRecords: [],
+      allRecords: [recStd4125],
+      profile: "configurator",
+      rows: [unitRow(12, "4125", "Standard Configuration", "249900")],
+    });
+    const r = out.find((x) => x.rowNumber === 12)!;
+    expect(r.classification).toBe("MATCHED_UNCHANGED");
+    expect(r.matchedItemId).toBe("item-std-4125");
+  });
+
+  it("a name suggestion toward a same-model product still fires (the filter is model-exact, not name-blind)", () => {
+    // MC-30's alias twin: the row's own code has no Item; the Item
+    // that carries the product sits under the AB code with no model
+    // on either side. The G-1 suggestion must still surface it for
+    // a person's attach decision.
+    const twin = foldItem({ id: "item-mc30-ab", name: "Maintenance Cartridge MC-30", sku: "1156C002AB" });
+    const out = classifyRows({
+      ...CANON,
+      items: [twin],
+      previousRecords: [],
+      otherRecords: [],
+      rows: [
+        parsedRow({
+          rowNumber: 3,
+          name: "Maintenance Cartridge MC-30",
+          model: null,
+          configuration: null,
+          section: null,
+          distributorPartCode: "1156C002AA",
+          dp: null,
+          dpRaw: "3610",
+        }),
+      ],
+    });
+    const r = out.find((x) => x.rowNumber === 3)!;
+    expect(r.classification).toBe("SUGGESTED_MATCH");
+    expect(r.suggestions.map((s) => s.itemId)).toEqual(["item-mc30-ab"]);
+  });
+});
