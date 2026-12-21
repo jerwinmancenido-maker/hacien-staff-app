@@ -293,6 +293,45 @@ export function rebaseRowOntoRecord(row: ClassifiedRow, record: ExistingRecord):
   };
 }
 
+/** The variant-code stem: the normalised code with its trailing
+ * letter run removed. Canon part codes carry their sheet-family
+ * variant in the trailing letters (AA/AB, BA/AA) while the stem
+ * identifies the product — a code differing in a DIGIT (Paper Deck
+ * 6595C003AA vs 6595C006AA) is a different stem, not a variant. */
+function codeStem(normalizedCode: string): string {
+  return normalizedCode.replace(/[A-Z]+$/, "");
+}
+
+/** Whether a NEAR_MATCH row may re-base onto a near-match target's
+ * record (P4 adjudication, 2026-12-22 — the 26 re-based governing
+ * rows adjudicated per-row: 2 ALIAS / 24 DISTINCT). A near-match is
+ * a suggestion, never an attach: the re-base writes the row's price
+ * onto the target Item, so it is allowed only when row and record
+ * are the same product:
+ * - the codes are identical — the row's own product under its own
+ *   code (the existing re-base path, unchanged); or
+ * - the adjudicated ALIAS shape: identical normalised name,
+ *   identical DP, and codes differing only in their trailing letter
+ *   suffix — MC-30 1156C002AA -> 1156C002AB and Utility Tray-B1
+ *   0165C001BA -> 0165C001AA, one product whose code varies by
+ *   sheet family, at one price under one name.
+ * Every other different-code pair is a DISTINCT product (PF-10
+ * 0861C001AA vs PF-06 2352C001AB; RU-23/RU-43 onto RU-44's
+ * 2455C011AA; the PFI cross-series inks): the row keeps its
+ * NEAR_MATCH class and flows to create/match its OWN Item under
+ * its own code at apply. */
+export function nearMatchRebaseAllowed(row: ClassifiedRow, record: ExistingRecord): boolean {
+  const rowCode = row.normalizedMpn ?? (row.distributorPartCode ? normalizeMpn(row.distributorPartCode) : null);
+  const recordCode = record.normalizedMpn ?? (record.distributorPartCode ? normalizeMpn(record.distributorPartCode) : null);
+  if (!rowCode || !recordCode) return false;
+  if (rowCode === recordCode) return true;
+  if (codeStem(rowCode) !== codeStem(recordCode)) return false;
+  const rowDp = row.dp?.toFixed(2) ?? null;
+  if (rowDp === null || rowDp !== record.dp) return false;
+  if (!row.name || !record.itemName) return false;
+  return normalizeCatalogText(row.name) === normalizeCatalogText(record.itemName);
+}
+
 function byCreation(a: MatchableItem, b: MatchableItem): number {
   return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
 }

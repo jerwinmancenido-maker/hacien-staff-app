@@ -58,6 +58,19 @@
  * category titles ("Hardware Accessories", "Print Option"), not
  * configurations.
  *
+ * COVERAGE DURATION (P4 fix): a warranty/coverage duration stated
+ * in a row's own name text ("Standard Warranty + one (1) year
+ * Additional Warranty" vs the same text with "two (2) years") is
+ * a product discriminator of the same kind as configuration: the
+ * Canon WAP sheet lists one part code per model family per
+ * duration at different prices, so the two durations are two
+ * products. The duration composes into the identity as
+ * coverageKey and rides inside the provisional key, so in-batch
+ * conflict detection, matching and apply all separate the
+ * durations — while a genuine same-identity price disagreement
+ * still conflicts. Only a duration tied to warranty/coverage
+ * words counts; a bare year in a name is not identity.
+ *
  * Jerwin's make-sure (2026-12-15) rides on this module: identity is
  * derived only from fields verifiable against the source sheet
  * (model + configuration + part code, as captured by parser v2).
@@ -107,6 +120,11 @@ export interface IdentityComponents {
   partCode: string | null;
   /** Normalised configuration text; "" when the sheet carries none. */
   configKey: string;
+  /** Coverage-duration key (P4): the warranty/coverage duration
+   * stated in the row's name text, as "<n>y" ("1y", "2y"); "" when
+   * the name states none. Part of the composed identity — it rides
+   * inside the provisional key (see the module header). */
+  coverageKey: string;
   /** The row's model text as captured (null when none). */
   model: string | null;
   /** Normalised model text (null when none). */
@@ -202,6 +220,29 @@ export function configKeyFor(input: {
   return "";
 }
 
+/** The coverage-duration key (P4): the warranty/coverage duration
+ * a row's name (or, failing that, its configuration text) states —
+ * a number word or digit, an optional "(n)" twin, "year(s)", then
+ * warranty/coverage words ("one (1) year additional warranty",
+ * "2 years coverage"). Returns "<n>y", or "" when the text states
+ * no such duration. Deliberately narrow: a duration NOT tied to
+ * warranty/coverage words is not a product discriminator. */
+const COVERAGE_YEARS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5,
+  six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+};
+export function coverageKeyFor(input: { name: string | null; configuration?: string | null }): string {
+  const text = [input.name, input.configuration].filter(Boolean).join(" ");
+  if (!text) return "";
+  const m =
+    /(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:\(\s*\d+\s*\))?\s*years?\s+(?:additional\s+)?(?:warranty|coverage)/.exec(
+      normalizeIdentityText(text),
+    );
+  if (!m) return "";
+  const years = /^\d+$/.test(m[1]!) ? Number(m[1]) : COVERAGE_YEARS[m[1]!];
+  return years ? `${years}y` : "";
+}
+
 export function identityComponentsFor(
   row: IdentityRowInput,
   scope: { supplierCode: string; brand: string; profile?: LayoutProfileId | LayoutProfile | null },
@@ -218,6 +259,7 @@ export function identityComponentsFor(
     codeKey,
     partCode: row.distributorPartCode,
     configKey: row.configKey ?? configKeyFor({ configuration: row.configuration, section: row.section, rowClass, profile }),
+    coverageKey: coverageKeyFor(row),
     model: row.model,
     modelKey: row.model ? normalizeModelKey(row.model) || null : null,
     rowClass,
@@ -269,6 +311,7 @@ export function identityComponentsForRecord(
     codeKey,
     partCode: rec.distributorPartCode ?? null,
     configKey: rec.configuration ? normalizeIdentityText(rec.configuration) || "" : "",
+    coverageKey: coverageKeyFor({ name: rec.itemName ?? null, configuration: rec.configuration }),
     model: rec.model,
     modelKey: rec.model ? normalizeModelKey(rec.model) || null : null,
     rowClass: rec.rowClass === "compatibility" ? "compatibility" : "unit",
@@ -291,6 +334,8 @@ export function identityComponentsForRecord(
 export interface StoredItemIdentity {
   codeKey: string;
   configKey: string;
+  /** Coverage-duration key (P4); absent on snapshots written before it. */
+  coverageKey?: string;
   partCode: string | null;
   model: string | null;
   rowClass: RowClass;
@@ -298,7 +343,7 @@ export interface StoredItemIdentity {
 
 /** The snapshot to store for a row's composed components. */
 export function storedItemIdentityOf(c: IdentityComponents): StoredItemIdentity {
-  return { codeKey: c.codeKey, configKey: c.configKey, partCode: c.partCode, model: c.model, rowClass: c.rowClass };
+  return { codeKey: c.codeKey, configKey: c.configKey, coverageKey: c.coverageKey, partCode: c.partCode, model: c.model, rowClass: c.rowClass };
 }
 
 /** Rebuild an Item's composed identity from its stored snapshot.
@@ -320,6 +365,7 @@ export function identityComponentsForStoredItem(
     codeKey: v.codeKey,
     partCode: typeof v.partCode === "string" && v.partCode ? v.partCode : null,
     configKey: v.configKey,
+    coverageKey: typeof v.coverageKey === "string" ? v.coverageKey : "",
     model,
     modelKey: model ? normalizeModelKey(model) || null : null,
     rowClass,
@@ -333,8 +379,9 @@ export function identityComponentsForStoredItem(
  * the key string carries the row-varying components; two rows share
  * a provisional identity iff their key strings are equal under the
  * same supplier+brand. */
-export function provisionalKeyOf(c: Pick<IdentityComponents, "codeKey" | "configKey">): string {
-  return `${c.codeKey}|${c.configKey}`;
+export function provisionalKeyOf(c: Pick<IdentityComponents, "codeKey" | "configKey" | "coverageKey">): string {
+  const base = `${c.codeKey}|${c.configKey}`;
+  return c.coverageKey ? `${base}|w:${c.coverageKey}` : base;
 }
 
 /** The scope a code folds in: identity is (supplier, brand,
@@ -442,7 +489,7 @@ export function composeItemSku(
   brandSkuKeys: ReadonlySet<string>,
 ): string | null {
   const scopedModel = modelKeyScopedIn(c, foldedCodes) ? c.model : null;
-  if (!c.codeLess && !c.configKey && !scopedModel) {
+  if (!c.codeLess && !c.configKey && !c.coverageKey && !scopedModel) {
     // The bare identity's SKU is the part code itself, verbatim
     // (trimmed) — the value apply has always written — UNLESS the
     // brand already carries that SKU (a hand-made Item, or the
@@ -463,6 +510,7 @@ export function composeItemSku(
     parts.push(c.codeKey);
   }
   if (scopedModel) parts.push(scopedModel);
+  if (c.coverageKey) parts.push(`warranty ${c.coverageKey}`);
   if (c.configKey) parts.push(c.configKey);
   if (c.codeLess && parts.length === 0) return null;
   let slug = parts.map(slugifyIdentityPart).filter(Boolean).join("-");

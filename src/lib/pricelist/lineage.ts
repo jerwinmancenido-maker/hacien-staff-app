@@ -41,6 +41,7 @@ import type { RowClass } from "./import/profiles";
 import {
   classifyRows,
   foldedCodesForClassification,
+  nearMatchRebaseAllowed,
   normalizeMpn,
   rebaseRowOntoRecord,
   type ClassifiedRow,
@@ -1002,7 +1003,14 @@ export async function reclassifyBatchInTx(
     for (const itemId of targetItemIds) {
       if (!itemId) continue;
       const record = pairRecordByItem.get(itemId);
-      if (record) {
+      // P4 adjudication gate: a NEAR_MATCH row re-bases only onto a
+      // record that is its own product (same code, or the
+      // adjudicated alias shape — nearMatchRebaseAllowed). A
+      // different-code near-match is a DISTINCT product: the row
+      // keeps its NEAR_MATCH class (and its null matched ids) and
+      // flows to create/match its own Item at apply, instead of
+      // writing its price onto the near-match Item's record.
+      if (record && (row.classification !== "NEAR_MATCH" || nearMatchRebaseAllowed(row, record))) {
         rebasedRowCount += 1;
         const rebased = rebaseRowOntoRecord(row, record);
         return { ...rebased, matchedItemActive: itemActive.get(record.itemId) ?? rebased.matchedItemActive };
