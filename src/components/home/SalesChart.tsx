@@ -173,7 +173,7 @@ export function SalesChart({
     e.preventDefault();
     setSelectedIdx(next);
   };
-  const tipLeftPct = current ? Math.min(88, Math.max(12, (current.x / Math.max(1, vbW)) * 100)) : 88;
+  const tipLeftPct = current ? Math.min(78, Math.max(22, (current.x / Math.max(1, vbW)) * 100)) : 78;
 
   const areaPath =
     salesPoints.length > 0

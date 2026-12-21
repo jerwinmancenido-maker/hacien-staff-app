@@ -11,6 +11,7 @@ import {
   buildMonthlyBarChartModel,
 } from "@/lib/sales-performance/chart-model";
 import { BarChart } from "@/components/charts/BarChart";
+import { SpCategorySheet } from "@/components/sales-performance/SpCategorySheet";
 import { ChartIcon, ClockIcon, FileIcon, UsersIcon } from "@/components/Icons";
 import type { SalesPerformancePageData } from "@/lib/sales-performance/load";
 import { fromScaled, toScaled } from "@/lib/quotes/calc";
@@ -56,6 +57,15 @@ function FilterBar({ model }: { model: SalesPerformanceModel }) {
             </Link>
           ))}
         </div>
+        <SpCategorySheet
+          selectedLabel={model.selectedCategoryLabel}
+          options={model.categoryOptions.map((opt) => ({
+            value: opt.value,
+            label: opt.label,
+            href: href(period.key, opt.value),
+            selected: opt.value === selectedCategory,
+          }))}
+        />
         <details className="sp-cat-select">
           <summary className="sp-chip" aria-label={`Category filter: ${model.selectedCategoryLabel}`}>
             {model.selectedCategoryLabel} <span aria-hidden="true">▾</span>

@@ -224,12 +224,24 @@ export type StackedGroupInput = {
   displayValues: string[];
 };
 
+// Known limitation: series beyond the five segment tones cycle back through
+// SEGMENT_TONES (tone is reused from series 6 on). Adding more tones is a
+// design decision, not done here.
 const SEGMENT_TONES: ChartSeriesTone[] = ["segment0", "segment1", "segment2", "segment3", "segment4"];
 
 export function buildStackedBarChartModel(series: StackedSeriesInput[], groups: StackedGroupInput[]): BarChartModel {
   const totals = groups.map((g) => g.values.reduce((sum, v) => sum + (Number.isFinite(v) && v > 0 ? v : 0), 0));
   const scale = niceAxisScale(Math.max(...totals, 0));
-  const seriesTotals = series.map((_, i) => groups.reduce((sum, g) => sum + (g.values[i] ?? 0), 0));
+  // Series totals use the SAME positive-only, finite-guarded treatment as
+  // the group totals above, so the legend always equals the sum of the
+  // segments actually stacked: negative, NaN and Infinity inputs contribute
+  // 0 and can never reach a legend label (no peso("NaN")).
+  const seriesTotals = series.map((_, i) =>
+    groups.reduce((sum, g) => {
+      const v = g.values[i] ?? 0;
+      return sum + (Number.isFinite(v) && v > 0 ? v : 0);
+    }, 0),
+  );
 
   return {
     kind: "stacked",

@@ -17,13 +17,16 @@
 // selection and focus. The sp-table-twin tables remain the surface's table
 // equivalent — this component never duplicates them.
 //
-// Contract (b): period navigation is a full server re-render. When a
-// navigation link is activated while focus is inside this chart, the chart
-// id is stashed in sessionStorage and focus is restored to the plot on the
-// next mount. Contract (c): if this component never hydrates, the figures
+// Contract (b): period navigation is a SOFT RSC re-render — the chart
+// never remounts and focus stays on the activated period chip (proven live
+// in the Slice 1 fix round, §7 delta verification). There is deliberately
+// NO focus-restore machinery here: an earlier web-storage stash/restore
+// never fired under soft navigation and could misfire (middle-click false
+// stash, stale key stealing focus on a later visit), so it was removed.
+// Contract (c): if this component never hydrates, the figures
 // still exist in the server-rendered twins and KPI cards.
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import {
   clampedTooltipPct,
@@ -32,10 +35,19 @@ import {
   type ChartGroup,
 } from "@/lib/sales-performance/chart-model";
 
-const RESTORE_KEY = "sp-chart-restore";
-
 function toneClass(tone: string): string {
   return `bc-tone-${tone}`;
+}
+
+// Width-aware tooltip alignment: near the card edges the tooltip is pinned
+// to that edge (no centring transform) instead of being centred on its
+// anchor and overflowing; in the middle it centres on the anchor. Combined
+// with the .bc-tip max-width in globals.css, the tip stays inside the card
+// at every width, however long its label is.
+function tipAlign(pct: number): "start" | "mid" | "end" {
+  if (pct <= 28) return "start";
+  if (pct >= 72) return "end";
+  return "mid";
 }
 
 function seriesTone(model: BarChartModel, seriesKey: string): string {
@@ -59,35 +71,6 @@ export function BarChart({
   const groupsRef = useRef<HTMLDivElement>(null);
   const groupRefs = useRef<(HTMLElement | null)[]>([]);
   const scrubbingRef = useRef(false);
-
-  // Contract (b): restore focus after a full server re-render navigation,
-  // and remember to do so when a link outside the chart is activated while
-  // focus lives inside this chart.
-  useEffect(() => {
-    try {
-      if (sessionStorage.getItem(RESTORE_KEY) === chartId) {
-        sessionStorage.removeItem(RESTORE_KEY);
-        plotRef.current?.focus({ preventScroll: true });
-      }
-    } catch {
-      // Storage unavailable: focus restore is best-effort, never fatal.
-    }
-    const onDocPointerDown = (e: PointerEvent) => {
-      const root = rootRef.current;
-      if (!root || !root.contains(document.activeElement)) return;
-      const target = e.target as HTMLElement | null;
-      const anchor = target?.closest?.("a[href]");
-      if (anchor && !root.contains(anchor)) {
-        try {
-          sessionStorage.setItem(RESTORE_KEY, chartId);
-        } catch {
-          // Best-effort only.
-        }
-      }
-    };
-    document.addEventListener("pointerdown", onDocPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onDocPointerDown, true);
-  }, [chartId]);
 
   const scrubTo = (clientX: number) => {
     const el = groupsRef.current;
@@ -125,6 +108,7 @@ export function BarChart({
     return (
       <div
         ref={rootRef}
+        data-chart-id={chartId}
         className={`bc-hrows ${className}`}
         role="group"
         aria-label={ariaLabel}
@@ -161,6 +145,30 @@ export function BarChart({
               </>
             );
             const cls = `sp-cat-row bc-hrow${selected === i ? " is-selected" : ""}`;
+            // The tooltip is rendered INSIDE the selected row and anchored
+            // to it (position: absolute against the row), never detached to
+            // the top of the card.
+            const tipPct = Math.min(86, Math.max(14, seg.sizePct));
+            const tipNode =
+              selected === i ? (
+                <span
+                  className={`bc-tip bc-tip-h is-${tipAlign(tipPct)}`}
+                  role="status"
+                  style={tipAlign(tipPct) === "start" ? { left: 0 } : tipAlign(tipPct) === "end" ? { right: 0 } : { left: `${tipPct}%` }}
+                >
+                  {g.tooltipLines.map((line, li) => (
+                    <span key={li} className={li === 0 ? "bc-tip-title" : undefined}>
+                      {line}
+                    </span>
+                  ))}
+                </span>
+              ) : null;
+            const rowWithTip = (
+              <>
+                {row}
+                {tipNode}
+              </>
+            );
             return g.href ? (
               <Link
                 key={g.key}
@@ -172,7 +180,7 @@ export function BarChart({
                 }}
                 onFocus={() => setSelected(i)}
               >
-                {row}
+                {rowWithTip}
               </Link>
             ) : (
               <div
@@ -185,31 +193,18 @@ export function BarChart({
                 }}
                 onFocus={() => setSelected(i)}
               >
-                {row}
+                {rowWithTip}
               </div>
             );
           })}
         </div>
-        {selectedGroup ? (
-          <div
-            className="bc-tip bc-tip-h"
-            role="status"
-            style={{ left: `${Math.min(86, Math.max(14, selectedGroup.segments[0]!.sizePct))}%` }}
-          >
-            {selectedGroup.tooltipLines.map((line, li) => (
-              <span key={li} className={li === 0 ? "bc-tip-title" : undefined}>
-                {line}
-              </span>
-            ))}
-          </div>
-        ) : null}
       </div>
     );
   }
 
   const stacked = model.kind === "stacked";
   return (
-    <div ref={rootRef} className={`bc-chart ${className}`}>
+    <div ref={rootRef} data-chart-id={chartId} className={`bc-chart ${className}`}>
       <div className="sp-yaxis" aria-hidden="true">
         {model.ticks.map((t) => (
           <span key={t.value}>{t.label}</span>
@@ -302,7 +297,17 @@ export function BarChart({
           })}
         </div>
         {selectedGroup && selected !== null ? (
-          <div className="bc-tip" role="status" style={{ left: `${clampedTooltipPct(selected, model.groups.length)}%` }}>
+          <div
+            className={`bc-tip is-${tipAlign(clampedTooltipPct(selected, model.groups.length))}`}
+            role="status"
+            style={
+              tipAlign(clampedTooltipPct(selected, model.groups.length)) === "start"
+                ? { left: 0 }
+                : tipAlign(clampedTooltipPct(selected, model.groups.length)) === "end"
+                  ? { right: 0 }
+                  : { left: `${clampedTooltipPct(selected, model.groups.length)}%` }
+            }
+          >
             {selectedGroup.tooltipLines.map((line, li) => (
               <span key={li} className={li === 0 ? "bc-tip-title" : undefined}>
                 {line}

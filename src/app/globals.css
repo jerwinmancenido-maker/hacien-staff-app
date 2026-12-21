@@ -2037,15 +2037,24 @@ tr.inactive .cell-primary .sub {
 .settings-section-intro p {
   margin: calc(4px * var(--ui-scale, 1)) 0 0;
 }
-/* Slice 1 H4 mobile chip rail. Placed before the tax-calendar media
-   block on purpose: tests/visual-batch2 F16 slices the stylesheet from
-   the LAST @media (max-width: 768px) block, which must stay the
-   tax-calendar one. */
+/* Slice 1 H4 mobile chip rail + P6 sheet visibility. Placed before the
+   tax-calendar media block on purpose: tests/visual-batch2 F16 slices the
+   stylesheet from the LAST @media (max-width: 768px) block, which must
+   stay the tax-calendar one — so no (max-width: 768px) block may be added
+   after that point in this file. */
 @media (max-width: 768px) {
   .sp-chip-rail { flex-wrap: wrap; overflow: visible; width: 100%; }
+  /* H4 fix round: this block is the EFFECTIVE mobile period rule. The
+     segmented base rule further down is scoped to (min-width: 769px), so
+     nothing later overrides this: wrapping chip rail, 44px chips at every
+     width <=768px (touch-target floor). */
   .sp-period-control { display: flex; flex-wrap: wrap; gap: 8px; background: transparent; border: 0; padding: 0; border-radius: 0; }
-  .sp-period-control .sp-chip { border: 1px solid var(--sp-divider); background: var(--sp-card); height: 34px; }
+  .sp-period-control .sp-chip { border: 1px solid var(--sp-divider); background: var(--sp-card); height: 44px; }
   .sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
+  /* P6 (Slice 1): at mobile widths the category filter lives in the sheet,
+     not the desktop details menu. */
+  .sp-cat-select { display: none; }
+  .sp-cat-sheet-trigger { display: inline-flex; }
 }
 @media (max-width: 768px) {
   .settings-layout {
@@ -8894,8 +8903,12 @@ a.home-count {
     visibility: hidden;
   }
   .home-sales-tip {
-    right: 0;
-    max-width: 42%;
+    /* Fix round: the stale right:0 + max-width:42% over-constrained the
+       centred, clamped tooltip (inline left + translateX(-50%)) and pushed
+       it past the card edge at the last point. The centred clamped
+       positioning governs; the tip is only capped to the card width. */
+    right: auto;
+    max-width: calc(100% - 16px);
   }
   .home-sales-empty {
     padding: 0 calc(12px * var(--ui-scale, 1)) calc(12px * var(--ui-scale, 1));
@@ -11884,12 +11897,15 @@ a.home-count {
    the new render (no sliding indicator, no overshoot — MASTER §15 rule 13).
    At most a colour transition within motion tokens. */
 .sp-chip { transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, border-color var(--motion-fast) ease; }
-.sp-period-control { display: inline-flex; align-items: center; gap: 2px; background: var(--sp-fill); border: 1px solid var(--sp-divider); border-radius: 999px; padding: 3px; }
-.sp-period-control .sp-chip { border-color: transparent; background: transparent; height: 30px; }
-.sp-period-control .sp-chip:hover { border-color: transparent; color: var(--sp-blue); }
-.sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
-@media (max-width: 639px) {
-  .sp-period-control .sp-chip { height: 44px; }
+/* Segmented shape is DESKTOP-ONLY: scoped to (min-width: 769px) so it can
+   never cascade-defeat the mobile chip rail above (fix round H4: the
+   unmediated version of this rule silently overrode the 768px block at
+   every width because it came later at equal specificity). */
+@media (min-width: 769px) {
+  .sp-period-control { display: inline-flex; align-items: center; gap: 2px; background: var(--sp-fill); border: 1px solid var(--sp-divider); border-radius: 999px; padding: 3px; }
+  .sp-period-control .sp-chip { border-color: transparent; background: transparent; height: 30px; }
+  .sp-period-control .sp-chip:hover { border-color: transparent; color: var(--sp-blue); }
+  .sp-period-control .sp-chip.is-active { background: var(--sp-blue); border-color: var(--sp-blue); color: var(--sp-card); }
 }
 @media (prefers-reduced-motion: reduce) {
   .sp-chip { transition: none; }
@@ -11911,11 +11927,52 @@ a.home-count {
 .bc-seg.bc-tone-segment2 { background: var(--bc-seg-2); }
 .bc-seg.bc-tone-segment3 { background: var(--bc-seg-3); }
 .bc-seg.bc-tone-segment4 { background: var(--bc-seg-4); }
-.bc-tip { position: absolute; top: 0; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; gap: 1px; background: var(--sp-ink); color: var(--sp-card); border-radius: 8px; padding: 6px 9px; font-size: 11.5px; line-height: 1.35; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
+.bc-tip { position: absolute; top: 0; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; gap: 1px; background: var(--sp-ink); color: var(--sp-card); border-radius: 8px; padding: 6px 9px; font-size: 11.5px; line-height: 1.35; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); max-width: min(260px, calc(100% - 12px)); box-sizing: border-box; }
+/* Edge-pinned tips: no centring transform, and long labels wrap inside the
+   cap instead of overflowing the card (the twin table stays the record). */
+.bc-tip.is-start, .bc-tip.is-end { transform: none; white-space: normal; }
 .bc-tip-title { font-weight: 700; font-size: 12px; }
 .bc-hrows { position: relative; }
+.bc-hrow { position: relative; }
 .bc-hrow.is-selected { background: var(--sp-fill); }
-.bc-tip-h { top: 0; }
+/* Horizontal tip is anchored to the SELECTED ROW (rendered inside it),
+   just below the row, never detached to the top of the card. */
+.bc-tip-h { top: calc(100% + 2px); }
+
+/* P6 — sales-performance mobile category filter sheet (Slice 1, plan §5 +
+   §4.2). Built on the ERP ModalPortal discipline (single overlay system).
+   Motion per MASTER §15: entry is origin-aware (rises from the bottom
+   edge it is anchored to) at the motion-token duration (rules 10-12), no
+   spring/bounce (rule 13), while dragging the sheet follows the pointer
+   exactly with no transition (rule 14), exits run at 80% of the entrance
+   duration (rule 15), and reduced motion renders the final state at once. */
+/* Trigger hidden on desktop only — scoped, so it can never override the
+   mobile (max-width: 768px) display rule earlier in this file. */
+@media (min-width: 769px) {
+  .sp-cat-sheet-trigger { display: none; }
+}
+/* The sheet is portaled to <body> (ModalPortal), OUTSIDE .sp-dashboard
+   where the --sp-* tokens are scoped — so the backdrop re-declares the
+   tokens the sheet uses, or every var() inside it resolves to nothing
+   (transparent sheet; caught in the fix-round live capture). */
+.sp-sheet-backdrop { --sp-card: #ffffff; --sp-ink: #0a0a0a; --sp-divider: #e5e5e5; --sp-fill: #f5f5f5; position: fixed; inset: 0; z-index: 60; background: rgba(10, 10, 10, 0.44); display: flex; align-items: flex-end; justify-content: center; }
+.sp-sheet { background: var(--sp-card); color: var(--sp-ink); width: 100%; max-height: 78vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.22); animation: sp-sheet-in var(--motion-base) var(--motion-ease); touch-action: none; }
+@keyframes sp-sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.sp-sheet.is-dragging { animation: none; transition: none; }
+.sp-sheet.is-settling { animation: none; transition: transform calc(var(--motion-base) * 0.8) var(--motion-ease); }
+.sp-sheet-handle { display: flex; justify-content: center; padding: 6px 0 2px; cursor: grab; touch-action: none; }
+.sp-sheet-handle i { display: block; width: 40px; height: 4px; border-radius: 999px; background: var(--sp-divider); }
+.sp-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 8px; }
+.sp-sheet-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.sp-sheet-close { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; border: 1px solid var(--sp-divider); border-radius: 999px; background: var(--sp-card); color: var(--sp-ink); font-size: 13px; font-weight: 500; cursor: pointer; padding: 0 14px; }
+.sp-sheet-list { display: flex; flex-direction: column; gap: 2px; }
+.sp-sheet-list a { display: flex; align-items: center; min-height: 44px; padding: 10px 12px; border-radius: 10px; font-size: 14px; color: var(--sp-ink); }
+.sp-sheet-list a:hover { background: var(--sp-fill); }
+.sp-sheet-list a[aria-current="true"] { background: var(--sp-fill); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .sp-sheet { animation: none; }
+  .sp-sheet.is-settling { transition: none; }
+}
 
 /* ==========================================================================
    Release 19 (Done Review Step 3) — unified checkbox look.

@@ -221,4 +221,116 @@ describe("period control rendering (H4)", () => {
     expect(css).toContain(".sp-period-control {");
     expect(css).toMatch(/@media \(max-width: 768px\)[\s\S]*?\.sp-period-control \{ display: flex; flex-wrap: wrap;/);
   });
+
+  it("H4 cascade: the mobile chip rail is the rule that actually wins at <=768px", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/app/globals.css", "utf8");
+    // The segmented base rule is scoped to desktop only, so it cannot
+    // cascade-defeat the mobile block (the pre-fix-round bug: an unmediated
+    // later rule at equal specificity silently won at every width).
+    expect(css).toMatch(/@media \(min-width: 769px\) \{\s*\.sp-period-control \{ display: inline-flex;/);
+    expect(css).not.toMatch(/^\.sp-period-control \{/m);
+    // The effective mobile block: wrapping rail AND 44px chips at every
+    // width <=768px (not only <=639px).
+    const mobile = css.match(/@media \(max-width: 768px\) \{\s*\.sp-chip-rail[\s\S]*?\n\}/);
+    expect(mobile).not.toBeNull();
+    expect(mobile![0]).toContain(".sp-period-control { display: flex; flex-wrap: wrap;");
+    expect(mobile![0]).toContain(".sp-period-control .sp-chip {");
+    expect(mobile![0]).toContain("height: 44px");
+    // F16 guard: the LAST (max-width: 768px) block in the file is still the
+    // tax-calendar one — no 768 block may be added after it.
+    const last768 = css.slice(css.lastIndexOf("@media (max-width: 768px)"));
+    expect(last768).toContain("tax-cal");
+  });
+
+  it("focus-restore machinery is gone: soft RSC navigation retains focus on the chip", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/charts/BarChart.tsx", "utf8");
+    expect(src).not.toContain("sp-chart-restore");
+    expect(src).not.toContain("sessionStorage");
+    expect(src).toContain("SOFT RSC re-render");
+  });
+
+  it("tooltips are width-aware and the horizontal tip is anchored to its row", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/app/globals.css", "utf8");
+    const src = readFileSync("src/components/charts/BarChart.tsx", "utf8");
+    expect(css).toContain("max-width: min(260px, calc(100% - 12px))");
+    expect(css).toMatch(/\.bc-tip-h \{ top: calc\(100% \+ 2px\); \}/);
+    expect(src).toContain("tipAlign");
+    // Home tip: the stale <=640px right/max-width constraint is gone.
+    expect(css).not.toContain("max-width: 42%");
+  });
+});
+
+describe("stacked chart model (H5) — legend consistency (fix round)", () => {
+  it("series totals use the same positive-only finite guard as group totals", () => {
+    const chart = buildStackedBarChartModel(
+      [
+        { key: "a", label: "A" },
+        { key: "b", label: "B" },
+      ],
+      [
+        { key: "m1", label: "Jan", fullLabel: "January", values: [100, -40], displayValues: ["₱100.00", "₱0.00"] },
+        { key: "m2", label: "Feb", fullLabel: "February", values: [Number.NaN, 50], displayValues: ["₱0.00", "₱50.00"] },
+        { key: "m3", label: "Mar", fullLabel: "March", values: [Number.POSITIVE_INFINITY, 25], displayValues: ["₱0.00", "₱25.00"] },
+      ],
+    );
+    // Legend total for each series = sum over groups of that series' stacked
+    // segment values (positive-only, finite-guarded).
+    const segSum = (si: number) => chart.groups.reduce((s, g) => s + g.segments[si]!.value, 0);
+    expect(chart.series[0]!.legendLabel).toBe(`A · ${peso(String(segSum(0).toFixed(2)))} total`);
+    expect(chart.series[1]!.legendLabel).toBe(`B · ${peso(String(segSum(1).toFixed(2)))} total`);
+    expect(chart.series[0]!.legendLabel).toContain("₱100.00 total");
+    expect(chart.series[1]!.legendLabel).toContain("₱75.00 total");
+    for (const s of chart.series) {
+      expect(s.legendLabel).not.toContain("NaN");
+      expect(s.legendLabel).not.toContain("Infinity");
+    }
+  });
+});
+
+describe("P6 mobile category filter sheet (fix round)", () => {
+  it("renders the sheet trigger alongside the desktop category menu", () => {
+    const model = computeSalesPerformance(
+      { categories: ["Laptops & desktops"], hasAnyQuotes: false, orders: [], invoices: [], collections: [], openQuotes: [] },
+      { periodKey: "ytd", today: TODAY },
+    );
+    const data: SalesPerformancePageData = {
+      model,
+      asOfLabel: "16 Dec 2026, 5:45 PM PHT",
+      periodKey: "ytd",
+      selectedCategory: model.selectedCategory,
+      canSeeCosts: true,
+      graceDays: 0,
+    };
+    const html = renderToStaticMarkup(createElement(SalesPerformanceView, { data }));
+    expect(html).toContain("sp-cat-sheet-trigger");
+    expect(html).toContain("sp-cat-select");
+    expect(html).toContain('aria-haspopup="dialog"');
+  });
+
+  it("sheet is built on ModalPortal with drag-dismiss and token motion", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/sales-performance/SpCategorySheet.tsx", "utf8");
+    const css = readFileSync("src/app/globals.css", "utf8");
+    expect(src).toContain("ModalPortal");
+    expect(src).toContain("DISMISS_THRESHOLD_PX");
+    expect(src).toContain('role="status"');
+    expect(css).toContain(".sp-sheet {");
+    // Portal token guard: the sheet renders at <body>, outside .sp-dashboard,
+    // so its backdrop must re-declare the --sp-* tokens it consumes.
+    expect(css).toMatch(/\.sp-sheet-backdrop \{ --sp-card: #ffffff; --sp-ink: #0a0a0a;/);
+    expect(css).toContain("@keyframes sp-sheet-in");
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.sp-sheet \{ animation: none; \}/);
+    // Mobile swap lives in the effective <=768px block; desktop keeps details.
+    const mobile = css.match(/@media \(max-width: 768px\) \{\s*\.sp-chip-rail[\s\S]*?\n\}/);
+    // The desktop hide for the trigger is scoped to >=769px — an unmediated
+    // display:none later in the file would cascade-defeat the mobile rule
+    // (this exact bug was caught live in the fix round).
+    expect(css).toMatch(/@media \(min-width: 769px\) \{\s*\.sp-cat-sheet-trigger \{ display: none; \}/);
+    expect(css).not.toMatch(/^\.sp-cat-sheet-trigger \{ display: none; \}/m);
+    expect(mobile![0]).toContain(".sp-cat-select { display: none; }");
+    expect(mobile![0]).toContain(".sp-cat-sheet-trigger { display: inline-flex; }");
+  });
 });
