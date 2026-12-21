@@ -3,7 +3,13 @@
 // with free-text lines creates no Items, and quote→SO conversion output
 // keeps its shape (text + quoteItemId provenance; lot components carry
 // their Item link across, as today).
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
 import { db } from "@/lib/db";
 import { approveQuote, convertQuoteToSalesOrder, createQuote, type DocActor } from "@/lib/services/quotes";
 import { updateSalesOrder } from "@/lib/services/sales-orders";
@@ -26,7 +32,7 @@ const line = (description: string, extra: Partial<Line> = {}): Line =>
     ...extra,
   }) as Line;
 
-describe("auto-Item SO fence (db)", () => {
+describe.skipIf(!env.hasDb)("auto-Item SO fence (db)", () => {
   let admin: DocActor;
   let year: number;
 

@@ -5,12 +5,18 @@
 // Auto-Item plan §4 (2026-12-12) — CHANGED ASSUMPTION, stated openly:
 // components now RESOLVE on save (link or create an Item each), so the
 // stored components below carry itemIds; the lot line itself never does.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
 import { db } from "@/lib/db";
 import { copyQuote, createQuote, updateQuote, type DocActor } from "@/lib/services/quotes";
 import { makeCustomer, makeSupplier, makeUser, quoteInput } from "./fixtures";
 
-describe("lot quote lines (db)", () => {
+describe.skipIf(!env.hasDb)("lot quote lines (db)", () => {
   let admin: DocActor;
 
   beforeAll(async () => {

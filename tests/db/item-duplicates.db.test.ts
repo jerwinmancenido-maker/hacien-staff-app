@@ -1,7 +1,13 @@
 // The possible-duplicates surface (auto-Item plan §2, tests 18/19/22):
 // flagged pairs are enumerable, a recorded review clears + suppresses a
 // pair, and deactivation outside the list auto-clears the entry on read.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const env = vi.hoisted(() => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
+});
 import { db } from "@/lib/db";
 import { createQuote, type DocActor } from "@/lib/services/quotes";
 import { setItemActive } from "@/lib/services/items";
@@ -35,7 +41,7 @@ async function pairViaQuotes(customerId: string, year: number, base: string, var
 let admin: DocActor;
 let year: number;
 
-describe("possible-duplicates list (db)", () => {
+describe.skipIf(!env.hasDb)("possible-duplicates list (db)", () => {
   beforeAll(async () => {
     admin = await makeUser("costs");
     year = await freshYear();
