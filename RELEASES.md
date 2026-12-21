@@ -6,6 +6,33 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 32 — Sales Performance dashboard (/sales-performance) (2026-12-21)
+
+Status: LIVE — deployed 2026-12-21 on Jerwin's go ("P4 deploy, 586 deploy", main chat, 2026-12-21 14:46 PHT).
+Deployed head: main e4a788b72da58c62a92f8da7a15c5c4cf6c9c93c (PR #586 merge commit b954dbcdf89bf35bb03d7037beb3091ffadbd843 + the APP_RELEASE → 32 bump commit e4a788b7).
+Deploy completed: 2026-12-21 17:42 PHT (build completed; served proof immediately after).
+Hostinger build: 01a297f9-cb61-78a7-87c3-65cfa421f388 (state completed; build script live:build, which runs prisma migrate deploy before the app build — no pending migrations in this release).
+Archive: hsa-e4a788b-20261221.zip (46,047,608 bytes, sha256 4f291342228fdb2ccea0dd6eee2ac670c3f5ce3a7c4c07c72f3424a93b02ddbd).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed; /sales-performance without a session redirects to /login (307) — the route is live and auth-gated. The deployed archive's src/lib/release.ts reads APP_RELEASE = 32 (verified in the archive before upload and at the deployed head).
+Backup: u981195404_7Yzwf-pre-r32-2026-12-21.sql.gz (122,689 bytes gzipped, sha256 e79a8716f64e970c7c7281fd0ea214ec8ff2f608ee819462e957c590ea46ee82), the pre-Release-32 export of the live database taken before the deploy, proven before use (mode 600, gzip integrity, 87 CREATE TABLEs — the full pre-deploy table set).
+Rollback: redeploy archive hsa-b666416-20261214.zip (Release 31, build 01a270f8-29d8-7428-8ef3-3805acca68ab). This release carries NO migration and no data change — it adds one read-only dashboard route — so an archive redeploy rolls the app back cleanly.
+PRs: #586 (Sales Performance dashboard, branch feat/sales-performance-dashboard, authored by OpenBot; verification + fix round by this lane) — direct to main on Jerwin's go, carrying the APP_RELEASE → 32 bump with its companion test pins.
+Migration: NO.
+Review: the PR was verified at head 745b9aa8 (full gate 4,784 passed / 1 skipped; GitHub Actions verify SUCCESS) and the lane's own dataset verification cleared 16 of OpenBot QA's 17 blocked items (55/55 rendered figures matched independent SQL ground truth; the 17th, the 5-width visual check, was closed in the fix round). Two Majors found by the cold review + scenario hunt — a negative gross margin rendering as a malformed percent ("-19.-9%") and the zero-result state hiding live as-of widgets (overdue AR, AR outstanding, open quotes, lifecycle) — were fixed on the same branch (head e448e18f) with regression tests and re-gated in full (4,788 passed / 1 skipped; Actions verify SUCCESS; delta panel consensus CLEAR; 5-width visual pass analyzed at 1440/1280/768/390/360, no overflow). Deploy history, stated plainly: the first three Hostinger builds of this archive failed the builder's own TypeScript check (TS1192 on tests/next-config-staletimes.test.ts) on files byte-identical to Release 31's, whose build had passed the same check, and the exact head passed build + typecheck locally and in Actions — a builder-environment failure, not a code defect. Root cause: the HOSTINGER_BUILD flag the repo's next.config relies on (it makes the Hostinger builder skip its duplicate type check) was absent from the live app's environment. The Hostinger API offers no safe add-one-variable write (its only env write is a full replace and values are masked), so Jerwin added HOSTINGER_BUILD=1 in hPanel himself on 2026-12-21 (~17:37 PHT); hPanel's apply automatically redeployed the Release 31 archive (build 01a297f7-6cef-729f-a333-bba8ac7103ea, completed — same R31 code, harmless), after which the Release 32 archive was re-uploaded (builds consume the uploaded archive; hash re-verified byte-identical, landing re-proven by the from-archive settings read) and build 01a297f9 completed with the flag in effect. Type safety is unchanged: the lane gate + GitHub Actions type-check every deploy head in full; the builder's check was a duplicate. Auto-deploy verified OFF throughout.
+
+### Added
+- Sales Performance dashboard at /sales-performance (PR #586): period invoiced and collected KPIs with drills, AR outstanding and AR overdue (private-sector only, grace-aware), a monthly trend with prior-year comparison and YoY, lifecycle stage counts that reconcile to confirmed orders, top-5 customers with capped subtotals, open-quotes and overdue-invoices tables — all figures computed from live ERP data, with the design tokens Jerwin approved on 2026-12-16 (20px-radius no-border cards, neutral chart bars) inside MASTER v1.5.
+
+### Changed
+- The sidebar release line now reads "Release 32" (APP_RELEASE → 32 in `src/lib/release.ts`, with its companion test pins).
+
+### Fixed
+- Negative gross margin rendered as a malformed percent ("-19.-9%" instead of "-19.9%") on the KPI card and every margin drill line — the whole percent-format class now goes through one shared formatter, and tiny negatives round to "0.0%" (fixed on the PR branch before merge, with regression tests).
+- The dashboard's zero-result state replaced the entire page with "No records match these filters" whenever the selected period or category had no dated activity, hiding as-of data (overdue AR, AR outstanding, open quotes, lifecycle) — it is now a scoped notice above the full dashboard, and the as-of widgets render with live data (fixed on the PR branch before merge, with regression tests).
+
+### Removed
+- None.
+
 ## Release 31 — Pricelist importer completion (sheet-by-sheet staging + lineages) and tax category as a Settings value (2026-12-14)
 
 Status: LIVE — deployed 2026-12-14 on Jerwin's go ("deploy", ERP chat, 2026-12-14 ~03:10 PHT).
