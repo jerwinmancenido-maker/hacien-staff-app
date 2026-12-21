@@ -335,7 +335,7 @@ describe("P6 mobile category filter sheet (fix round)", () => {
     // Fix round 2: the <=768px hide of the desktop menu is gated on the
     // hydration marker, and the sheet trigger is >=44px at <=768px.
     expect(mobile![0]).toContain("html.sp-sheet-ready .sp-cat-select { display: none; }");
-    expect(mobile![0]).toContain(".sp-cat-sheet-trigger { display: inline-flex; height: 44px; }");
+    expect(mobile![0]).toContain(".sp-chip-rail .sp-cat-sheet-trigger { display: inline-flex; height: 44px; }");
   });
 
   it("sheet exit is implemented: is-exiting state at 80% duration, focus via close() on every path", async () => {

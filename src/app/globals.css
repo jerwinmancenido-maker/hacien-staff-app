@@ -2060,7 +2060,11 @@ tr.inactive .cell-primary .sub {
      The trigger meets the 44px touch-target floor at every width <=768px,
      like the period chips above. */
   html.sp-sheet-ready .sp-cat-select { display: none; }
-  .sp-cat-sheet-trigger { display: inline-flex; height: 44px; }
+  /* Specificity note: the base .sp-chip rule sits much later in this file,
+     so a plain .sp-cat-sheet-trigger height here would lose the cascade at
+     equal specificity — the .sp-chip-rail prefix (0,2,0) is what makes the
+     44px floor effective at 640-768px (proven live in fix round 2). */
+  .sp-chip-rail .sp-cat-sheet-trigger { display: inline-flex; height: 44px; }
 }
 @media (max-width: 768px) {
   .settings-layout {
