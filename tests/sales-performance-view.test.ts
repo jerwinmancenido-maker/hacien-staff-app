@@ -210,4 +210,41 @@ describe("Sales Performance view", () => {
     expect(html).toContain("No records match these filters.");
     expect(html).toContain("Clear filters");
   });
+
+  it("still renders live as-of widgets when the period matches nothing", () => {
+    const data = pageData(
+      {
+        orders: [],
+        invoices: [
+          {
+            id: "inv-old",
+            number: "SI-2026-0100",
+            invoiceDateYmd: "2026-10-05",
+            dueDateYmd: "2026-10-20",
+            customerId: "c1",
+            customerName: "Alpha Provincial Schools Division Office",
+            salesOrderId: null,
+            salesOrderNumber: null,
+            amount: "750.00",
+            balance: "750.00",
+            isGovernment: false,
+            daysOverdue: 57,
+            overdue: true,
+          },
+        ],
+        collections: [],
+        openQuotes: [],
+        categories: [],
+        hasAnyQuotes: false,
+      },
+      "last_month",
+    );
+    expect(data.model.zeroResult).toBe(true);
+    const html = renderToStaticMarkup(createElement(SalesPerformanceView, { data }));
+    expect(html).toContain("No records match these filters.");
+    expect(html).toContain('data-metric="ar_overdue"');
+    expect(html).toContain("₱750.00");
+    expect(html).toContain("Overdue invoices");
+    expect(html).toContain("Where orders are now");
+  });
 });

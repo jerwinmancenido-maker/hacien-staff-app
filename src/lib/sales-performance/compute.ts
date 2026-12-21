@@ -272,11 +272,26 @@ export function peso(value: bigint | string): string {
   return `${neg ? "-" : ""}₱${whole}.${frac}`;
 }
 
-/** Signed one-decimal percent from a ratio of centavos (or any same-unit BigInts). */
+/** Format a signed value already expressed in tenths of a percent. */
+function tenthsToPct(tenths: bigint): string {
+  const neg = tenths < 0n;
+  const abs = neg ? -tenths : tenths;
+  return `${neg ? "-" : ""}${abs / 10n}.${abs % 10n}%`;
+}
+
+/**
+ * Signed one-decimal percent from a ratio of centavos (or any same-unit
+ * BigInts). Rounds half away from zero on the absolute value and formats the
+ * absolute tenths: BigInt `%` keeps the dividend's sign, so formatting the
+ * signed quotient directly renders a negative ratio as e.g. "-19.-9%".
+ */
 export function sharePct(numerator: bigint, denominator: bigint): string {
   if (denominator === 0n) return "0.0%";
-  const tenths = (numerator * 1000n + denominator / 2n) / denominator;
-  return `${tenths / 10n}.${tenths % 10n}%`;
+  const neg = (numerator < 0n) !== (denominator < 0n);
+  const n = numerator < 0n ? -numerator : numerator;
+  const d = denominator < 0n ? -denominator : denominator;
+  const tenths = (n * 1000n + d / 2n) / d;
+  return tenthsToPct(neg ? -tenths : tenths);
 }
 
 /** Rounded shares (tenths of a percent) that sum to exactly 1000; remainder to largest row. */
@@ -290,13 +305,11 @@ export function sharesSummingTo100(amounts: bigint[]): string[] {
     for (let i = 1; i < amounts.length; i += 1) if (amounts[i]! > amounts[largest]!) largest = i;
     tenths[largest] = (tenths[largest] ?? 0n) + diff;
   }
-  return tenths.map((t) => `${t / 10n}.${t % 10n}%`);
+  return tenths.map(tenthsToPct);
 }
 
 function oneDecimalPct(margin: bigint, sales: bigint): string {
-  if (sales === 0n) return "0.0%";
-  const tenths = (margin * 1000n + sales / 2n) / sales;
-  return `${tenths / 10n}.${tenths % 10n}%`;
+  return sharePct(margin, sales);
 }
 
 function inRange(ymd: string, fromYmd: string, toYmd: string): boolean {
@@ -619,7 +632,10 @@ export function computeSalesPerformance(input: DatasetInput, params: ComputePara
   }));
   const totalOrderAmountCents = confirmed.reduce((sum, o) => sum + cents(o.amount), 0n);
 
-  // Activity / empty / zero-result.
+  // Activity / empty / zero-result. zeroResult describes only the
+  // period-filtered figures: the as-of figures (AR outstanding/overdue, open
+  // quotes, lifecycle) are computed from live data regardless, and the view
+  // still renders them when zeroResult is set.
   const hasAnyRecords =
     input.orders.length > 0 || nonVoidInvoices.length > 0 || postedCollections.length > 0 || input.hasAnyQuotes || input.openQuotes.length > 0;
   const periodActivityCount = periodOrdersAll.length + periodInvoices.length + periodCollections.length;

@@ -173,6 +173,25 @@ describe("gross margin on costed lines only", () => {
     expect(model.drills["margin"]!.note).toContain("₱600.00 of ₱1,000.00");
   });
 
+  it("renders a negative margin with one leading sign on the card and the drill lines", () => {
+    const model = computeSalesPerformance(
+      dataset({
+        orders: [
+          order({
+            id: "so-loss",
+            amount: "1000.00",
+            lines: [{ description: "Laptop", category: "Laptops & desktops", sales: "1000.00", cost: "1199.00", qty: "1" }],
+          }),
+        ],
+      }),
+      { periodKey: "mtd", today: TODAY },
+    );
+    expect(model.kpis.margin.pct).toBe("-19.9%");
+    expect(model.drills["margin"]!.rows).toHaveLength(1);
+    expect(model.drills["margin"]!.rows[0]!.cells).toContain("-19.9%");
+    expect(model.drills["margin"]!.totalLabel).toContain("(-19.9%)");
+  });
+
   it("shows no cost data when nothing is costed", () => {
     const model = computeSalesPerformance(
       dataset({
@@ -451,6 +470,21 @@ describe("empty and zero-result states", () => {
     expect(model.zeroResult).toBe(true);
   });
 
+  it("keeps live as-of figures in the model when the period matches nothing", () => {
+    const model = computeSalesPerformance(
+      dataset({
+        invoices: [
+          invoice({ id: "inv-old", invoiceDateYmd: "2026-10-05", dueDateYmd: "2026-10-20", amount: "750.00", balance: "750.00", daysOverdue: 57, overdue: true }),
+        ],
+      }),
+      { periodKey: "last_month", today: TODAY },
+    );
+    expect(model.zeroResult).toBe(true);
+    expect(model.kpis.arOverdue).toEqual({ amount: "750.00", count: 1 });
+    expect(model.kpis.arOutstanding).toEqual({ amount: "750.00", count: 1 });
+    expect(model.overdue.rows).toHaveLength(1);
+  });
+
   it("shows zero-result for a category with no orders in the period", () => {
     const model = computeSalesPerformance(
       dataset({ orders: [order({ id: "dec", dateYmd: "2026-12-02", amount: "100.00" })] }),
@@ -521,6 +555,13 @@ describe("drill-down footing for every widget", () => {
 });
 
 describe("formatting helpers", () => {
+  it("formats negative shares with a single leading sign", () => {
+    expect(sharePct(-19900n, 100000n)).toBe("-19.9%");
+    expect(sharePct(-1n, 3n)).toBe("-33.3%");
+    expect(sharePct(-1n, 100000n)).toBe("0.0%");
+    expect(sharePct(19900n, 100000n)).toBe("19.9%");
+  });
+
   it("formats pesos and shares", () => {
     expect(peso("1286450.00")).toBe("₱1,286,450.00");
     expect(sharePct(50290000n, 128645000n)).toBe("39.1%");

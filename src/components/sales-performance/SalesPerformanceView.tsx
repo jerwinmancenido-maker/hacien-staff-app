@@ -297,20 +297,26 @@ export function SalesPerformanceView({ data, drillKey }: { data: SalesPerformanc
       </div>
       <FilterBar model={model} />
 
-      {model.zeroResult && !drill ? (
-        <div className="sp-card sp-zero">
-          <h2>No records match these filters.</h2>
-          <p>Nothing in this period and category. Widen the period or clear a filter.</p>
-          <Link className="sp-btn" href="/sales-performance">
-            Clear filters
-          </Link>
-        </div>
-      ) : empty && !drill ? (
-        <DashboardEmptyState model={model} asOfLabel={asOfLabel} />
-      ) : drill ? (
+      {drill ? (
         <DrillTable drill={drill} asOfLabel={asOfLabel} backHref={backHref} />
+      ) : empty ? (
+        <DashboardEmptyState model={model} asOfLabel={asOfLabel} />
       ) : (
-        <Dashboard data={data} />
+        <>
+          {model.zeroResult ? (
+            <div className="sp-card sp-zero">
+              <h2>No records match these filters.</h2>
+              <p>
+                Nothing dated in this period and category, so the period figures are empty. Receivables, open quotes
+                and order stages below are as of today and still shown.
+              </p>
+              <Link className="sp-btn" href="/sales-performance">
+                Clear filters
+              </Link>
+            </div>
+          ) : null}
+          <Dashboard data={data} />
+        </>
       )}
 
       <footer className="sp-footnote">
