@@ -44,6 +44,7 @@ import {
   foldedCodesForClassification,
   nearMatchRebaseAllowed,
   normalizeMpn,
+  provablyDifferentModel,
   rebaseRowOntoRecord,
   type ClassifiedRow,
   type ExistingRecord,
@@ -1041,6 +1042,7 @@ export async function reclassifyBatchInTx(
     if (!components.modelKey && components.rowClass === "unit" && foldedSet.has(foldScopeKeyOf(components))) {
       return row;
     }
+    const rowFolded = foldedSet.has(foldScopeKeyOf(components));
     let targetItemIds: (string | null)[] = [];
     if (row.classification === "MATCHED_CHANGED" || row.classification === "CONFLICT") {
       targetItemIds = [row.matchedItemId];
@@ -1054,6 +1056,13 @@ export async function reclassifyBatchInTx(
     for (const itemId of targetItemIds) {
       if (!itemId) continue;
       const record = pairRecordByItem.get(itemId);
+      // The folded-code model deny (P4 follow-up, 2026-12-22): a
+      // target record that is the row's folded SIBLING (same code,
+      // provably different unit model — 7230C008AA at 4135 against
+      // the 4125 record) is never a re-base target on ANY limb: the
+      // row keeps its fresh classification for a person's decision
+      // instead of writing its price onto the sibling's record.
+      if (record && provablyDifferentModel(row, record, rowFolded)) continue;
       // P4 adjudication gate: a NEAR_MATCH row re-bases only onto a
       // record that is its own product (same code, or the
       // adjudicated alias shape — nearMatchRebaseAllowed). A
@@ -1064,7 +1073,7 @@ export async function reclassifyBatchInTx(
       const coListedForRow = codeOfRow(row) ? coListedByCode.get(codeOfRow(row)!) : undefined;
       let gateOk = true;
       if (record && row.classification === "NEAR_MATCH") {
-        gateOk = nearMatchRebaseAllowed(row, record, coListedForRow);
+        gateOk = nearMatchRebaseAllowed(row, record, coListedForRow, rowFolded);
       } else if (record && row.classification === "SUGGESTED_MATCH") {
         // Narrow co-listing extension: an identical-name suggestion
         // that is exactly an alias-shape pair (it would pass the
@@ -1073,7 +1082,7 @@ export async function reclassifyBatchInTx(
         // carry identical names, so without this the suggested limb
         // would re-base them around the near-match gate. Every
         // other suggested re-base is unchanged.
-        gateOk = !(nearMatchRebaseAllowed(row, record) && !nearMatchRebaseAllowed(row, record, coListedForRow));
+        gateOk = !(nearMatchRebaseAllowed(row, record, undefined, rowFolded) && !nearMatchRebaseAllowed(row, record, coListedForRow, rowFolded));
       }
       if (record && gateOk) {
         rebasedRowCount += 1;

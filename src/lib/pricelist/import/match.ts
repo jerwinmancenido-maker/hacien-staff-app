@@ -60,6 +60,7 @@ import {
   identityComponentsFor,
   identityComponentsForRecord,
   identityComponentsForStoredItem,
+  normalizeModelKey,
   normalizeMpn,
   provisionalKeyOf,
   type IdentityComponents,
@@ -324,15 +325,55 @@ function codeStem(normalizedCode: string): string {
  * 0861C001AA vs PF-06 2352C001AB; RU-23/RU-43 onto RU-44's
  * 2455C011AA; the PFI cross-series inks): the row keeps its
  * NEAR_MATCH class and flows to create/match its OWN Item under
- * its own code at apply. */
+ * its own code at apply.
+ *
+ * The folded-code model deny rides on top of every limb (P4
+ * follow-up, 2026-12-22): when the caller establishes that the
+ * code is folded and both sides are unit identities carrying
+ * provably different models, the pair is DISTINCT even at
+ * identical codes — see provablyDifferentModel. */
+/** Whether two identities' models PROVABLY differ (the folded-code
+ * model deny, P4 follow-up 2026-12-22): both sides unit-class,
+ * both carrying a model, the code folded in the caller's universe,
+ * and the normalised model keys unequal. Model separates products
+ * only between two UNIT identities (§4.1.1 — a compatibility
+ * identity's model is context; a record's uncaptured class reads
+ * as unit, its convention), a missing model on either side proves
+ * nothing, and on a code the universe does not fold a model-string
+ * difference is capture variation, not evidence (v1's reach). One
+ * evidence rule, three consumers: the re-base gate below, the
+ * lineage re-base loop, and the G-1 name suggestions in
+ * classifyRows. The inputs are structural — a staged row, a cost
+ * record and an identity-components value all carry
+ * { model, rowClass }. */
+export function provablyDifferentModel(
+  a: { model: string | null; rowClass: RowClass | null },
+  b: { model: string | null; rowClass: RowClass | null },
+  foldedCode: boolean,
+): boolean {
+  if (!foldedCode) return false;
+  if (a.rowClass !== "unit" || b.rowClass === "compatibility") return false;
+  if (!a.model || !b.model) return false;
+  const aKey = normalizeModelKey(a.model);
+  const bKey = normalizeModelKey(b.model);
+  return aKey !== "" && bKey !== "" && aKey !== bKey;
+}
+
 export function nearMatchRebaseAllowed(
   row: ClassifiedRow,
   record: ExistingRecord,
   coListedCodesForRow?: ReadonlySet<string>,
+  foldedCode?: boolean,
 ): boolean {
   const rowCode = row.normalizedMpn ?? (row.distributorPartCode ? normalizeMpn(row.distributorPartCode) : null);
   const recordCode = record.normalizedMpn ?? (record.distributorPartCode ? normalizeMpn(record.distributorPartCode) : null);
   if (!rowCode || !recordCode) return false;
+  // The folded-code model deny: on a folded code the identical-code
+  // limb below is NOT proof of the same product — 7230C008AA is the
+  // imageFORCE 4100 base unit for the 4125, the 4135 AND the 4145,
+  // and a 4135 row re-based onto the 4125 record writes its price
+  // onto its folded sibling.
+  if (provablyDifferentModel(row, record, foldedCode ?? false)) return false;
   if (rowCode === recordCode) return true;
   // The stem must be NON-EMPTY: two all-letter codes both stem to ""
   // and "" === "" proves nothing about identity.
@@ -797,6 +838,17 @@ export function classifyRows(input: ClassifyInput): ClassifiedRow[] {
       if (composed) keys.add(normalizeCatalogText(composed));
       const named = input.items
         .filter((it) => it.active && it.isOption === isOptionRow && keys.has(normalizeCatalogText(it.name)))
+        // Never suggest a provably different product: on a folded
+        // code a unit row's name key can hit its folded SIBLING's
+        // Item — the series name is shared, and the composed name
+        // differs only by a model the series name already contains
+        // as text (7230C008AA: the 4125 Item's composed name IS the
+        // 4135 row's composed name). The sibling stays listed as a
+        // near-match; the row flows to create its own Item.
+        .filter((it) => {
+          const ic = itemComponents.get(it.id);
+          return !ic || !provablyDifferentModel(c, ic, isFolded(c));
+        })
         .sort(byCreation);
       if (named.length) {
         base.classification = "SUGGESTED_MATCH";
