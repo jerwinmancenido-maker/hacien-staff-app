@@ -358,6 +358,16 @@ describe("P6 mobile category filter sheet (fix round)", () => {
     expect(css).toContain(".sp-sheet-handle { display: flex; justify-content: center; padding: 6px 0 2px; cursor: grab; touch-action: none; }");
   });
 
+  it("motion token parser honours both ms and s units (live token computes to .18s)", async () => {
+    const { motionTokenToMs } = await import("../src/components/sales-performance/SpCategorySheet");
+    expect(motionTokenToMs("180ms")).toBe(180);
+    expect(motionTokenToMs(".18s")).toBe(180);
+    expect(motionTokenToMs("0.18s")).toBe(180);
+    expect(motionTokenToMs("250ms")).toBe(250);
+    expect(Number.isNaN(motionTokenToMs(""))).toBe(true);
+    expect(Number.isNaN(motionTokenToMs("ease-out"))).toBe(true);
+  });
+
   it("BarChart capture is lazy: no capture on pointerdown, drag-release click suppressed", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("src/components/charts/BarChart.tsx", "utf8");

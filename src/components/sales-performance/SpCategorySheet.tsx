@@ -58,16 +58,25 @@ export type SpCategorySheetOption = {
 const DISMISS_THRESHOLD_PX = 90;
 const HYDRATION_MARKER = "sp-sheet-ready";
 
+// A CSS time token ("180ms", ".18s", "0.18s") to milliseconds. The live
+// computed value of --motion-base in this app is ".18s" (a later layer
+// restates the token in seconds), so a bare parseFloat would read 0.18
+// and collapse the exit timer to ~0ms — the unit MUST be honoured.
+export function motionTokenToMs(raw: string): number {
+  const m = raw.trim().match(/^([\d.]+)\s*(ms|s)$/);
+  if (!m) return Number.NaN;
+  const v = Number.parseFloat(m[1]!);
+  if (!Number.isFinite(v)) return Number.NaN;
+  return m[2] === "s" ? v * 1000 : v;
+}
+
 // Exit duration (rule 15): 80% of the --motion-base entrance token.
 // Read from the live token so the unmount timer matches the CSS exit
 // transition exactly; falls back to 80% of the token's current 180ms.
 function exitDurationMs(): number {
   if (typeof window === "undefined") return 144;
-  const raw = window
-    .getComputedStyle(document.documentElement)
-    .getPropertyValue("--motion-base")
-    .trim();
-  const base = Number.parseFloat(raw);
+  const raw = window.getComputedStyle(document.documentElement).getPropertyValue("--motion-base");
+  const base = motionTokenToMs(raw);
   if (!Number.isFinite(base) || base <= 0) return 144;
   return Math.round(base * 0.8);
 }
