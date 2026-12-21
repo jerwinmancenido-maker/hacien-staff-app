@@ -186,6 +186,46 @@ describe.skipIf(!hasDb)("pricelist P4 — adjudicated fixes end to end", () => {
     expect(pf06Now.dp.toFixed(2)).toBe("24930.00");
   });
 
+  it("(A) UNVERIFIABLE: NPG-71 BA/BB are co-listed in one staged batch — the BA row never re-bases onto the BB Item", async () => {
+    const admin = await makeUser("costs");
+    const supplierCode = `P4NPG-${tag()}`;
+    // The co-listing evidence: one staged batch (left unapplied)
+    // lists BA and BB as separate line items of one sheet population.
+    await stageCsv(
+      admin,
+      HEADER +
+        "0488C001BA,NPG-71 DRUM UNIT,,58100,2027-01-05,2027-01-31,\n" +
+        "0488C001BB,NPG-71 DRUM UNIT,,58100,2027-01-05,2027-01-31,\n",
+      { supplierCode },
+    );
+    // The BB product gets its own Item + record from its own batch.
+    const bbBatch = await stageCsv(admin, HEADER + "0488C001BB,NPG-71 DRUM UNIT,,58100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      sourceFileName: "canon-feb.csv",
+      listDate: new Date("2027-01-08T00:00:00Z"),
+      confirmDifferentFileName: true,
+    });
+    await reviewAndApply(admin, bbBatch.batchId!, decisionsFor(await rowsOf(bbBatch.batchId!)));
+    const bbRecord = await db.itemCostRecord.findFirstOrThrow({ where: { distributorPartCode: "0488C001BB" } });
+
+    // A later BA row (no BA Item exists) must NOT land on the BB Item:
+    // co-listed codes are separate products unless a person attaches.
+    const successor = await stageCsv(admin, HEADER + "0488C001BA,NPG-71 DRUM UNIT,,58100,2027-01-05,2027-01-31,\n", {
+      supplierCode,
+      sourceFileName: "canon-mar.csv",
+      listDate: new Date("2027-01-12T00:00:00Z"),
+      confirmDifferentFileName: true,
+    });
+    await pricelistLineage.reclassify(successor.batchId!, admin);
+    const baRow = (await rowsOf(successor.batchId!)).find((r) => r.distributorPartCode === "0488C001BA")!;
+    expect(baRow.matchedItemId).toBeNull();
+    expect(baRow.matchedCostRecordId).toBeNull();
+    expect(["NEAR_MATCH", "SUGGESTED_MATCH"]).toContain(baRow.classification);
+    const bbNow = await db.itemCostRecord.findUniqueOrThrow({ where: { id: bbRecord.id } });
+    expect(bbNow.status).toBe("ACTIVE");
+    expect(bbNow.dp.toFixed(2)).toBe("58100.00");
+  });
+
   it("(A) ALIAS: MC-30 1156C002AA re-bases onto the 1156C002AB Item — no duplicate Item at apply", async () => {
     const admin = await makeUser("costs");
     const supplierCode = `P4MC-${tag()}`;

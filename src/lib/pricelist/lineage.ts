@@ -40,6 +40,7 @@ import { PricelistRuleError } from "./errors";
 import type { RowClass } from "./import/profiles";
 import {
   classifyRows,
+  coListedCodesByCode,
   foldedCodesForClassification,
   nearMatchRebaseAllowed,
   normalizeMpn,
@@ -963,6 +964,56 @@ export async function reclassifyBatchInTx(
   for (const rec of pairRecords) {
     if (!pairRecordByItem.has(rec.itemId)) pairRecordByItem.set(rec.itemId, rec);
   }
+  // Co-listing deny data (adjudication delta, 2026-12-22): the
+  // codes of this batch's near-match / suggested alias candidates
+  // and of their target records form a small candidate set; ONE
+  // bounded query loads the staged rows carrying those codes
+  // (brand-wide, batches not REJECTED / ROLLED_BACK / RETIRED —
+  // the folded-universe boundary), grouped by batch in memory.
+  // A code pair that any one staged batch lists as separate line
+  // items is co-listed. This batch's own rows are added explicitly
+  // so its population counts whatever its status. No per-row query.
+  const candidateCodes = new Set<string>();
+  const codeOfRow = (r: ClassifiedRow): string | null =>
+    r.normalizedMpn ?? (r.distributorPartCode ? normalizeMpn(r.distributorPartCode) : null);
+  const codeOfRecord = (r: ExistingRecord): string | null =>
+    r.normalizedMpn ?? (r.distributorPartCode ? normalizeMpn(r.distributorPartCode) : null);
+  for (const row of classified) {
+    if (row.classification !== "NEAR_MATCH" && row.classification !== "SUGGESTED_MATCH") continue;
+    const rc = codeOfRow(row);
+    if (rc) candidateCodes.add(rc);
+    const targetIds =
+      row.classification === "NEAR_MATCH" ? row.nearMatches.map((n) => n.itemId) : row.suggestions.map((sg) => sg.itemId);
+    for (const id of targetIds) {
+      const rec = pairRecordByItem.get(id);
+      const code = rec ? codeOfRecord(rec) : null;
+      if (code) candidateCodes.add(code);
+    }
+  }
+  let coListedByCode = new Map<string, Set<string>>();
+  if (candidateCodes.size > 0) {
+    const staged = await tx.pricelistImportRow.findMany({
+      where: {
+        batch: { vendorBrand: batch.vendorBrand, status: { notIn: ["REJECTED", "ROLLED_BACK", "RETIRED"] } },
+        normalizedMpn: { in: [...candidateCodes] },
+        // Only genuine line items count as co-listing: synthetic
+        // REMOVED rows (rowNumber null) carry the removed record
+        // code inside the removing batch and would falsely
+        // co-list every alias pair with its own target.
+        rowNumber: { not: null },
+      },
+      select: { batchId: true, normalizedMpn: true, distributorPartCode: true },
+    });
+    const grouping: { batchId: string; code: string | null }[] = staged.map((r) => ({
+      batchId: r.batchId,
+      code: r.normalizedMpn ?? (r.distributorPartCode ? normalizeMpn(r.distributorPartCode) : null),
+    }));
+    for (const r of parsedRows) {
+      grouping.push({ batchId: batch.id, code: r.distributorPartCode ? normalizeMpn(r.distributorPartCode) : null });
+    }
+    coListedByCode = coListedCodesByCode(grouping);
+  }
+
   let rebasedRowCount = 0;
   const foldedSet = new Set(foldedCodeKeys);
   classified = classified.map((row) => {
@@ -1010,7 +1061,21 @@ export async function reclassifyBatchInTx(
       // keeps its NEAR_MATCH class (and its null matched ids) and
       // flows to create/match its own Item at apply, instead of
       // writing its price onto the near-match Item's record.
-      if (record && (row.classification !== "NEAR_MATCH" || nearMatchRebaseAllowed(row, record))) {
+      const coListedForRow = codeOfRow(row) ? coListedByCode.get(codeOfRow(row)!) : undefined;
+      let gateOk = true;
+      if (record && row.classification === "NEAR_MATCH") {
+        gateOk = nearMatchRebaseAllowed(row, record, coListedForRow);
+      } else if (record && row.classification === "SUGGESTED_MATCH") {
+        // Narrow co-listing extension: an identical-name suggestion
+        // that is exactly an alias-shape pair (it would pass the
+        // alias limb on shape alone) loses the AUTOMATIC re-base
+        // when co-listing flips the alias verdict — the NPG pairs
+        // carry identical names, so without this the suggested limb
+        // would re-base them around the near-match gate. Every
+        // other suggested re-base is unchanged.
+        gateOk = !(nearMatchRebaseAllowed(row, record) && !nearMatchRebaseAllowed(row, record, coListedForRow));
+      }
+      if (record && gateOk) {
         rebasedRowCount += 1;
         const rebased = rebaseRowOntoRecord(row, record);
         return { ...rebased, matchedItemActive: itemActive.get(record.itemId) ?? rebased.matchedItemActive };

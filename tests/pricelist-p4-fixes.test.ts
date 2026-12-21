@@ -173,6 +173,78 @@ describe("nearMatchRebaseAllowed — the P4 adjudication gate", () => {
     expect(nearMatchRebaseAllowed(row, rec)).toBe(true);
   });
 
+  it("DISTINCT (isolating): identical name + identical DP + digit-differing codes deny — the stem is the sole guard", () => {
+    const row = classifiedRow({
+      name: "Paper Deck Unit",
+      distributorPartCode: "6595C003AA",
+      normalizedMpn: "6595C003AA",
+      dp: new Prisma.Decimal("95400.00"),
+    });
+    const rec = existingRecord({ itemName: "Paper Deck Unit", normalizedMpn: "6595C006AA", distributorPartCode: "6595C006AA", dp: "95400.00" });
+    expect(nearMatchRebaseAllowed(row, rec)).toBe(false);
+  });
+
+  it("DISTINCT: all-letter codes have an EMPTY stem — an empty stem never proves an alias", () => {
+    const row = classifiedRow({
+      name: "Letter Widget",
+      distributorPartCode: "AAAA",
+      normalizedMpn: "AAAA",
+      dp: new Prisma.Decimal("100.00"),
+    });
+    const rec = existingRecord({ itemName: "Letter Widget", normalizedMpn: "AAAB", distributorPartCode: "AAAB", dp: "100.00" });
+    expect(nearMatchRebaseAllowed(row, rec)).toBe(false);
+  });
+
+  it("UNVERIFIABLE: NPG-71 DRUM UNIT 0488C001BA -> 0488C001BB denied — co-listed on CS CONS_JUL 2026 rows 84/85", () => {
+    const row = classifiedRow({
+      name: "NPG-71 DRUM UNIT",
+      distributorPartCode: "0488C001BA",
+      normalizedMpn: "0488C001BA",
+      dp: new Prisma.Decimal("58100.00"),
+    });
+    const rec = existingRecord({ itemName: "NPG-71 DRUM UNIT", normalizedMpn: "0488C001BB", distributorPartCode: "0488C001BB", dp: "58100.00" });
+    // The alias shape alone (identical name + DP + stem) would pass;
+    // the co-listing fact is what denies it.
+    expect(nearMatchRebaseAllowed(row, rec)).toBe(true);
+    expect(nearMatchRebaseAllowed(row, rec, new Set(["0488C001BB"]))).toBe(false);
+  });
+
+  it("UNVERIFIABLE: NPG-73 DU 0475C001AA -> 0475C001AB denied — co-listed on CS CONS_JUL 2026 rows 93/94", () => {
+    const row = classifiedRow({
+      name: "NPG-73 DU",
+      distributorPartCode: "0475C001AA",
+      normalizedMpn: "0475C001AA",
+      dp: new Prisma.Decimal("28000.00"),
+    });
+    const rec = existingRecord({ itemName: "NPG-73 DU", normalizedMpn: "0475C001AB", distributorPartCode: "0475C001AB", dp: "28000.00" });
+    expect(nearMatchRebaseAllowed(row, rec)).toBe(true);
+    expect(nearMatchRebaseAllowed(row, rec, new Set(["0475C001AB"]))).toBe(false);
+  });
+
+  it("ALIAS: RU-23 1152C005AC -> 1152C005AB allowed — never co-listed (codes split by sheet family)", () => {
+    const row = classifiedRow({
+      name: "Roll Unit RU-23",
+      distributorPartCode: "1152C005AC",
+      normalizedMpn: "1152C005AC",
+      dp: new Prisma.Decimal("39400.00"),
+    });
+    const rec = existingRecord({ itemName: "Roll Unit RU-23", normalizedMpn: "1152C005AB", distributorPartCode: "1152C005AB", dp: "39400.00" });
+    expect(nearMatchRebaseAllowed(row, rec, new Set())).toBe(true);
+    // A co-listing set that does not contain the record code does not deny.
+    expect(nearMatchRebaseAllowed(row, rec, new Set(["1156C002AB"]))).toBe(true);
+  });
+
+  it("UNVERIFIABLE shape: a co-listed alias-shape pair denies even when name + DP + stem all match (MC-30 shape, co-listed)", () => {
+    const row = classifiedRow({
+      name: "Maintenance Cartridge MC-30",
+      distributorPartCode: "1156C002AA",
+      normalizedMpn: "1156C002AA",
+      dp: new Prisma.Decimal("3610.00"),
+    });
+    const rec = existingRecord({ itemName: "Maintenance Cartridge MC-30", normalizedMpn: "1156C002AB", distributorPartCode: "1156C002AB", dp: "3610.00" });
+    expect(nearMatchRebaseAllowed(row, rec, new Set(["1156C002AB"]))).toBe(false);
+  });
+
   it("a code-less row never re-bases through the near-match limb", () => {
     const row = classifiedRow({ distributorPartCode: null, normalizedMpn: null });
     expect(nearMatchRebaseAllowed(row, existingRecord())).toBe(false);
