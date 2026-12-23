@@ -6,6 +6,33 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 33 — Sales Performance chart polish (template Slice 1) + centavo-exactness guards (2026-12-23)
+
+Status: LIVE — deployed 2026-12-23 on Jerwin's go ("proceed recommendation" on the lane's merge-and-ship proposal, ERP lane, 2026-12-23 ~19:08 PHT).
+Deployed head: main c46158c0b8987f79bfcdb2dc8df259d13cc88487 (PR #588 merge commit 1b3b0fa244c805314860d08793d129793e7469e6 + PR #590 merge commit 2d6b7c698e46017400785a971b411809f1bc5b58 + the APP_RELEASE → 33 bump commit c46158c0).
+Deploy completed: 2026-12-23 20:33 PHT (build completed; served proof immediately after).
+Hostinger build: 01a2a2e3-7aad-795c-94f9-afbaebd1e87e (state completed; build script live:build, which runs prisma migrate deploy before the app build — no migrations in this release).
+Archive: hsa-c46158c-20261223.zip (46,076,054 bytes, sha256 4f443f9887bbc42fd072b57a797620be70a59826330a60e76a2fe42ef2d303f0).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed; the root path redirects to /login (307); the leads gateway submissions endpoint without a key returns 401 (route live, auth fence intact). Not smoke-tested: any post-login page — the desk holds no live credentials — so the chart changes and the sidebar release line are proven by the gate, the panel reviews and the pre-merge visual captures, not by a live login.
+Backup: u981195404_7Yzwf-pre-r33-2026-12-23.sql.gz (130,802 bytes gzipped, sha256 c03f1ff74238a3b6dd843800a6a8c204b8d7b884b1cafd82f1b5644404e11e98), the pre-Release-33 export of the live database taken before the deploy (phpMyAdmin export route), proven before use (mode 600, gzip integrity, 87 CREATE TABLEs — the full pre-deploy table set).
+Rollback: redeploy archive hsa-e4a788b-20261221.zip (Release 32, build 01a297f9-cb61-78a7-87c3-65cfa421f388) with the pre-R33 backup above held for any data question. This release carries NO migration and no data change, so an archive redeploy rolls the app back cleanly.
+PRs: #588 (template Slice 1 — sales-performance charts and drill sheet to the MASTER v1.5 pattern) and #590 (centavo-exactness pins + the pricelist restore price guard) — both direct to main on Jerwin's go, carrying the APP_RELEASE → 33 bump with its companion test pins.
+Migration: NO.
+Review: each PR was gated and panel-reviewed at its own head before merge (PR #588: 4,807 passed / 1 skipped at ba45a73f, Actions SUCCESS, Majors closed with live proof; PR #590: 4,805 passed at 2953de39, Actions SUCCESS, cold review + scenario hunt CLEAR). The combined shipping head c46158c0 was then gated in full: tests 4,820 passed / 4 failed / 1 skipped, typecheck 0, build 0, lint 0 errors (18 warnings). All 4 failures sat in one untouched suite (tests/db/store-catalogue-pr2.db.test.ts) under extreme shared-server load — the known data-volume transaction-timeout flake, the same suite that failed identically at PR #590's first head; a scoped re-run of that suite on a freshly reset test database at the same head passed 20/20, so the combined head is green. A delta cold review of the combined diff against Release 32 closed CLEAR with no Majors: the two PRs are file-disjoint, the merged files are byte-identical to each PR's reviewed head, the restore guard is pre-write and all-or-nothing in the merged tree, and the version pins agree on 33. Auto-deploy verified OFF (both merges landed on main with no build; the deploy was run by hand).
+
+### Added
+- Regression tests pinning centavo-exactness on the money path at every layer — the collection form parser, the input schema, the collection service and the database (PR #590). The investigation behind them proved the reported whole-peso rounding is not in the code: ₱90,364.80 is stored and applied exactly with a ₱0.00 residue; the reported ₱0.20 residue arises only when an amount is keyed in whole pesos. The tests now fail the build if that ever changes.
+
+### Changed
+- Sales Performance charts brought to the settled template pattern (PR #588, template plan Slice 1): chart bars now render in the approved neutral greys #525252 / #a3a3a3 (previously #404040 / #8c8c8c as built), the drill-down sheet dismisses safely by mouse, keyboard and backdrop (with a no-JavaScript fallback), touch targets meet 44px, and reduced-motion is honoured. Figures were verified 100% against SQL ground truth in the pre-merge captures; the printed page is unchanged.
+- The sidebar release line now reads "Release 33" (APP_RELEASE → 33 in `src/lib/release.ts`, with its companion test pins).
+
+### Fixed
+- Pricelist review-and-restore accepted a typed price with more than 2 decimals and silently rounded it to the centavo when saving (PR #590). A price beyond 2 decimals is now refused before anything is written, with a named error, and the whole restore aborts — nothing is restored on a bad price.
+
+### Removed
+- None.
+
 ## Release 32 — Sales Performance dashboard (/sales-performance) (2026-12-21)
 
 Status: LIVE — deployed 2026-12-21 on Jerwin's go ("P4 deploy, 586 deploy", main chat, 2026-12-21 14:46 PHT).
