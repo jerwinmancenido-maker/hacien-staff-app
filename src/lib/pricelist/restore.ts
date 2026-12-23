@@ -231,6 +231,14 @@ export class PricelistRestoreService {
         const proposed = governingDp ? proposeFormulaPrice(governingDp) : null;
         let price: Prisma.Decimal | null = null;
         if (decision.price !== undefined) {
+          // Centavo guard: a typed price is a money input like every
+          // other in the app (moneyStr, src/lib/validation/billing.ts)
+          // — more than 2 decimals is refused, never silently rounded
+          // to the centavo by the Decimal(15,2) column on write.
+          if (!/^\d{1,13}(\.\d{1,2})?$/.test(decision.price.trim())) {
+            failures.push(`${label}: "${decision.price}" is not a usable price — enter an amount with up to 2 decimals.`);
+            continue;
+          }
           try {
             price = new Prisma.Decimal(decision.price);
           } catch {
