@@ -42,7 +42,7 @@ describe("delivery notes wiring", () => {
   it("schema + migration carry the additive column", () => {
     const schema = read("prisma/schema.prisma");
     const start = schema.indexOf("model Delivery {");
-    expect(schema.slice(start, start + 1200)).toContain("notes          String?          @db.Text");
+    expect(schema.slice(start, start + 1200)).toContain("notes          String?    @db.Text");
     const migration = read("prisma/migrations/20261108223000_delivery_notes/migration.sql");
     expect(migration).toContain("ALTER TABLE `Delivery` ADD COLUMN `notes` TEXT NULL");
   });
