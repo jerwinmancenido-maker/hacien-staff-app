@@ -10,6 +10,7 @@ type UserRow = { id: string; email: string; active: boolean; totpSecret: string 
 
 const h = vi.hoisted(() => ({
   rows: [] as Row[],
+  seq: 0,
   users: new Map<string, UserRow>(),
   ip: "203.0.113.9",
   afterQueue: [] as (() => Promise<void>)[],
@@ -23,6 +24,7 @@ function matches(r: Row, where: Record<string, unknown>): boolean {
     if (sw && !r.email.startsWith(sw)) return false;
   }
   if (typeof where.ip === "string" && r.ip !== where.ip) return false;
+  if (typeof where.success === "boolean" && r.success !== where.success) return false;
   const gt = (where.createdAt as { gt?: Date } | undefined)?.gt;
   if (gt && !(r.createdAt > gt)) return false;
   return true;
@@ -33,7 +35,7 @@ vi.mock("@/lib/db", () => {
   const loginAttempt = {
     create: async ({ data }: { data: Omit<Row, "id" | "createdAt"> & { createdAt?: Date } }) => {
       await tick();
-      const row = { id: String(h.rows.length + 1), createdAt: new Date(), ...data } as Row;
+      const row = { id: `r${++h.seq}`, createdAt: new Date(), ...data } as Row;
       h.rows.push(row);
       return row;
     },
@@ -41,6 +43,13 @@ vi.mock("@/lib/db", () => {
       await tick();
       const out = h.rows.filter((r) => matches(r, where));
       return take ? out.slice(0, take) : out;
+    },
+    // No delete here: the app's client refuses hard deletes (no-delete.ts).
+    update: async ({ where, data }: { where: { id: string }; data: Partial<Row> }) => {
+      await tick();
+      const r = h.rows.find((x) => x.id === where.id);
+      if (!r) throw new Error("not found");
+      return Object.assign(r, data);
     },
     count: async ({ where }: { where: Record<string, unknown> }) => {
       await tick();
@@ -93,6 +102,7 @@ import {
   LOCKOUT_WINDOW_MS,
   LOGIN_ATTEMPT_EMAIL_MAX,
   MAX_RESETS_PER_EMAIL,
+  MAX_RESETS_PER_EMAIL_DAY,
   MAX_RESETS_PER_IP,
   MAX_RESETS_UNKNOWN_IP,
   RESET_KEY_PREFIX,
@@ -142,7 +152,7 @@ describe("M6: forgot-password request limit", () => {
 
   it("case, whitespace and accent variants share one limit", async () => {
     // utf8mb4_unicode_ci matches all of these to the same user.
-    for (const e of ["jerwin@example.com", " JERWIN@example.com ", "jerwín@example.com", "jérwin@example.com", "jerwin@example.com"]) await ask(e);
+    for (const e of ["jerwin@example.com", " JERWIN@example.com ", "jerwín@example.com", "jer\u200Bwin@example.com", "jerwin\u00AD@example.com"]) await ask(e);
     await flushAfter();
     expect(resetMock).toHaveBeenCalledTimes(MAX_RESETS_PER_EMAIL);
     expect(resetRequestKey("jerwín@example.com")).toBe(resetRequestKey("JERWIN@example.com"));
@@ -179,6 +189,24 @@ describe("M6: forgot-password request limit", () => {
     expect(resetMock).toHaveBeenCalledTimes(1);
   });
 
+  it("blocked requests don't count, so they can't extend the lockout", async () => {
+    for (let i = 0; i < MAX_RESETS_PER_EMAIL + 5; i++) await ask("staff@example.com");
+    expect(h.rows.filter((r) => !r.success)).toHaveLength(MAX_RESETS_PER_EMAIL);
+    expect(h.rows).toHaveLength(MAX_RESETS_PER_EMAIL + 5);
+  });
+
+  it(`caps one email at ${MAX_RESETS_PER_EMAIL_DAY} mails per rolling day`, async () => {
+    const now = Date.now();
+    const key = resetRequestKey("staff@example.com");
+    // Earlier today, spread over past windows: 9 sent already.
+    for (let i = 0; i < MAX_RESETS_PER_EMAIL_DAY - 1; i++) {
+      h.rows.push({ id: `d${i}`, email: key, ip: `198.51.100.${i}`, success: false, createdAt: new Date(now - LOCKOUT_WINDOW_MS - (i + 1) * 60 * 60 * 1000) });
+    }
+    for (let i = 0; i < 3; i++) await ask("staff@example.com");
+    await flushAfter();
+    expect(resetMock).toHaveBeenCalledTimes(1); // the 10th of the day; the rest are blocked
+  });
+
   it("the mail goes out only after the response, and a mail error is swallowed", async () => {
     resetMock.mockRejectedValueOnce(new Error("SMTP down"));
     const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -200,7 +228,8 @@ describe("M6: forgot-password request limit", () => {
   });
 
   it("sign-in refuses rate-limit keys as emails and records nothing, so a counter can't be poisoned", async () => {
-    for (const email of ["rst:staff@example.com", "PWD:staff@example.com"]) {
+    // Includes variants the database collation would still match to rst:/pwd:.
+    for (const email of ["rst:staff@example.com", "PWD:staff@example.com", "rśt:staff@example.com", "pẃd:staff@example.com", "rst\uFF1Astaff@example.com", "r\u200Bst:staff@example.com"]) {
       const res = await signIn({}, form({ email, password: "whatever-password" }));
       expect(res.message).toBe(WRONG_CREDENTIALS);
     }

@@ -144,6 +144,10 @@ export async function forgotPassword(_prev: FormState, form: FormData): Promise<
   if (!(await claimResetRequest(db, email, ip))) return { ok: true, message: RESET_SENT };
   // Look up the user and send the mail after the response is sent, so a
   // real account and an unknown address take the same time to answer.
+  // Trade-off: if the process dies after the response, this mail is lost
+  // and the request still used one of the email's slots; the visitor can
+  // ask again, and an Admin can resend the invite (a set-password link)
+  // from Settings meanwhile.
   after(async () => {
     try {
       await requestPasswordReset(email);

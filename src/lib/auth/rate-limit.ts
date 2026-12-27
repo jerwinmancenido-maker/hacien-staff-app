@@ -60,9 +60,11 @@ export async function checkLoginRateLimit(db: Db, email: string, ip: string, now
 // Forgot-password request limits (Duet audit 2026-12-27, M6). The page is
 // public, so without a limit anyone can flood a staff inbox, use up the
 // SMTP daily sending quota, or time the answer to learn which emails are
-// staff. Every request is recorded in LoginAttempt under a "rst:" key
+// staff. Each request is recorded in LoginAttempt under a "rst:" key
 // (never as a success) BEFORE it is counted, so parallel requests can't
-// all pass a check that ran before any of them was written.
+// all pass a check that ran before any of them was written; a request that
+// turns out blocked marks its row success:true so it no longer counts. Limits: 3 per email per 15 min,
+// 10 per email per day, 10 per IP per 15 min.
 export const RESET_KEY_PREFIX = "rst:";
 /** Rate-limit keys that are not real emails. Sign-in refuses them, so a failed login can't poison a counter. */
 export const RESERVED_KEY_PREFIXES = [RESET_KEY_PREFIX, "pwd:"] as const;
@@ -76,19 +78,27 @@ export const MAX_RESETS_PER_IP = 10;
  */
 export const MAX_RESETS_UNKNOWN_IP = 200;
 
+/**
+ * True when a typed sign-in email could land in a rate-limit key's bucket.
+ * The column compares under utf8mb4_unicode_ci, so "rśt:" or a fullwidth
+ * colon would match "rst:" there; fold first, then refuse any colon (no
+ * staff address has one), which covers every reserved prefix.
+ */
 export function isReservedKey(email: string): boolean {
-  const e = email.trim().toLowerCase();
-  return RESERVED_KEY_PREFIXES.some((p) => e.startsWith(p));
+  return resetEmailForm(email).includes(":");
 }
 
 /**
  * The form an address is counted under. The database compares emails
  * accent- and case-insensitively (utf8mb4_unicode_ci), so "jerwín@" finds the
  * same user as "jerwin@". Fold the same way here (NFKD, drop combining marks,
- * lowercase), or every variant would get a fresh limit.
+ * lowercase), or every variant would get a fresh limit. Format characters
+ * (soft hyphen, zero-width) are ignored by the collation, so drop them too.
+ * Known gap: letters the collation equates but NFKD doesn't split (e.g.
+ * ß/ss) still get their own key; the per-IP cap bounds that.
  */
 export function resetEmailForm(email: string): string {
-  return email.normalize("NFKD").replace(/\p{M}/gu, "").trim().toLowerCase();
+  return email.normalize("NFKD").replace(/[\p{M}\p{Cf}]/gu, "").trim().toLowerCase();
 }
 
 /** Rate-limit key for a reset request; hashed when prefix + email would not fit the column. */
@@ -99,58 +109,69 @@ export function resetRequestKey(email: string): string {
   return `${RESET_KEY_PREFIX}${createHash("sha256").update(folded).digest("hex")}`;
 }
 
-/** Requests in the window, the current one included. */
-function inWindow(attempts: readonly Attempt[], now: Date): number {
-  const since = now.getTime() - LOCKOUT_WINDOW_MS;
-  return attempts.filter((a) => !a.success && a.createdAt.getTime() > since).length;
-}
+/** Reset emails one address can trigger per rolling day (the window caps rate, this caps volume). */
+export const MAX_RESETS_PER_EMAIL_DAY = 10;
+export const RESET_DAY_MS = 24 * 60 * 60 * 1000;
+
+export type ResetCounts = { emailWindow: number; emailDay: number; ipWindow: number };
 
 /**
- * Pure rule over requests that INCLUDE the current one: blocked when the
- * email has more than MAX_RESETS_PER_EMAIL in the window, or the IP more
- * than MAX_RESETS_PER_IP. The per-IP cap is skipped for "unknown" (no
- * trusted proxy), where every visitor shares one bucket.
+ * Pure rule over counts that INCLUDE the current request: blocked when the
+ * email has more than MAX_RESETS_PER_EMAIL in the window or
+ * MAX_RESETS_PER_EMAIL_DAY in a day, or the IP more than MAX_RESETS_PER_IP.
+ * The per-IP cap is skipped for "unknown" (no trusted proxy), where every
+ * visitor shares one bucket.
  */
-export function isResetBlocked(
-  emailAttempts: readonly Attempt[],
-  ipAttempts: readonly Attempt[],
-  ip: string,
-  now: Date = new Date(),
-): boolean {
-  if (inWindow(emailAttempts, now) > MAX_RESETS_PER_EMAIL) return true;
+export function isResetBlocked(counts: ResetCounts, ip: string): boolean {
+  if (counts.emailWindow > MAX_RESETS_PER_EMAIL) return true;
+  if (counts.emailDay > MAX_RESETS_PER_EMAIL_DAY) return true;
   if (ip === "unknown") return false;
-  return inWindow(ipAttempts, now) > MAX_RESETS_PER_IP;
+  return counts.ipWindow > MAX_RESETS_PER_IP;
 }
 
 /**
  * Record this reset request, then decide whether it may send a mail. The
  * row is written first and counted with the others, so of N parallel
- * requests at most the cap are allowed. Unknown-IP requests over their
- * shared cap are dropped without a write. Returns true when the request
- * may send.
+ * requests at most the cap are allowed. A blocked request marks its own
+ * row success:true (rst: rows are never real successes), so blocked
+ * requests don't count and can't extend a lockout. Under a
+ * burst this can fail closed (fewer mails than the cap), never open.
+ * Unknown-IP requests over their shared cap are dropped without a write.
+ * Returns true when the request may send.
  */
+let warnedUnknownIp = false;
+
 export async function claimResetRequest(db: Db, email: string, ip: string, now = new Date()): Promise<boolean> {
   const since = new Date(now.getTime() - LOCKOUT_WINDOW_MS);
-  const select = { success: true, createdAt: true } as const;
+  const dayStart = new Date(now.getTime() - RESET_DAY_MS);
   if (ip === "unknown") {
+    if (!warnedUnknownIp) {
+      warnedUnknownIp = true;
+      console.warn("[forgot-password] client IP is unknown; per-IP reset limit is off. Check TRUSTED_PROXY_COUNT against the proxies in front of the app.");
+    }
     const shared = await db.loginAttempt.count({
       where: { ip, email: { startsWith: RESET_KEY_PREFIX }, createdAt: { gt: since } },
     });
     if (shared >= MAX_RESETS_UNKNOWN_IP) return false;
   }
   const key = resetRequestKey(email);
-  await db.loginAttempt.create({ data: { email: key, ip, success: false, createdAt: now } });
-  const [emailAttempts, ipAttempts] = await Promise.all([
-    db.loginAttempt.findMany({ where: { email: key, createdAt: { gt: since } }, select, take: MAX_RESETS_PER_EMAIL + 1 }),
+  const row = await db.loginAttempt.create({ data: { email: key, ip, success: false, createdAt: now } });
+  const [emailWindow, emailDay, ipWindow] = await Promise.all([
+    db.loginAttempt.count({ where: { email: key, success: false, createdAt: { gt: since } } }),
+    db.loginAttempt.count({ where: { email: key, success: false, createdAt: { gt: dayStart } } }),
     ip === "unknown"
-      ? Promise.resolve([])
-      : db.loginAttempt.findMany({
-          where: { ip, email: { startsWith: RESET_KEY_PREFIX }, createdAt: { gt: since } },
-          select,
-          take: MAX_RESETS_PER_IP + 1,
+      ? Promise.resolve(0)
+      : db.loginAttempt.count({
+          where: { ip, email: { startsWith: RESET_KEY_PREFIX }, success: false, createdAt: { gt: since } },
         }),
   ]);
-  const blocked = isResetBlocked(emailAttempts, ipAttempts, ip, now);
-  if (blocked) console.warn(`[forgot-password] reset request blocked ip=${ip.slice(0, 64)}`);
+  const blocked = isResetBlocked({ emailWindow, emailDay, ipWindow }, ip);
+  if (blocked) {
+    // Hard deletes are not allowed in this app; mark the row so the
+    // success:false counts above skip it. The unknown-IP write cap counts
+    // every rst: row, so these still bound writes.
+    await db.loginAttempt.update({ where: { id: row.id }, data: { success: true } });
+    console.warn(`[forgot-password] reset request blocked ip=${ip.slice(0, 64)}`);
+  }
   return !blocked;
 }

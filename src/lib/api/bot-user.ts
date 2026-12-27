@@ -63,7 +63,7 @@ export async function ensureApiBotUser(): Promise<{ id: string; created: boolean
         if (drifted) {
           await tx.user.update({
             where: { id: existing.id },
-            data: { name: API_BOT_NAME, passwordHash: null, totpSecret: null, ...API_BOT_FLAGS },
+            data: { name: API_BOT_NAME, passwordHash: null, totpSecret: null, totpLastStep: null, ...API_BOT_FLAGS },
           });
         }
         if (liveSessions > 0) {
