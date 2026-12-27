@@ -50,7 +50,10 @@ export default async function ConfirmMatchesPage({
       </>
     );
   }
-  const rows = await pricelistConfirm.listConfirmable(batchId);
+  // listConfirmable refuses non-STAGED batches (it mirrors the
+  // confirm act's door), so only a staged list is asked for its rows;
+  // every other status renders the "already reviewed" notice below.
+  const rows = batch.status === "STAGED" ? await pricelistConfirm.listConfirmable(batchId) : [];
   const canEdit = can(user, "manage_settings");
   const exactCount = rows.filter((r) => r.exactMpn && r.classification !== "MATCHED_UNCHANGED").length;
 

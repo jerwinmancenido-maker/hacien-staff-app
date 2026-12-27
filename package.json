@@ -26,6 +26,7 @@
     "db:import-pricelist": "tsx scripts/import-pricelist.mts",
     "db:apply-pricelist": "tsx scripts/apply-pricelist.mts",
     "db:pricelist-lineage": "tsx scripts/pricelist-lineage.mts",
+    "db:inactivate-pricelist-items": "tsx scripts/inactivate-pricelist-items.mts",
     "db:prune-store-catalogue-sync": "node --experimental-strip-types scripts/prune-store-catalogue-sync.mts",
     "db:migrate-quote-terms-home": "node --experimental-strip-types scripts/migrate-quote-terms-home.mts",
     "shots:home-a-seed": "ALLOW_SEED_SHOTS=1 node scripts/home-a-seed-shots.mjs",

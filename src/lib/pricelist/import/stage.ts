@@ -87,8 +87,11 @@ import {
 } from "../lineage";
 import { lockPairBatchRows } from "../pair-lock";
 import { parsePricelistFile, type ColumnMapping } from "./parse";
+import type { LayoutProfileId } from "./profiles";
 import type { SheetSelection } from "./xlsx";
-import { classifyRows, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
+import { classifyRows, foldedCodesForClassification, type ClassifiedRow, type ExistingRecord, type RowClassification } from "./match";
+import { loadFoldedExtraComponents } from "./folded-universe";
+import type { RowClass } from "./profiles";
 
 export type PricelistActor = PermissionUser & { id: string };
 
@@ -105,6 +108,11 @@ export interface StageImportInput {
   sheet?: SheetSelection;
   /** The 1-based row number of the header row. Default 1. */
   headerRow?: number;
+  /** The sheet's layout profile (full-scope plan §3.8), where the
+   * staging programme's manifest declares one. */
+  profile?: LayoutProfileId;
+  /** §3.5: the explicit confirmation to stage a HIDDEN sheet. */
+  includeHidden?: boolean;
   /** §3.1.1(a)(6): section text → governed category slug suggestions. */
   categoryBySection?: Record<string, string>;
   /** The lineage choice (amendment §4). Omitted = the default: the
@@ -162,6 +170,17 @@ export interface ImportReport {
   /** Single-cell rows the parser skipped as notes (disclaimer /
    * footnote blocks too long to be section headers). Never staged. */
   noteRows: { rowNumber: number; chars: number }[];
+  /** XLSX: the sheet's declared visibility ("visible" | "hidden" |
+   * "veryHidden"), so a sheet staged under the §3.5 confirmation
+   * is named as hidden in the report. CSV: null. */
+  sheetState: string | null;
+  /** Repeated header bands the parser re-resolved mid-sheet (§3.3):
+   * counted here, never staged as rows. */
+  headerBandRows: number[];
+  /** Total / subtotal footer rows (§3.4): counted, never staged. */
+  totalRows: number[];
+  /** Staged rows that came from rows hidden in the sheet (§3.5). */
+  hiddenRowCount: number;
   /** Batch counters (§3.1's six), as stored on the batch record. */
   batchCounts: {
     newCount: number;
@@ -199,6 +218,11 @@ function toExisting(rec: {
   supplierCode: string;
   batchId: string;
   normalizedMpn: string;
+  model: string | null;
+  configuration: string | null;
+  rowClass: string | null;
+  distributorPartCode: string | null;
+  createdAt: Date;
   dp: Prisma.Decimal;
   vatIncluded: boolean;
   vatUnsure: boolean;
@@ -207,16 +231,22 @@ function toExisting(rec: {
   leadTimeDays: number | null;
   quoteDate: Date | null;
   validUntil: Date | null;
-  item: { name: string; brand: string | null };
+  item: { name: string; brand: string | null; isOption: boolean };
 }): ExistingRecord {
   return {
     id: rec.id,
     itemId: rec.itemId,
     itemName: rec.item.name,
     itemBrand: rec.item.brand,
+    itemIsOption: rec.item.isOption,
     batchId: rec.batchId,
     supplierCode: rec.supplierCode,
     normalizedMpn: rec.normalizedMpn,
+    model: rec.model,
+    configuration: rec.configuration,
+    rowClass: (rec.rowClass as RowClass | null) ?? null,
+    distributorPartCode: rec.distributorPartCode,
+    createdAt: rec.createdAt,
     dp: rec.dp.toFixed(2),
     vatIncluded: rec.vatIncluded,
     vatUnsure: rec.vatUnsure,
@@ -263,9 +293,12 @@ function entryDetail(row: ClassifiedRow, itemNames: Map<string, string>, itemAct
 /** The §3.1.1(c) refusal under the amendment's selection key: it
  * names the prior staging and ITS stored selection (sheet identity
  * + header row, now columns on the batch), and states the
- * per-selection rule in the same message. There is no status
- * carve-out: a REJECTED or ROLLED_BACK staging holds its selection
- * exactly as a live one does. */
+ * per-selection rule in the same message. A REJECTED or ROLLED_BACK
+ * staging holds its selection exactly as a live one does; the one
+ * carve-out is RETIRED (slice P2-R, full-scope plan §6.2) — the
+ * retire act releases the selection, so a retired batch is never
+ * the dupe this refusal names (the guard lookups filter it, and
+ * its stored selectionKey stands NULL). */
 function duplicateRefusal(dupe: {
   id: string;
   sourceFileName: string;
@@ -279,6 +312,15 @@ function duplicateRefusal(dupe: {
     `That file is a duplicate of batch ${dupe.id} (${dupe.sourceFileName}) — the same selection was already imported from it (${selection}). ` +
       `The same file under the same sheet and header row is staged once; a different sheet of the same file, or the same sheet under a different header row, can be staged as its own import.`,
   );
+}
+
+/** The selection-guard key for one selection (slice P2-R): the
+ * database's generated selectionKey column computes exactly this
+ * value from the row's triple for every non-RETIRED batch (NULL
+ * for a RETIRED one — the release). Exported for the AT-P4c pins,
+ * which prove the database-level guarantee directly. */
+export function selectionKeyFor(sourceFileHash: string, sheetIdentity: string, headerRow: number): string {
+  return `${sourceFileHash}|${sheetIdentity}|${headerRow}`;
 }
 
 export class PricelistImportStagingService {
@@ -312,6 +354,8 @@ export class PricelistImportStagingService {
       mapping: input.mapping,
       sheet: input.sheet,
       headerRow: input.headerRow,
+      profile: input.profile,
+      includeHidden: input.includeHidden,
       fallbackQuoteDate: input.listDate,
       fallbackValidUntil: input.validUntil ?? null,
       today: input.today ?? new Date(),
@@ -323,7 +367,7 @@ export class PricelistImportStagingService {
       Object.entries(input.categoryBySection ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]),
     );
     const recordInclude = {
-      item: { select: { name: true, brand: true } },
+      item: { select: { name: true, brand: true, isOption: true } },
     } as const;
 
     // ONE transaction under the pair lock: the duplicate check,
@@ -350,9 +394,11 @@ export class PricelistImportStagingService {
         await lockPairBatchRows(tx, supplierCode, vendorBrand);
 
         // §3.1.1(c) as amended: the same bytes under the same
-        // selection refuse — any status, no carve-out.
+        // selection refuse — any status, no carve-out, with ONE
+        // settled exception (slice P2-R, full-scope plan §6.2): a
+        // RETIRED batch has released its selection and never blocks.
         const dupe = await tx.pricelistImportBatch.findFirst({
-          where: { sourceFileHash, sheetIdentity, headerRow },
+          where: { sourceFileHash, sheetIdentity, headerRow, status: { not: "RETIRED" } },
           select: { id: true, sourceFileName: true, sheetIdentity: true, headerRow: true },
         });
         if (dupe) throw duplicateRefusal(dupe);
@@ -381,7 +427,18 @@ export class PricelistImportStagingService {
         }
 
         const items = await tx.item.findMany({
-          select: { id: true, name: true, brand: true, sku: true, kind: true, unit: true, active: true, createdAt: true },
+          select: {
+            id: true,
+            name: true,
+            brand: true,
+            sku: true,
+            kind: true,
+            unit: true,
+            active: true,
+            createdAt: true,
+            isOption: true,
+            pricelistIdentity: true,
+          },
         });
         const itemNames = new Map(items.map((i) => [i.id, i.name]));
         const itemActive = new Map(items.map((i) => [i.id, i.active]));
@@ -405,15 +462,43 @@ export class PricelistImportStagingService {
             include: recordInclude,
           })
         ).map(toExisting);
+        // Identity composition (P2): every ACTIVE record, any
+        // supplier or lineage — used ONLY to derive each Item's
+        // composed identity for matching (an Item may hold records
+        // under several lineages; its identity is its latest one's).
+        // The scan is universe-wide by design (matching is
+        // brand-scoped at the Item, not at the record); the two
+        // narrower sets above exist for diff/REMOVED semantics.
+        const allRecords: ExistingRecord[] = (
+          await tx.itemCostRecord.findMany({
+            where: { status: "ACTIVE" },
+            include: recordInclude,
+          })
+        ).map(toExisting);
 
-        const classified = classifyRows({
+        // N-H2: staged rows of OTHER batches of this brand (not
+        // REJECTED / not ROLLED_BACK / not RETIRED) feed the
+        // folded-set computation only — a second model staged
+        // elsewhere still folds the code here, so a model-less row
+        // never silently matches the sole ACTIVE sibling. This
+        // batch does not exist yet, so there is no own batch to
+        // exclude.
+        const foldedExtraComponents = await loadFoldedExtraComponents(tx, vendorBrand);
+        const classifyInput = {
           rows: parsed.rows,
           items,
           brand: vendorBrand,
           supplierCode,
           previousRecords,
           otherRecords,
-        });
+          profile: input.profile,
+          allRecords,
+          foldedExtraComponents,
+        };
+        const classified = classifyRows(classifyInput);
+        // H-M1: snapshot the folded set this classification used;
+        // apply composes from the snapshot, not from live state.
+        const foldedCodeKeys = [...foldedCodesForClassification(classifyInput)].sort();
 
         const counts = Object.fromEntries(ALL_CLASSES.map((c) => [c, 0])) as Record<RowClassification, number>;
         for (const row of classified) counts[row.classification] += 1;
@@ -457,6 +542,10 @@ export class PricelistImportStagingService {
           redirectOffer: lineage.redirectOffer,
           warnings,
           noteRows: parsed.noteRows,
+          sheetState: parsed.sheetState,
+          headerBandRows: parsed.headerBandRows,
+          totalRows: parsed.totalRows,
+          hiddenRowCount: parsed.hiddenRowCount,
           batchCounts,
           counts,
           entries,
@@ -482,6 +571,7 @@ export class PricelistImportStagingService {
             classificationPredecessorId: prevBatch?.id ?? null,
             classificationBaseline: baseline as unknown as Prisma.InputJsonValue,
             classificationStale: false,
+            foldedCodeKeys,
           },
         });
         await tx.pricelistImportRow.createMany({
@@ -490,10 +580,13 @@ export class PricelistImportStagingService {
             rowNumber: row.rowNumber,
             section: row.section,
             name: row.name,
+            model: row.model,
+            configuration: row.configuration,
             distributorPartCode: row.distributorPartCode,
             normalizedMpn: row.normalizedMpn,
             dp: row.dp,
             dpRaw: row.dpRaw,
+            srp: row.srp,
             checkPrice: row.checkPrice,
             vatIncluded: row.vatIncluded,
             vatUnsure: row.vatUnsure,
@@ -503,6 +596,9 @@ export class PricelistImportStagingService {
             quoteDate: row.quoteDate,
             validUntil: row.validUntil,
             unpriced: row.unpriced,
+            rowClass: row.rowClass,
+            configKey: row.configKey,
+            optionAttach: row.optionAttach,
             classification: row.classification,
             changeKinds: row.changeKinds.length ? row.changeKinds : undefined,
             flags: row.flags.length ? row.flags : undefined,
@@ -545,6 +641,9 @@ export class PricelistImportStagingService {
             // audit consequence).
             sheet: input.sheet ?? null,
             sheetName: parsed.sheetName,
+            sheetState: parsed.sheetState,
+            profile: input.profile ?? null,
+            includeHidden: input.includeHidden ?? false,
             headerRow: parsed.headerRow,
             mapping: input.mapping ?? null,
             lineageLabel: lineage.label,
@@ -572,7 +671,7 @@ export class PricelistImportStagingService {
         // sequential guard gives, naming the batch that is there.
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
           const winner = await db.pricelistImportBatch.findFirst({
-            where: { sourceFileHash, sheetIdentity, headerRow },
+            where: { sourceFileHash, sheetIdentity, headerRow, status: { not: "RETIRED" } },
             select: { id: true, sourceFileName: true, sheetIdentity: true, headerRow: true },
           });
           if (winner) {
@@ -631,6 +730,11 @@ export function formatImportReport(report: ImportReport): string {
   lines.push(`File SHA-256: ${report.sourceFileHash}`);
   if (report.sheetName !== null) {
     lines.push(`Sheet: ${escapeReportText(report.sheetName)} — header row ${report.headerRow}`);
+    if (report.sheetState !== null && report.sheetState !== "visible") {
+      lines.push(
+        `This sheet is ${report.sheetState} in the workbook — staged under the explicit hidden-sheet confirmation (§3.5).`,
+      );
+    }
   } else if (report.headerRow !== 1) {
     lines.push(`Header row: ${report.headerRow}`);
   }
@@ -661,6 +765,25 @@ export function formatImportReport(report: ImportReport): string {
     for (const n of report.noteRows) {
       lines.push(`  row ${n.rowNumber} — ${n.chars} characters`);
     }
+  }
+  if (report.headerBandRows.length) {
+    lines.push(
+      `Header bands skipped: ${report.headerBandRows.length} (a repeated header row opening a new sub-table — the mapping re-resolved under it; not staged)`,
+    );
+    for (const n of report.headerBandRows) {
+      lines.push(`  row ${n}`);
+    }
+  }
+  if (report.totalRows.length) {
+    lines.push(`Total rows skipped: ${report.totalRows.length} (a total / subtotal footer — counted, never staged as a product)`);
+    for (const n of report.totalRows) {
+      lines.push(`  row ${n}`);
+    }
+  }
+  if (report.hiddenRowCount) {
+    lines.push(
+      `Hidden rows staged: ${report.hiddenRowCount} (rows hidden in the sheet — staged, and flagged "row-hidden" on the row)`,
+    );
   }
   lines.push("Entries:");
   for (const e of report.entries) {

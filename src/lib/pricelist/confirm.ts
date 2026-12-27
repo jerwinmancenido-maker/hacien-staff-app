@@ -55,6 +55,11 @@ export interface ConfirmSurfaceRow {
   dp: string | null;
   classification: string;
   exactMpn: boolean;
+  /** Slice P2-O: an option row is decided in the batch's Phase B
+   * (options) decision set — bulk-confirm is a Phase A act and
+   * refuses it (see confirmMatches). Surfaced so the screen can
+   * mark the row instead of offering it for confirmation. */
+  optionAttach: boolean;
   matchedItem: ConfirmSurfaceItem | null;
   matchedItemActive: boolean | null;
   suggestedItem: ConfirmSurfaceItem | null;
@@ -84,6 +89,12 @@ export class PricelistConfirmService {
   async listConfirmable(batchId: string): Promise<ConfirmSurfaceRow[]> {
     const batch = await db.pricelistImportBatch.findUnique({ where: { id: batchId } });
     if (!batch) throw new PricelistRuleError("That import batch does not exist.", "batchId");
+    // The read surface follows the act door (confirmMatches below):
+    // a batch that cannot be confirmed — a retired one above all
+    // (slice P2-R) — is not served for confirmation either.
+    if (batch.status !== "STAGED") {
+      throw new PricelistRuleError("This list is not waiting for review — only a staged list can be confirmed.", "batchId");
+    }
     const rows = await db.pricelistImportRow.findMany({
       where: { batchId },
       orderBy: [{ rowNumber: "asc" }, { createdAt: "asc" }],
@@ -99,6 +110,7 @@ export class PricelistConfirmService {
         dp: row.dp?.toFixed(2) ?? null,
         classification: row.classification,
         exactMpn: EXACT_MPN_CLASSES.has(row.classification),
+        optionAttach: row.optionAttach,
         matchedItem: await itemSummary(row.matchedItemId),
         matchedItemActive: await liveMatchedItemActive(row),
         suggestedItem: await itemSummary(suggestion?.itemId ?? null),
@@ -128,6 +140,12 @@ export class PricelistConfirmService {
     for (const rowId of selected) {
       const row = rowById.get(rowId);
       if (!row) throw new PricelistRuleError("A picked row is not in this batch — reload the list.", "rowIds");
+      if (row.optionAttach) {
+        throw new PricelistRuleError(
+          `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) is an option row — options are decided in this list's Phase B (options) decision set, not by bulk-confirm.`,
+          "rowIds",
+        );
+      }
       if (!EXACT_MPN_CLASSES.has(row.classification)) {
         throw new PricelistRuleError(
           `Row ${row.rowNumber ?? "?"} (${row.name ?? row.distributorPartCode ?? "unnamed"}) is not an exact part-number match — bulk-confirm covers exact matches only; decide that row in the full review.`,
@@ -141,9 +159,12 @@ export class PricelistConfirmService {
     if (confirmedRowIds.length === 0) {
       throw new PricelistRuleError("Pick at least one exact part-number match to confirm.", "rowIds");
     }
+    // The decision set built here is the batch's Phase A set:
+    // option rows are excluded (slice P2-O) — they are decided in
+    // the Phase B set, and the Phase A validation refuses them.
     const decisions: ApplyDecisions = {
       rows: rows
-        .filter((r) => r.classification !== "MATCHED_UNCHANGED")
+        .filter((r) => r.classification !== "MATCHED_UNCHANGED" && !r.optionAttach)
         .map((r): RowDecision => ({
           rowId: r.id,
           action: confirmedRowIds.includes(r.id) ? "apply" : "skip",

@@ -43,6 +43,8 @@ export {
   type RestoredItem,
   type ReviewQueueRow,
 } from "./restore";
+export { pricelistRetire, PricelistRetireService, type RetireBatchResult } from "./retire";
+export { pricelistInactivation, PricelistInactivationService, type InactivateItemsResult } from "./inactivate";
 export {
   pricelistConfirm,
   PricelistConfirmService,
@@ -92,9 +94,12 @@ export {
   type ApplyDecisions,
   type ApplyOptions,
   type ApplyReport,
+  type PhaseBApplyReport,
+  type PhaseBReviewReport,
   type ReviewReport,
   type RollbackReport,
   type RowDecision,
+  type UnresolvedLink,
 } from "./apply";
 export {
   listIngestionNotes,
@@ -103,6 +108,24 @@ export {
   type StandingIngestionNote,
 } from "./ingestion-notes";
 export { classifyRows, normalizeMpn, type ClassifiedRow } from "./import/match";
+export {
+  codeKeyFor,
+  composeItemName,
+  composeItemSku,
+  computeFinalIdentities,
+  computeFoldedCodes,
+  configKeyFor,
+  finalKeyOf,
+  fullIdentityString,
+  identityComponentsFor,
+  identityComponentsForRecord,
+  modelKeyScopedIn,
+  normalizeIdentityText,
+  normalizeModelKey,
+  provisionalKeyOf,
+  rowClassFor,
+  type IdentityComponents,
+} from "./import/identity";
 export {
   INTERIM_FLOOR_DIVISOR,
   checkItemPriceFloor,

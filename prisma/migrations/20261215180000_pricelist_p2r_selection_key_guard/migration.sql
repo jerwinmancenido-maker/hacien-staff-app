@@ -1,0 +1,23 @@
+-- Slice P2-R — this migration ships as a DELIBERATE NO-OP.
+--
+-- As first written (fix round 1) it created BEFORE INSERT/UPDATE
+-- fill triggers for selectionKey — the panel-M1 enforcement for
+-- out-of-band writers. This PR's own Actions verify run then proved
+-- CREATE TRIGGER fails with error 1419 on any server with binary
+-- logging on and no SUPER / log_bin_trust_function_creators for the
+-- migration user (CI's MySQL; a live risk on production MariaDB).
+-- Fix round 3 replaced the mechanism with a GENERATED column
+-- (migration 20261215190000), which needs no triggers, no definer
+-- and no privilege beyond ALTER — so the triggers must never be
+-- created anywhere, and this file creates nothing. It stays in the
+-- chain so the PR's history reads in order: 170000 (stored column)
+-- → 180000 (no-op) → 190000 (generated column).
+--
+-- NOTE for databases that applied the pre-amendment trigger version
+-- during development (this lane's gate/scen DBs): their recorded
+-- checksum for this migration no longer matches this file.
+-- `prisma migrate deploy` does not verify checksums, and migration
+-- 20261215190000 drops the triggers IF EXISTS, so those databases
+-- converge on the same end state; a rebuild clears the drift.
+
+SELECT 1;

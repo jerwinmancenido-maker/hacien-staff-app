@@ -7,6 +7,7 @@
 //     --list-date <YYYY-MM-DD> [--valid-until <YYYY-MM-DD>] \
 //     [--sheet <sheet-name|sheet-number>] [--header-row <n>] \
 //     [--map <mapping.json>] [--categories <section-map.json>] \
+//     [--profile <id>] [--include-hidden] \
 //     [--lineage <label>] [--lineage-new <label>] \
 //     [--confirm-file-change] [--dry-run]
 //
@@ -35,6 +36,15 @@
 // lineage has not carried, staging refuses unless
 // --confirm-file-change confirms the rename-continuation.
 //
+// Parser v2 (full-scope plan §3): --profile <id> names the sheet's
+// layout profile (laser, copier-consumables, configurator, lfp,
+// scanners, server-block, wsi-summary) — it supplies the model
+// source for sheets whose model is not a column. A mapping JSON may
+// also pin a field to a column by letters, as "col:D" (the override
+// of last resort for a header that cannot be named exactly). A
+// HIDDEN sheet refuses to stage unless --include-hidden confirms it
+// (§3.5) — a hidden sheet is never staged by default.
+//
 // STAGING ONLY (plan §3.1, §7A.2 B2): the run parses the file in the
 // sandbox, classifies every row against the ERP's Items and the
 // previous applied list, and — unless --dry-run — writes the private
@@ -47,6 +57,7 @@ import { readFileSync } from "node:fs";
 import { db } from "../src/lib/db.ts";
 import { formatImportReport, pricelistImportStaging } from "../src/lib/pricelist/import/stage.ts";
 import type { ColumnMapping } from "../src/lib/pricelist/import/parse.ts";
+import { isLayoutProfileId, type LayoutProfileId } from "../src/lib/pricelist/import/profiles.ts";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -93,6 +104,17 @@ async function main(): Promise<void> {
   const categoriesFile = arg("--categories");
   const sheet = parseSheetArg(arg("--sheet"));
   const headerRow = parseHeaderRowArg(arg("--header-row"));
+  const profileText = arg("--profile");
+  let profile: LayoutProfileId | undefined;
+  if (profileText !== undefined) {
+    if (!isLayoutProfileId(profileText)) {
+      throw new Error(
+        `--profile must be one of: laser, copier-consumables, configurator, lfp, scanners, server-block, wsi-summary (got "${profileText}").`,
+      );
+    }
+    profile = profileText;
+  }
+  const includeHidden = process.argv.includes("--include-hidden");
   const lineagePick = arg("--lineage");
   const lineageNew = arg("--lineage-new");
   const confirmFileChange = process.argv.includes("--confirm-file-change");
@@ -125,6 +147,8 @@ async function main(): Promise<void> {
       bytes,
       sheet,
       headerRow,
+      profile,
+      includeHidden,
       lineage:
         lineageNew !== undefined
           ? { mode: "new", label: lineageNew }

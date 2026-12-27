@@ -37,14 +37,21 @@ import { can } from "../permissions";
 import { catalogMatchKey, normalizeCatalogText } from "../quotes/catalog-resolution";
 import type { RowDecision } from "./apply";
 import { PricelistRuleError } from "./errors";
+import type { RowClass } from "./import/profiles";
 import {
   classifyRows,
+  coListedCodesByCode,
+  foldedCodesForClassification,
+  nearMatchRebaseAllowed,
   normalizeMpn,
+  provablyDifferentModel,
   rebaseRowOntoRecord,
   type ClassifiedRow,
   type ExistingRecord,
 } from "./import/match";
 import type { ParsedRow } from "./import/parse";
+import { loadFoldedExtraComponents } from "./import/folded-universe";
+import { foldScopeKeyOf, identityComponentsFor } from "./import/identity";
 import { lockPairBatchRows } from "./pair-lock";
 import type { PricelistActor } from "./designations";
 import { setReviewFlag } from "./review-flag";
@@ -248,6 +255,13 @@ export interface ClassificationBaselineEntry {
  * matchedCostRecordId is null). */
 const TOUCHED_CLASSES = new Set(["MATCHED_CHANGED", "DATES_ONLY", "REMOVED", "CONFLICT"]);
 
+/** The classes whose rows touch a snapshot record (the baseline
+ * build above reads the same set). Exported for slice P2-O: the
+ * Phase B apply scopes its limb (ii) to the baseline records its
+ * own rows touched, computed from this set so the two can never
+ * drift apart. */
+export const TOUCHED_ROW_CLASSES: ReadonlySet<string> = TOUCHED_CLASSES;
+
 export function buildBaseline(
   classified: readonly ClassifiedRow[],
   recordsById: ReadonlyMap<string, ExistingRecord>,
@@ -289,20 +303,44 @@ export type LimbResult = { ok: true } | { ok: false; limb: "i" | "ii" | "iii"; r
  * classified (a STATE check against the persisted baseline — a
  * rollback whose journal restores a record to exactly its snapshot
  * values passes). */
+export interface SnapshotLimbOptions {
+  /** Phase B of the split apply (slice P2-O): the batch's own
+   * Phase A apply is the lineage's latest applied — accept the
+   * batch itself standing where its snapshot predecessor stood.
+   * Any OTHER batch at the lineage's head still fails limb (i):
+   * a different list applied after the classification is exactly
+   * the staleness limb (i) exists to catch. */
+  allowSelfAsPredecessor?: boolean;
+  /** Phase B of the split apply (slice P2-O): verify limb (ii)
+   * against only these baseline records — the ones the Phase B
+   * rows themselves touched. The batch's own Phase A apply moved
+   * the OTHER baseline records by design (it superseded and
+   * retired them under its own verified limbs); that committed
+   * movement is not staleness, and re-checking it would refuse
+   * every Phase B apply unconditionally. */
+  baselineScope?: ReadonlySet<string>;
+}
+
 export async function verifySnapshotLimbs(
   tx: Tx,
   batch: PricelistImportBatch,
+  opts: SnapshotLimbOptions = {},
 ): Promise<LimbResult> {
   const predecessor = await latestAppliedBatchOfLineage(tx, batch.supplierCode, batch.vendorBrand, batch.lineageLabel);
   const predecessorId = predecessor?.id ?? null;
-  if ((batch.classificationPredecessorId ?? null) !== predecessorId) {
+  if (
+    (batch.classificationPredecessorId ?? null) !== predecessorId &&
+    !(opts.allowSelfAsPredecessor && predecessorId === batch.id)
+  ) {
     return {
       ok: false,
       limb: "i",
       reason: "the lineage's latest applied list changed after this batch was staged",
     };
   }
-  const baseline = (batch.classificationBaseline as ClassificationBaselineEntry[] | null) ?? [];
+  const baseline = ((batch.classificationBaseline as ClassificationBaselineEntry[] | null) ?? []).filter(
+    (entry) => !opts.baselineScope || opts.baselineScope.has(entry.recordId),
+  );
   for (const entry of baseline) {
     const rec = await tx.itemCostRecord.findUnique({ where: { id: entry.recordId } });
     if (!rec) return { ok: false, limb: "ii", reason: "a record this batch's diff was computed against no longer exists" };
@@ -323,6 +361,98 @@ export async function verifySnapshotLimbs(
     }
   }
   return { ok: true };
+}
+
+/** R4-S1 — the folded-set justification re-check. A model-less row's
+ * MATCHED_* / DATES_ONLY classification is justified only by the
+ * folded set's state at classification time: the code was NOT
+ * folded, so the row could only be the sole ACTIVE sibling's
+ * product. If a second model for that code has since appeared
+ * anywhere in the current universe (this batch's rows + ACTIVE
+ * records + other batches' staged rows, via the N-H2 extras
+ * loader), the code is folded NOW and the stored match is a guess
+ * — the same defect class as N-H1/N-H2, reached through timing
+ * instead of staging order. Returns true exactly when the batch
+ * carries a model-less UNIT row classified MATCHED_CHANGED,
+ * MATCHED_UNCHANGED or DATES_ONLY whose fold-scope key moved
+ * unfolded -> folded between the stored snapshot and a recompute
+ * over the current universe. Model-carrying rows (the H-M1 pin's
+ * shape), folded -> unfolded movement, and divergence on codes the
+ * batch carries no such row for never trip it. A null snapshot
+ * (legacy batch) keeps the existing fallback: no refusal. */
+const MODEL_LESS_MATCHED_CLASSES = new Set(["MATCHED_CHANGED", "MATCHED_UNCHANGED", "DATES_ONLY"]);
+
+export async function foldedSnapshotDivergenceMatters(
+  tx: Tx,
+  batch: PricelistImportBatch,
+): Promise<boolean> {
+  const snapshot = Array.isArray(batch.foldedCodeKeys) ? new Set(batch.foldedCodeKeys as string[]) : null;
+  if (!snapshot) return false;
+  const rows = await tx.pricelistImportRow.findMany({ where: { batchId: batch.id } });
+  const atRiskKeys: string[] = [];
+  for (const row of rows) {
+    if (!MODEL_LESS_MATCHED_CLASSES.has(row.classification)) continue;
+    const components = identityComponentsFor(
+      {
+        distributorPartCode: row.distributorPartCode,
+        normalizedMpn: row.normalizedMpn,
+        model: row.model,
+        configuration: row.configuration,
+        name: row.name,
+        section: row.section,
+        rowClass: (row.rowClass as RowClass | null) ?? null,
+        configKey: row.configKey,
+      },
+      { supplierCode: batch.supplierCode, brand: batch.vendorBrand, profile: null },
+    );
+    if (components.modelKey || components.rowClass !== "unit") continue;
+    const key = foldScopeKeyOf(components);
+    if (!snapshot.has(key)) atRiskKeys.push(key);
+  }
+  if (atRiskKeys.length === 0) return false;
+  const parsedRows: ParsedRow[] = rows
+    .filter((r) => r.rowNumber !== null)
+    .map((r) => ({
+      rowNumber: r.rowNumber!,
+      section: r.section,
+      name: r.name,
+      model: r.model,
+      configuration: r.configuration,
+      distributorPartCode: r.distributorPartCode,
+      dp: r.dp,
+      dpRaw: r.dpRaw,
+      srp: r.srp,
+      checkPrice: r.checkPrice,
+      vatIncluded: r.vatIncluded,
+      vatUnsure: r.vatUnsure,
+      stockRemark: r.stockRemark,
+      orderBasis: r.orderBasis,
+      leadTimeDays: r.leadTimeDays,
+      quoteDate: r.quoteDate,
+      validUntil: r.validUntil,
+      rejected: r.rejectReason,
+      flags: (r.flags as string[] | null) ?? [],
+      unpriced: r.unpriced,
+      rowClass: (r.rowClass as RowClass | null) ?? null,
+      configKey: r.configKey,
+      optionAttach: r.optionAttach,
+      hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
+    }));
+  const allRecords: ExistingRecord[] = (
+    await tx.itemCostRecord.findMany({ where: { status: "ACTIVE" }, include: RECORD_INCLUDE })
+  ).map(toExistingRecord);
+  const foldedExtraComponents = await loadFoldedExtraComponents(tx, batch.vendorBrand, batch.id);
+  const recomputed = foldedCodesForClassification({
+    rows: parsedRows,
+    items: [],
+    brand: batch.vendorBrand,
+    supplierCode: batch.supplierCode,
+    previousRecords: [],
+    otherRecords: [],
+    allRecords,
+    foldedExtraComponents,
+  });
+  return atRiskKeys.some((key) => recomputed.has(key));
 }
 
 /** The record-writing classes that touched no snapshot record sit
@@ -424,7 +554,21 @@ function limbTargetItemId(
   row: PricelistImportRow,
   decision: RowDecision,
   vendorBrand: string,
+  optionResolver?: ((row: PricelistImportRow, decision: RowDecision) => string | null) | null,
 ): string | null {
+  // Phase B (slice P2-O): an option row's create paths resolve by
+  // composed identity among option Items — supplied by the caller,
+  // which owns the identity machinery. The G-2 name-key and MPN
+  // mirrors below are standalone resolution and the §8 fence
+  // forbids them for options. Matched and explicit-attach targets
+  // are phase-independent and fall through to the shared switch.
+  if (row.optionAttach && optionResolver) {
+    if (row.classification === "NEAR_MATCH" && decision.attachToItemId) return decision.attachToItemId;
+    if (row.classification === "CONFLICT" && row.matchedItemId) return row.matchedItemId;
+    if (row.classification === "CANDIDATE" || row.classification === "NEAR_MATCH" || row.classification === "CONFLICT") {
+      return optionResolver(row, decision);
+    }
+  }
   switch (row.classification) {
     case "MATCHED_CHANGED":
       return row.matchedItemId;
@@ -452,12 +596,23 @@ function limbTargetItemId(
  * Intra-batch same-Item sequences are governed, not checked — they
  * execute in row order under the shipped mechanics, the one stated
  * exception to limb (iii)'s recordless reading. */
+export interface ApplyLimbOptions extends SnapshotLimbOptions {
+  /** Phase B (slice P2-O): how an option row's create-path target
+   * resolves for limb (iii) — by composed identity among
+   * option-flagged Items. Supplied by the Phase B apply, which
+   * builds the identity maps; without it, option rows resolve
+   * through the standalone mirrors (never used — every Phase B
+   * verification passes a resolver). */
+  optionTargetResolver?: (row: PricelistImportRow, decision: RowDecision) => string | null;
+}
+
 export async function verifyApplyLimbs(
   tx: Tx,
   batch: PricelistImportBatch,
   decisions: readonly RowDecision[],
+  opts: ApplyLimbOptions = {},
 ): Promise<LimbResult> {
-  const snapshot = await verifySnapshotLimbs(tx, batch);
+  const snapshot = await verifySnapshotLimbs(tx, batch, opts);
   if (!snapshot.ok) return snapshot;
   const rows = await tx.pricelistImportRow.findMany({ where: { batchId: batch.id } });
   const decisionByRow = new Map(decisions.map((d) => [d.rowId, d]));
@@ -467,12 +622,46 @@ export async function verifyApplyLimbs(
     return decision?.action === "apply" && isUntouchedRecordWriting(row);
   });
   if (untouched.length === 0) return { ok: true };
+  // R6-S1: an EXPLICIT attach decision confers limb-(iii) cover for
+  // the target record it names. A gated row (SUGGESTED_MATCH /
+  // NEAR_MATCH with matchedCostRecordId null — the R4-S1/R5-S1 heal
+  // shape) can never enter decidedApplyTouchSet, which keys cover
+  // off a matched record the row does not carry; yet the fence
+  // family exists precisely to route this row's decision to a
+  // person, and the person's attach decision IS the seen decision
+  // for the named Item's pair record — the apply will supersede
+  // exactly that record. Cover is conferred ONLY by that decision:
+  // the attach target must be one of the row's own listed
+  // suggestions / near-matches (the same membership
+  // validateDecisions enforces), and it extends ONLY to that
+  // Item's ACTIVE pair records. No decision, no cover.
+  for (const row of untouched) {
+    if (row.classification !== "SUGGESTED_MATCH" && row.classification !== "NEAR_MATCH") continue;
+    const decision = decisionByRow.get(row.id)!;
+    const attachId = decision.attachToItemId;
+    if (!attachId) continue;
+    const listed = (
+      (row.classification === "SUGGESTED_MATCH" ? row.suggestions : row.nearMatches) as
+        | { itemId: string }[]
+        | null
+    ) ?? [];
+    if (!listed.some((s) => s.itemId === attachId)) continue;
+    const pairRecords = await tx.itemCostRecord.findMany({
+      where: {
+        itemId: attachId,
+        status: "ACTIVE",
+        batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand },
+      },
+      select: { id: true },
+    });
+    for (const r of pairRecords) touchSet.add(r.id);
+  }
   const items = await tx.item.findMany({
     select: { id: true, brand: true, sku: true, name: true, kind: true, unit: true, active: true, createdAt: true },
   });
   for (const row of untouched) {
     const decision = decisionByRow.get(row.id)!;
-    const targetId = limbTargetItemId(items, row, decision, batch.vendorBrand);
+    const targetId = limbTargetItemId(items, row, decision, batch.vendorBrand, opts.optionTargetResolver);
     if (!targetId) continue; // fresh, recordless ground — the blessed path
     const pairRecords = await tx.itemCostRecord.findMany({
       where: {
@@ -614,6 +803,11 @@ function toExistingRecord(rec: {
   supplierCode: string;
   batchId: string;
   normalizedMpn: string;
+  model: string | null;
+  configuration: string | null;
+  rowClass: string | null;
+  distributorPartCode: string | null;
+  createdAt: Date;
   dp: Prisma.Decimal;
   vatIncluded: boolean;
   vatUnsure: boolean;
@@ -622,16 +816,22 @@ function toExistingRecord(rec: {
   leadTimeDays: number | null;
   quoteDate: Date | null;
   validUntil: Date | null;
-  item: { name: string; brand: string | null };
+  item: { name: string; brand: string | null; isOption: boolean };
 }): ExistingRecord {
   return {
     id: rec.id,
     itemId: rec.itemId,
     itemName: rec.item.name,
     itemBrand: rec.item.brand,
+    itemIsOption: rec.item.isOption,
     batchId: rec.batchId,
     supplierCode: rec.supplierCode,
     normalizedMpn: rec.normalizedMpn,
+    model: rec.model,
+    configuration: rec.configuration,
+    rowClass: (rec.rowClass as RowClass | null) ?? null,
+    distributorPartCode: rec.distributorPartCode,
+    createdAt: rec.createdAt,
     dp: rec.dp.toFixed(2),
     vatIncluded: rec.vatIncluded,
     vatUnsure: rec.vatUnsure,
@@ -643,7 +843,7 @@ function toExistingRecord(rec: {
   };
 }
 
-const RECORD_INCLUDE = { item: { select: { name: true, brand: true } } } as const;
+const RECORD_INCLUDE = { item: { select: { name: true, brand: true, isOption: true } } } as const;
 
 export interface ReclassificationResult {
   batchId: string;
@@ -678,9 +878,12 @@ export async function reclassifyBatchInTx(
       rowNumber: r.rowNumber!,
       section: r.section,
       name: r.name,
+      model: r.model,
+      configuration: r.configuration,
       distributorPartCode: r.distributorPartCode,
       dp: r.dp,
       dpRaw: r.dpRaw,
+      srp: r.srp,
       checkPrice: r.checkPrice,
       vatIncluded: r.vatIncluded,
       vatUnsure: r.vatUnsure,
@@ -692,10 +895,25 @@ export async function reclassifyBatchInTx(
       rejected: r.rejectReason,
       flags: (r.flags as string[] | null) ?? [],
       unpriced: r.unpriced,
+      rowClass: (r.rowClass as RowClass | null) ?? null,
+      configKey: r.configKey,
+      optionAttach: r.optionAttach,
+      hiddenRow: ((r.flags as string[] | null) ?? []).includes("row-hidden"),
     }));
 
   const items = await tx.item.findMany({
-    select: { id: true, name: true, brand: true, sku: true, kind: true, unit: true, active: true, createdAt: true },
+    select: {
+      id: true,
+      name: true,
+      brand: true,
+      sku: true,
+      kind: true,
+      unit: true,
+      active: true,
+      createdAt: true,
+      isOption: true,
+      pricelistIdentity: true,
+    },
   });
   const itemActive = new Map(items.map((i) => [i.id, i.active]));
   const predecessor = await latestAppliedBatchOfLineage(tx, batch.supplierCode, batch.vendorBrand, batch.lineageLabel);
@@ -709,14 +927,33 @@ export async function reclassifyBatchInTx(
     })
   ).map(toExistingRecord);
 
-  let classified = classifyRows({
+  // The pair's records (all lineages of this supplier+brand) —
+  // loaded before classification: the identity derivation reads
+  // them, and the re-basing below reuses the same set.
+  const pairRecords: ExistingRecord[] = (
+    await tx.itemCostRecord.findMany({
+      where: { status: "ACTIVE", batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand } },
+      include: RECORD_INCLUDE,
+    })
+  ).map(toExistingRecord);
+
+  // N-H2: staged rows of OTHER batches of this brand (not
+  // REJECTED / not ROLLED_BACK / not RETIRED) feed the folded-set
+  // computation only, exactly as at staging — this batch's own
+  // rows are excluded (they already enter as the input rows above).
+  const foldedExtraComponents = await loadFoldedExtraComponents(tx, batch.vendorBrand, batch.id);
+  const reclassifyInput = {
     rows: parsedRows,
     items,
     brand: batch.vendorBrand,
     supplierCode: batch.supplierCode,
     previousRecords,
     otherRecords,
-  });
+    allRecords: [...previousRecords, ...otherRecords, ...pairRecords],
+    foldedExtraComponents,
+  };
+  let classified = classifyRows(reclassifyInput);
+  const foldedCodeKeys = [...foldedCodesForClassification(reclassifyInput)].sort();
 
   // Re-basing: an untouched record-writing row whose determinable
   // target Item holds the pair's current ACTIVE record re-bases on
@@ -724,19 +961,88 @@ export async function reclassifyBatchInTx(
   // baseline, and proceeds through review on a seen diff. Row-scoped:
   // the batch's REMOVED universe stays lineage-scoped (classifyRows
   // computed it against the predecessor alone).
-  const pairRecords: ExistingRecord[] = (
-    await tx.itemCostRecord.findMany({
-      where: { status: "ACTIVE", batch: { supplierCode: batch.supplierCode, vendorBrand: batch.vendorBrand } },
-      include: RECORD_INCLUDE,
-    })
-  ).map(toExistingRecord);
   const pairRecordByItem = new Map<string, ExistingRecord>();
   for (const rec of pairRecords) {
     if (!pairRecordByItem.has(rec.itemId)) pairRecordByItem.set(rec.itemId, rec);
   }
+  // Co-listing deny data (adjudication delta, 2026-12-22): the
+  // codes of this batch's near-match / suggested alias candidates
+  // and of their target records form a small candidate set; ONE
+  // bounded query loads the staged rows carrying those codes
+  // (brand-wide, batches not REJECTED / ROLLED_BACK / RETIRED —
+  // the folded-universe boundary), grouped by batch in memory.
+  // A code pair that any one staged batch lists as separate line
+  // items is co-listed. This batch's own rows are added explicitly
+  // so its population counts whatever its status. No per-row query.
+  const candidateCodes = new Set<string>();
+  const codeOfRow = (r: ClassifiedRow): string | null =>
+    r.normalizedMpn ?? (r.distributorPartCode ? normalizeMpn(r.distributorPartCode) : null);
+  const codeOfRecord = (r: ExistingRecord): string | null =>
+    r.normalizedMpn ?? (r.distributorPartCode ? normalizeMpn(r.distributorPartCode) : null);
+  for (const row of classified) {
+    if (row.classification !== "NEAR_MATCH" && row.classification !== "SUGGESTED_MATCH") continue;
+    const rc = codeOfRow(row);
+    if (rc) candidateCodes.add(rc);
+    const targetIds =
+      row.classification === "NEAR_MATCH" ? row.nearMatches.map((n) => n.itemId) : row.suggestions.map((sg) => sg.itemId);
+    for (const id of targetIds) {
+      const rec = pairRecordByItem.get(id);
+      const code = rec ? codeOfRecord(rec) : null;
+      if (code) candidateCodes.add(code);
+    }
+  }
+  let coListedByCode = new Map<string, Set<string>>();
+  if (candidateCodes.size > 0) {
+    const staged = await tx.pricelistImportRow.findMany({
+      where: {
+        batch: { vendorBrand: batch.vendorBrand, status: { notIn: ["REJECTED", "ROLLED_BACK", "RETIRED"] } },
+        normalizedMpn: { in: [...candidateCodes] },
+        // Only genuine line items count as co-listing: synthetic
+        // REMOVED rows (rowNumber null) carry the removed record
+        // code inside the removing batch and would falsely
+        // co-list every alias pair with its own target.
+        rowNumber: { not: null },
+      },
+      select: { batchId: true, normalizedMpn: true, distributorPartCode: true },
+    });
+    const grouping: { batchId: string; code: string | null }[] = staged.map((r) => ({
+      batchId: r.batchId,
+      code: r.normalizedMpn ?? (r.distributorPartCode ? normalizeMpn(r.distributorPartCode) : null),
+    }));
+    for (const r of parsedRows) {
+      grouping.push({ batchId: batch.id, code: r.distributorPartCode ? normalizeMpn(r.distributorPartCode) : null });
+    }
+    coListedByCode = coListedCodesByCode(grouping);
+  }
+
   let rebasedRowCount = 0;
+  const foldedSet = new Set(foldedCodeKeys);
   classified = classified.map((row) => {
     if (row.matchedCostRecordId) return row;
+    // R5-S1 (generalising R4-S1): a model-less unit row on a folded
+    // code is never re-based onto any record, whatever its fresh
+    // classification. The classification pass's verdict for such a
+    // row is honest — the row cannot be told apart from the folded
+    // sibling, so re-basing it onto the sole pair record would
+    // re-create the silent match the folded guard exists to
+    // prevent. R4-S1 exempted only the NEAR_MATCH limb, but the
+    // same row can instead classify SUGGESTED_MATCH when its
+    // composed name (name + config suffix, no model scoped in)
+    // exactly hits the sibling Item's name, and the SUGGESTED_MATCH
+    // limb would then re-base it onto that sibling's record. The
+    // gate therefore sits on the whole map entry, before the
+    // per-classification limb dispatch: the row keeps its fresh
+    // classification (and its null matched ids) for a person's
+    // attach decision at review.
+    const components = identityComponentsFor(row, {
+      supplierCode: batch.supplierCode,
+      brand: batch.vendorBrand,
+      profile: null,
+    });
+    if (!components.modelKey && components.rowClass === "unit" && foldedSet.has(foldScopeKeyOf(components))) {
+      return row;
+    }
+    const rowFolded = foldedSet.has(foldScopeKeyOf(components));
     let targetItemIds: (string | null)[] = [];
     if (row.classification === "MATCHED_CHANGED" || row.classification === "CONFLICT") {
       targetItemIds = [row.matchedItemId];
@@ -750,7 +1056,35 @@ export async function reclassifyBatchInTx(
     for (const itemId of targetItemIds) {
       if (!itemId) continue;
       const record = pairRecordByItem.get(itemId);
-      if (record) {
+      // The folded-code model deny (P4 follow-up, 2026-12-22): a
+      // target record that is the row's folded SIBLING (same code,
+      // provably different unit model — 7230C008AA at 4135 against
+      // the 4125 record) is never a re-base target on ANY limb: the
+      // row keeps its fresh classification for a person's decision
+      // instead of writing its price onto the sibling's record.
+      if (record && provablyDifferentModel(row, record, rowFolded)) continue;
+      // P4 adjudication gate: a NEAR_MATCH row re-bases only onto a
+      // record that is its own product (same code, or the
+      // adjudicated alias shape — nearMatchRebaseAllowed). A
+      // different-code near-match is a DISTINCT product: the row
+      // keeps its NEAR_MATCH class (and its null matched ids) and
+      // flows to create/match its own Item at apply, instead of
+      // writing its price onto the near-match Item's record.
+      const coListedForRow = codeOfRow(row) ? coListedByCode.get(codeOfRow(row)!) : undefined;
+      let gateOk = true;
+      if (record && row.classification === "NEAR_MATCH") {
+        gateOk = nearMatchRebaseAllowed(row, record, coListedForRow, rowFolded);
+      } else if (record && row.classification === "SUGGESTED_MATCH") {
+        // Narrow co-listing extension: an identical-name suggestion
+        // that is exactly an alias-shape pair (it would pass the
+        // alias limb on shape alone) loses the AUTOMATIC re-base
+        // when co-listing flips the alias verdict — the NPG pairs
+        // carry identical names, so without this the suggested limb
+        // would re-base them around the near-match gate. Every
+        // other suggested re-base is unchanged.
+        gateOk = !(nearMatchRebaseAllowed(row, record, undefined, rowFolded) && !nearMatchRebaseAllowed(row, record, coListedForRow, rowFolded));
+      }
+      if (record && gateOk) {
         rebasedRowCount += 1;
         const rebased = rebaseRowOntoRecord(row, record);
         return { ...rebased, matchedItemActive: itemActive.get(record.itemId) ?? rebased.matchedItemActive };
@@ -785,10 +1119,13 @@ export async function reclassifyBatchInTx(
     rowNumber: row.rowNumber,
     section: row.section,
     name: row.name,
+    model: row.model,
+    configuration: row.configuration,
     distributorPartCode: row.distributorPartCode,
     normalizedMpn: row.normalizedMpn,
     dp: row.dp,
     dpRaw: row.dpRaw,
+    srp: row.srp,
     checkPrice: row.checkPrice,
     vatIncluded: row.vatIncluded,
     vatUnsure: row.vatUnsure,
@@ -798,6 +1135,9 @@ export async function reclassifyBatchInTx(
     quoteDate: row.quoteDate,
     validUntil: row.validUntil,
     unpriced: row.unpriced,
+    rowClass: row.rowClass,
+    configKey: row.configKey,
+    optionAttach: row.optionAttach,
     classification: row.classification,
     // An update must CLEAR a Json field the new classification no
     // longer carries (undefined would leave the old value standing).
@@ -861,6 +1201,7 @@ export async function reclassifyBatchInTx(
       classificationPredecessorId: predecessor?.id ?? null,
       classificationBaseline: baseline as unknown as Prisma.InputJsonValue,
       classificationStale: false,
+      foldedCodeKeys,
     },
   });
   await writeAudit(tx, {

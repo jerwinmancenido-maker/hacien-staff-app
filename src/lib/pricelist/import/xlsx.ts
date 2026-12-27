@@ -147,6 +147,11 @@ export interface SheetInfo {
    * resolve; a broken entry elsewhere in the workbook is not this
    * import's problem (panel fix round). */
   path: string | null;
+  /** The sheet's visibility as the workbook declares it ("visible",
+   * "hidden" or "veryHidden"; parser v2 §3.5). A hidden sheet is
+   * real data a person chose to conceal in the file — staging one
+   * is an explicit, confirmed act, never a default. */
+  state: string;
 }
 
 /** Every sheet the workbook declares, in workbook order, with the zip
@@ -174,6 +179,7 @@ export function listSheets(buf: Buffer, limits: PricelistImportLimits): SheetInf
     sheets.push({
       name: unescapeXml(attrs.get("name") ?? ""),
       path: trimmed ? (trimmed.startsWith("xl/") ? trimmed : `xl/${trimmed}`) : null,
+      state: attrs.get("state") ?? "visible",
     });
   }
   if (!sheets.length) throw new PricelistRuleError("That XLSX file's workbook names no sheet.");
@@ -247,13 +253,47 @@ export interface ReadSheetOptions {
   extraRowSlack?: number;
 }
 
+/** One merged range, in GRID coordinates (0-based, inclusive): the
+ * anchor cell is (top, left); every other cell in the range is
+ * covered by it. Only ranges whose anchor row was emitted appear —
+ * a merge over rows the reader never emitted can carry nothing the
+ * parser could use. Capped in count like every other file-supplied
+ * shape in this reader. */
+export interface GridMerge {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+}
+
 export interface SheetGrid {
   /** The name of the sheet that was read (real, unescaped form). */
   sheetName: string;
+  /** The sheet's declared visibility ("visible" | "hidden" |
+   * "veryHidden") — parser v2 §3.5. */
+  sheetState: string;
   /** Cell text by row. In document order by default; aligned to
    * sheet row numbers (index = sheet row − 1, skipped rows empty)
    * when the caller asked for alignment. */
   rows: string[][];
+  /** Per grid row: the source row was hidden in the sheet
+   * (parser v2 §3.5 — hidden rows are staged, but flagged, never
+   * silently). Parallel to `rows`. */
+  rowHidden: boolean[];
+  /** Merged ranges in grid coordinates (parser v2 §3.6). */
+  merges: GridMerge[];
+}
+
+/** "B12:B13" / "B12" → sheet coordinates (row 1-based, col 0-based). */
+function parseMergeRef(ref: string): { top: number; left: number; bottom: number; right: number } | null {
+  const m = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(ref);
+  if (!m) return null;
+  const top = Number(m[2]);
+  const left = columnIndex(m[1]!);
+  const bottom = m[4] !== undefined ? Number(m[4]) : top;
+  const right = m[3] !== undefined ? columnIndex(m[3]) : left;
+  if (!Number.isInteger(top) || !Number.isInteger(bottom) || top < 1 || bottom < top) return null;
+  return { top, left, bottom, right };
 }
 
 /**
@@ -276,11 +316,20 @@ export function readSheet(buf: Buffer, limits: PricelistImportLimits, options: R
   const slack = Math.min(limits.maxRows, Math.max(0, Math.floor(options.extraRowSlack ?? 0)));
   const maxAddress = limits.maxRows + 1 + (align ? slack : 0);
   const rows: string[][] = [];
+  const rowHidden: boolean[] = [];
+  /** The sheet row number each emitted grid row came from, in
+   * emission order — the bridge that lets merged ranges (declared
+   * in sheet coordinates) be re-expressed in grid coordinates in
+   * both grid shapes. */
+  const emittedSheetRows: number[] = [];
   let lastNumber = 0;
   for (const rowMatch of sheet.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>|<row\b[^>]*\/>/g)) {
     const inner = rowMatch[1] ?? "";
     const openTag = rowMatch[0].slice(0, rowMatch[0].indexOf(">") + 1);
-    const rowRef = attrsOf(openTag).get("r");
+    const rowAttrs = attrsOf(openTag);
+    const rowRef = rowAttrs.get("r");
+    const hiddenAttr = rowAttrs.get("hidden");
+    const isHidden = hiddenAttr === "1" || hiddenAttr === "true";
     // The row's own address is file-supplied too: a sheet addressing a
     // row past the row limit is refused before anything is built from
     // it (the same bound-before-materialise rule as the cell guard).
@@ -301,7 +350,10 @@ export function readSheet(buf: Buffer, limits: PricelistImportLimits, options: R
           `That XLSX file addresses row ${rowNumber} — over the import limit of ${limits.maxRows + slack} rows.`,
         );
       }
-      while (rows.length < rowNumber - 1) rows.push([]);
+      while (rows.length < rowNumber - 1) {
+        rows.push([]);
+        rowHidden.push(false);
+      }
       lastNumber = rowNumber;
     } else if (rowRef !== undefined) {
       const addressed = Number(rowRef);
@@ -352,10 +404,60 @@ export function readSheet(buf: Buffer, limits: PricelistImportLimits, options: R
       }
       cells[col] = value;
     }
-    if (align) rows[rowNumber - 1] = cells;
-    else rows.push(cells);
+    if (align) {
+      rows[rowNumber - 1] = cells;
+      rowHidden[rowNumber - 1] = isHidden;
+      emittedSheetRows[rowNumber - 1] = rowNumber;
+    } else {
+      // Document order: track the sheet number this emitted row
+      // came from (its r when sane, else the running sequence) so
+      // merged ranges can be mapped onto the grid afterwards.
+      let sheetRow = lastNumber + 1;
+      if (rowRef !== undefined) {
+        const addressed = Number(rowRef);
+        if (Number.isInteger(addressed) && addressed > lastNumber) sheetRow = addressed;
+      }
+      lastNumber = sheetRow;
+      rows.push(cells);
+      rowHidden.push(isHidden);
+      emittedSheetRows.push(sheetRow);
+    }
   }
-  return { sheetName: chosen.name, rows };
+  // Merged ranges (parser v2 §3.6), re-expressed in grid
+  // coordinates. A merge is recorded only when its anchor row was
+  // emitted and its columns fall inside the reader's own column
+  // bound — a merge can never materialise a cell, so an out-of-grid
+  // range is simply not the parser's business. The count is capped
+  // like every other file-supplied shape here.
+  const merges: GridMerge[] = [];
+  const gridIndexBySheetRow = new Map<number, number>();
+  emittedSheetRows.forEach((sheetRow, gridIndex) => {
+    if (!gridIndexBySheetRow.has(sheetRow)) gridIndexBySheetRow.set(sheetRow, gridIndex);
+  });
+  for (const mergeMatch of sheet.matchAll(/<mergeCell\b[^>]*>/g)) {
+    if (merges.length >= 4096) break;
+    const ref = attrsOf(mergeMatch[0]).get("ref");
+    if (!ref) continue;
+    const range = parseMergeRef(ref);
+    if (!range) continue;
+    if (range.left >= limits.maxColumns) continue;
+    const top = gridIndexBySheetRow.get(range.top);
+    if (top === undefined) continue;
+    // The covered end of the range in grid terms: the last emitted
+    // row whose sheet number falls inside the range (a covered row
+    // the file never emitted carries nothing to continue).
+    let bottom = top;
+    for (const [sheetRow, gridIndex] of gridIndexBySheetRow) {
+      if (sheetRow > range.top && sheetRow <= range.bottom && gridIndex > bottom) bottom = gridIndex;
+    }
+    merges.push({
+      top,
+      left: range.left,
+      bottom,
+      right: Math.min(range.right, limits.maxColumns - 1),
+    });
+  }
+  return { sheetName: chosen.name, sheetState: chosen.state, rows, rowHidden, merges };
 }
 
 /** The first worksheet as a grid of cell text (the original reader

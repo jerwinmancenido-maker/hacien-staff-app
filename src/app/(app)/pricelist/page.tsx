@@ -25,6 +25,7 @@ const STATUS_LABELS: Record<string, string> = {
   REVIEWED: "Reviewed",
   APPLIED: "Applied",
   ROLLED_BACK: "Rolled back",
+  RETIRED: "Retired",
 };
 
 export default async function PricelistPage({
