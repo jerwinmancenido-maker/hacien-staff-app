@@ -6,6 +6,36 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 35 — Pricelist Operator Door (2026-12-28)
+
+Status: LIVE — deployed 2026-12-28 under Jerwin's delegated go for this release ("R35 go" plus "or you do it", main chat, 2026-12-27 ~18:26 PHT; Marco executed the release end to end). This release is the means to complete the P4 live pass Jerwin approved: the pricelist apply/retire services shipped in Release 34 without any screen caller, which halted the pass at its apply step; this door is how the pass resumes at Step 3.
+Deployed head: f18fd171c51153b1fd01ba3980c2c2da7a6b5ce1 (PR #594, merge commit c4cfe11ae1312422f76c3521113f904a5ee5d2e7).
+Deploy completed: 2026-12-28 00:03 PHT (build completed; served proof immediately after).
+Hostinger build: 01a2b83c-d656-7522-a75b-fa20a80adda6 (state completed; build script live:build — no migrations in this release).
+Archive: hsa-f18fd171-20261228.zip (46,274,216 bytes, sha256 23ddeafcf4b0519ba511f9b2bc1da5f401e3086a44bbc4e7d27c8eb83e8e21bd).
+Backup: u981195404_7Yzwf-pre-r35-2026-12-27.sql.gz (238,252 bytes gzipped, sha256 10030cb2eb5726611fbeb26df4e59eb2d4b0b99d40680f50116d6e42f565ce1c), the pre-Release-35 export of the live database taken before the deploy (phpMyAdmin export route), proven before use (gzip integrity with an exact byte-count round-trip, 88 CREATE TABLEs — the full post-R34 table set).
+Gate at the exact deployed head f18fd171: install 0 · scen-DB migrate deploy 0 · typecheck 0 · build 0 · lint 0 · tests 5,147 passed / 4 failed / 1 skipped (5,152; files 513 passed / 2 failed / 1 skipped of 516). All 4 failures are the known load-flake families under full-suite load: 3 in tests/db/store-catalogue-pr2.db.test.ts (Prisma transaction timeout, 5001 ms against the 5000 ms limit) and 1 in tests/db/money-batch2.db.test.ts (document-number collision family). Scoped re-runs of both files at the same head on a proven-clean dedicated test DB passed in full (store-catalogue-pr2 20/20; the two-file scoped run green, exit 0), so the gate stands green. GitHub CodeQL and Analyze green at the head.
+Reviews at the head: the governing plan (pricelist-operator-door-plan-2026-12-27, rev 5) closed its special review CLEAR before the build. Cold review of the built diff: CLEAR with 3 Minors. Scenario hunt: 1 Major (S-14 — a recorded Phase B review could be silently replaced by a second review submit, because reviewBatchPhaseB has no existing-review check and the batch status does not move on a Phase B review); the fix round closed it door-side (the operate actions refuse a Phase B preview/review whenever a Phase B review already stands in the journal, before any service call) and folded in two Minors (the batch-list Operate link is now shown only to manage_settings users, per plan §3.1; the operate page now judges a recorded review segment by the same entry-level validation as the apply guard, so a malformed journal segment renders as no readable review record instead of wrong counts or a throw). Delta cold review and delta scenario hunt of the fix: both CLEAR. One residual is recorded honestly: two truly simultaneous Phase B review submits could still both pass the door-side read before either writes (last writer wins; no data is harmed — a review writes no catalogue data, and the Apply B confirmation re-reads the journal and re-displays the standing digest and counts before anything can apply). Closing that window fully needs a service-side check inside reviewBatchPhaseB, which the plan's no-service-change fence kept out of this release; it is a noted item for a later build. A one-line test-census fix (the new operate route added to the p2f route census as exempt, inheriting the pricelist skeleton) was verified by its scoped run (5/5).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed; the root path redirects to /login (307); the leads gateway submissions endpoint without a key returns 401; the new operate page refuses an unauthenticated hit (307 to /login). Post-deploy live read-back: pricelist batches STAGED 58 / RETIRED 8 — the P4 halt state unchanged by the deploy. Not smoke-tested: any post-login page — the desk holds no live credentials — so the operate screens are proven by the gate, the panel reviews and the seeded state tests, and the sidebar release line (Release 35, in the authenticated layout) is proven by the archive itself, which was verified to carry APP_RELEASE = 35 before upload.
+Rollback: redeploy archive hsa-b54497ea-20261227.zip (Release 34, build 01a2b6e6-8298-7bce-9edf-02d7b0f4c5e0) with the pre-R35 backup above as the data floor. This release carries NO migration and no data change, so an archive redeploy rolls the app back cleanly; one named consequence from the plan: a batch left REVIEWED at rollback loses its only apply path until the door is redeployed.
+PRs: #594 (the operator door, the APP_RELEASE → 35 bump with its companion test pins, and the route-census fix).
+Migration: NO.
+
+### Added
+- The pricelist operator door: a per-batch Operate page (/pricelist/[batchId]/operate, admins with manage_settings only) that loads a proven decision-set file, previews it through the apply service's own dry run (service digest and counts shown in full), records the review, and applies it — for Phase A and for Phase B in the services' own order (a Phase B review is recorded while the list is STAGED or REVIEWED; Phase B applies only after Phase A). The page also carries the missing Retire action for STAGED batches and a read-only journal report on applied batches, with unresolved Phase B links named in full.
+- A pure decision-file validator (src/lib/pricelist/decision-file.ts): file rails (a real file, non-empty, at most 1 MB, .json) and entry-level shape checks before any service call; the services' own validation refusals surface verbatim.
+
+### Changed
+- APP_RELEASE 34 → 35.
+- The batch list shows the Operate link only on STAGED, REVIEWED and APPLIED batches, and only to users with manage_settings.
+
+### Fixed
+- A recorded Phase B review can no longer be replaced through the door (see Reviews above).
+- The operate page no longer renders counts or an Apply button from a malformed journal review segment, and cannot throw on one.
+
+### Removed
+- Nothing.
+
 ## Release 34 — Full pricelist stack (parser v2, composed identity, Phase-B options, retire/rollback acts) + P4 guards (2026-12-27)
 
 Status: LIVE — deployed 2026-12-27 on Jerwin's go ("full stack go", ERP lane, 2026-12-27 ~14:22 PHT). The P4 data pass runs in the same window after this deploy, under the amended decision set (904 applies; NPG-71/73 held out pending the distributor key).
