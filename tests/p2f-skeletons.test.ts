@@ -128,6 +128,7 @@ const EXEMPT: Record<string, string> = {
   "leads/[id]": "record page — inherits the leads skeleton",
   "pricelist/[batchId]/confirm": "review form — inherits the pricelist skeleton",
   "pricelist/[batchId]/restore": "review list — inherits the pricelist skeleton",
+  "pricelist/[batchId]/operate": "operator door — inherits the pricelist skeleton",
   "supplier-pos": "redirect stub to /purchase-orders",
   "suppliers/[id]": "record page — inherits the suppliers skeleton",
   "suppliers/new": "create form — inherits the suppliers skeleton",
