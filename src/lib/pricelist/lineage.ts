@@ -30,7 +30,7 @@
 // preview digests and the coverage display).
 
 import { createHash } from "node:crypto";
-import { Prisma, type PricelistImportBatch, type PricelistImportRow } from "@prisma/client";
+import { Prisma, type Item, type PricelistImportBatch, type PricelistImportRow } from "@prisma/client";
 import { writeAudit } from "../audit";
 import { db, type Tx } from "../db";
 import { can } from "../permissions";
@@ -51,8 +51,9 @@ import {
 } from "./import/match";
 import type { ParsedRow } from "./import/parse";
 import { loadFoldedExtraComponents } from "./import/folded-universe";
-import { foldScopeKeyOf, identityComponentsFor } from "./import/identity";
+import { composeItemName, finalKeyOf, foldScopeKeyOf, identityComponentsFor, modelKeyScopedIn } from "./import/identity";
 import { lockPairBatchRows } from "./pair-lock";
+import { brandInScope, composeApplyIdentities, type ApplyIdentityContext } from "./identity-context";
 import type { PricelistActor } from "./designations";
 import { setReviewFlag } from "./review-flag";
 import { lockCatalogueEntry, stampCatalogueChange } from "../store-catalogue/stamp";
@@ -497,96 +498,117 @@ export function decidedApplyTouchSet(
   return touch;
 }
 
-interface LimbTargetItem {
-  id: string;
-  brand: string | null;
-  sku: string | null;
-  name: string;
-  kind: string;
-  unit: string;
-  active: boolean;
-  createdAt: Date;
-}
+/** The limb-(iii) target resolver: resolves a row to the Item
+ * APPLY will resolve it to, through the SAME composed-identity
+ * rules apply uses — the shared context from ./identity-context
+ * (composeApplyIdentities), never a standalone mirror. Two paths
+ * once drifted from apply and are now composed here:
+ *  - an in-batch CONFLICT winner resolves by composed final
+ *    identity (finalKeyOf over the row's and each Item's composed
+ *    identities), so the winner is checked against ITS OWN
+ *    variant's product, never a sibling sharing its part code;
+ *  - a CANDIDATE / create decision's G-2 target is keyed by the
+ *    COMPOSED Item name (row name plus the model/configuration
+ *    discriminator — composeItemName with the row's effective
+ *    configuration), not the raw row name, and a discriminated
+ *    row attaches only to a hit carrying the SAME discriminator,
+ *    exactly as apply's resolveOrCreateItem guards it. */
+class LimbTargetResolver {
+  constructor(
+    private readonly items: readonly Item[],
+    private readonly batch: PricelistImportBatch,
+    private readonly ctx: ApplyIdentityContext,
+  ) {}
 
-/** G-2's pre-create exact match, mirrored for limb (iii): the Item a
- * create decision resolves to (ACTIVE Items, the §1 name+kind+unit
- * key), or null when it creates a fresh Item on recordless ground. */
-function g2Resolution(
-  items: readonly LimbTargetItem[],
-  row: PricelistImportRow,
-  decision: RowDecision,
-  fallbackName: string | null,
-): LimbTargetItem | null {
-  const create = decision.createItem;
-  if (!create) return null;
-  const name = (create.name ?? fallbackName ?? "").trim();
-  if (!name) return null;
-  const key = catalogMatchKey(name, create.kind ?? "GOODS", create.unit.trim());
-  const hits = items
-    .filter((it) => it.active && catalogMatchKey(it.name, it.kind, it.unit) === key)
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-  return hits[0] ?? null;
-}
-
-/** The shipped conflict resolution, mirrored for limb (iii): the
- * brand-scoped normalised-MPN match over ALL Items. */
-function conflictResolution(
-  items: readonly LimbTargetItem[],
-  row: PricelistImportRow,
-  vendorBrand: string,
-): LimbTargetItem | null {
-  if (!row.normalizedMpn) return null;
-  const hits = items
-    .filter((it) => {
-      if (!it.sku) return false;
-      const brandOk = !it.brand || !vendorBrand || normalizeCatalogText(it.brand) === normalizeCatalogText(vendorBrand);
-      return brandOk && normalizeMpn(it.sku) === row.normalizedMpn;
-    })
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-  return hits[0] ?? null;
-}
-
-/** The Item an untouched record-writing row resolves to at apply
- * time, through the shipped resolution — or null when it resolves
- * to fresh, recordless ground (the blessed create path). */
-function limbTargetItemId(
-  items: readonly LimbTargetItem[],
-  row: PricelistImportRow,
-  decision: RowDecision,
-  vendorBrand: string,
-  optionResolver?: ((row: PricelistImportRow, decision: RowDecision) => string | null) | null,
-): string | null {
-  // Phase B (slice P2-O): an option row's create paths resolve by
-  // composed identity among option Items — supplied by the caller,
-  // which owns the identity machinery. The G-2 name-key and MPN
-  // mirrors below are standalone resolution and the §8 fence
-  // forbids them for options. Matched and explicit-attach targets
-  // are phase-independent and fall through to the shared switch.
-  if (row.optionAttach && optionResolver) {
-    if (row.classification === "NEAR_MATCH" && decision.attachToItemId) return decision.attachToItemId;
-    if (row.classification === "CONFLICT" && row.matchedItemId) return row.matchedItemId;
-    if (row.classification === "CANDIDATE" || row.classification === "NEAR_MATCH" || row.classification === "CONFLICT") {
-      return optionResolver(row, decision);
-    }
+  private byCreation(a: Item, b: Item): number {
+    return a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
   }
-  switch (row.classification) {
-    case "MATCHED_CHANGED":
-      return row.matchedItemId;
-    case "SUGGESTED_MATCH":
-      return decision.attachToItemId ?? null;
-    case "NEAR_MATCH":
-      if (decision.attachToItemId) return decision.attachToItemId;
-      return g2Resolution(items, row, decision, row.name)?.id ?? null;
-    case "CANDIDATE":
-      return g2Resolution(items, row, decision, row.name)?.id ?? null;
-    case "CONFLICT": {
-      if (row.matchedItemId) return row.matchedItemId;
-      const byMpn = conflictResolution(items, row, vendorBrand);
-      if (byMpn) return byMpn.id;
-      return g2Resolution(items, row, decision, row.name)?.id ?? null;
+
+  /** G-2's pre-create exact match, as apply performs it: the Item
+   * a create decision resolves to (ACTIVE, non-option Items, the
+   * §1 name+kind+unit key over the COMPOSED name), or null when it
+   * creates a fresh Item on recordless ground. */
+  private g2Resolution(row: PricelistImportRow, decision: RowDecision): Item | null {
+    const create = decision.createItem;
+    if (!create) return null;
+    const identity = this.ctx.identityOfRow(row);
+    const name = create.name
+      ? create.name.trim()
+      : composeItemName(identity, this.ctx.foldedCodes, row.name, this.ctx.effectiveConfigurationOf(row));
+    if (!name) return null;
+    const key = catalogMatchKey(name, create.kind ?? "GOODS", create.unit.trim());
+    const hits = this.items
+      .filter((it) => it.active && !it.isOption && catalogMatchKey(it.name, it.kind, it.unit) === key)
+      .sort((a, b) => this.byCreation(a, b));
+    const rowDiscriminated = identity.configKey !== "" || modelKeyScopedIn(identity, this.ctx.foldedCodes);
+    const attachable = hits.filter((hit) => {
+      if (!rowDiscriminated) return true;
+      const hitIdentity = this.ctx.itemIdentityById.get(hit.id);
+      if (!hitIdentity) return true;
+      return hitIdentity.configKey === identity.configKey && hitIdentity.modelKey === identity.modelKey;
+    });
+    return attachable[0] ?? null;
+  }
+
+  /** Apply's in-batch CONFLICT resolution: the composed
+   * final-identity match over ALL Items in the batch's brand
+   * scope, so the winner lands on its own variant's product. */
+  private conflictResolution(row: PricelistImportRow): Item | null {
+    const fKey = finalKeyOf(this.ctx.identityOfRow(row), this.ctx.foldedCodes);
+    const hits = this.items
+      .filter(
+        (it) =>
+          !it.isOption &&
+          brandInScope(it.brand, this.batch.vendorBrand) &&
+          this.ctx.itemIdentityById.get(it.id) !== undefined &&
+          finalKeyOf(this.ctx.itemIdentityById.get(it.id)!, this.ctx.foldedCodes) === fKey,
+      )
+      .sort((a, b) => this.byCreation(a, b));
+    return hits[0] ?? null;
+  }
+
+  /** The Item an untouched record-writing row resolves to at apply
+   * time, through apply's own resolution — or null when it
+   * resolves to fresh, recordless ground (the blessed create
+   * path). */
+  resolve(
+    row: PricelistImportRow,
+    decision: RowDecision,
+    optionResolver?: ((row: PricelistImportRow, decision: RowDecision) => string | null) | null,
+  ): string | null {
+    // Phase B (slice P2-O): an option row's create paths resolve by
+    // composed identity among option Items — supplied by the caller,
+    // which owns the identity machinery. The G-2 name-key and
+    // composed-identity mirrors below are standalone resolution and
+    // the §8 fence forbids them for options. Matched and
+    // explicit-attach targets are phase-independent and fall
+    // through to the shared switch.
+    if (row.optionAttach && optionResolver) {
+      if (row.classification === "NEAR_MATCH" && decision.attachToItemId) return decision.attachToItemId;
+      if (row.classification === "CONFLICT" && row.matchedItemId) return row.matchedItemId;
+      if (row.classification === "CANDIDATE" || row.classification === "NEAR_MATCH" || row.classification === "CONFLICT") {
+        return optionResolver(row, decision);
+      }
     }
-    default:
-      return null;
+    switch (row.classification) {
+      case "MATCHED_CHANGED":
+        return row.matchedItemId;
+      case "SUGGESTED_MATCH":
+        return decision.attachToItemId ?? null;
+      case "NEAR_MATCH":
+        if (decision.attachToItemId) return decision.attachToItemId;
+        return this.g2Resolution(row, decision)?.id ?? null;
+      case "CANDIDATE":
+        return this.g2Resolution(row, decision)?.id ?? null;
+      case "CONFLICT": {
+        if (row.matchedItemId) return row.matchedItemId;
+        const byIdentity = this.conflictResolution(row);
+        if (byIdentity) return byIdentity.id;
+        return this.g2Resolution(row, decision)?.id ?? null;
+      }
+      default:
+        return null;
+    }
   }
 }
 
@@ -656,12 +678,11 @@ export async function verifyApplyLimbs(
     });
     for (const r of pairRecords) touchSet.add(r.id);
   }
-  const items = await tx.item.findMany({
-    select: { id: true, brand: true, sku: true, name: true, kind: true, unit: true, active: true, createdAt: true },
-  });
+  const items = await tx.item.findMany();
+  const targetResolver = new LimbTargetResolver(items, batch, await composeApplyIdentities(tx, batch, items));
   for (const row of untouched) {
     const decision = decisionByRow.get(row.id)!;
-    const targetId = limbTargetItemId(items, row, decision, batch.vendorBrand, opts.optionTargetResolver);
+    const targetId = targetResolver.resolve(row, decision, opts.optionTargetResolver);
     if (!targetId) continue; // fresh, recordless ground — the blessed path
     const pairRecords = await tx.itemCostRecord.findMany({
       where: {
