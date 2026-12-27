@@ -1,12 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { changePasswordSchema, newPasswordSchema, verifyPassword } from "@/lib/auth/password";
-import { checkLoginRateLimit, passwordChangeAttemptEmail, TOO_MANY_TRIES } from "@/lib/auth/rate-limit";
+import { checkLoginRateLimit, claimResetRequest, isReservedKey, passwordChangeAttemptEmail, TOO_MANY_TRIES } from "@/lib/auth/rate-limit";
 import { createSession, currentTokenHash, destroyCurrentSession, idleRemainingMs as readIdleRemainingMs } from "@/lib/auth/session";
-import { decryptTotpSecret, verifyTotpCode } from "@/lib/auth/totp";
+import { decryptTotpSecret, matchTotpStep } from "@/lib/auth/totp";
+import { claimTotpStep } from "@/lib/auth/totp-claim";
 import { clearPendingCookie, readPending, setPendingCookie } from "@/lib/auth/two-factor";
 import { getCurrentUser, requestMeta } from "@/lib/auth/current-user";
 import { UserRuleError, changePassword, requestPasswordReset, setPasswordWithToken } from "@/lib/services/users";
@@ -27,6 +29,11 @@ export async function signIn(_prev: FormState, form: FormData): Promise<FormStat
       },
     };
   }
+
+  // "rst:" / "pwd:" are rate-limit keys, never real emails. Refuse them
+  // before anything is recorded, so a failed login can't fill another
+  // address's reset or password-change counter (Duet audit 2026-12-27).
+  if (isReservedKey(email)) return { values, message: WRONG_CREDENTIALS };
 
   const { ip, userAgent } = await requestMeta();
   if (await checkLoginRateLimit(db, email, ip)) return { values, message: TOO_MANY_TRIES };
@@ -91,12 +98,23 @@ export async function verifyTwoFactor(_prev: FormState, form: FormData): Promise
   } catch {
     return { message: "Two-step sign-in is not set up correctly. Ask an Admin to reset it." };
   }
-  if (!verifyTotpCode(secret, code)) {
+  // N6 (Duet audit 2026-12-27): a code is accepted once. Match its 30-second
+  // step, then claim the step with a conditional update that succeeds only
+  // while the stored step is empty or older, so a replayed code (or two
+  // parallel submits of the same code) is refused.
+  const step = matchTotpStep(secret, code);
+  const claimed = step != null && (await claimTotpStep(db, user.id, step));
+  if (!claimed) {
+    const reused = step != null;
     await db.$transaction(async (tx) => {
       await tx.loginAttempt.create({ data: { email: user.email, ip, success: false } });
-      await writeAudit(tx, { userId: user.id, entityType: "Session", entityId: user.id, action: "login_failed", after: { email: user.email, reason: "wrong two-step code" }, ip, diff: false });
+      await writeAudit(tx, { userId: user.id, entityType: "Session", entityId: user.id, action: "login_failed", after: { email: user.email, reason: reused ? "reused two-step code" : "wrong two-step code" }, ip, diff: false });
     });
-    return { message: "That code is not right. Try the current code from your authenticator app." };
+    return {
+      message: reused
+        ? "That code was already used. Wait for the next code in your authenticator app."
+        : "That code is not right. Try the current code from your authenticator app.",
+    };
   }
   await db.$transaction(async (tx) => {
     await writeAudit(tx, { userId: user.id, entityType: "Session", entityId: user.id, action: "login", ip, diff: false });
@@ -119,12 +137,21 @@ export async function idleRemainingMs(): Promise<number> {
 export async function forgotPassword(_prev: FormState, form: FormData): Promise<FormState> {
   const email = str(form, "email").trim().toLowerCase();
   if (!email) return { fieldErrors: { email: "Enter your email." } };
-  try {
-    await requestPasswordReset(email);
-  } catch (e) {
-    // Don't reveal anything to the visitor; log for the admin.
-    console.error("[forgot-password] could not send reset email", e);
-  }
+  // M6 (Duet audit 2026-12-27): the page is public, so limit how often one
+  // address or one IP can trigger a reset mail. A blocked request gets the
+  // same answer as any other, so the limit reveals nothing.
+  const { ip } = await requestMeta();
+  if (!(await claimResetRequest(db, email, ip))) return { ok: true, message: RESET_SENT };
+  // Look up the user and send the mail after the response is sent, so a
+  // real account and an unknown address take the same time to answer.
+  after(async () => {
+    try {
+      await requestPasswordReset(email);
+    } catch (e) {
+      // Don't reveal anything to the visitor; log for the admin.
+      console.error("[forgot-password] could not send reset email", e);
+    }
+  });
   return { ok: true, message: RESET_SENT };
 }
 

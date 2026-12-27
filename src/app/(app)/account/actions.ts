@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { runAction } from "@/lib/actions";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { verifyPassword } from "@/lib/auth/password";
-import { encryptTotpSecret, verifyTotpCode } from "@/lib/auth/totp";
+import { encryptTotpSecret, matchTotpStep } from "@/lib/auth/totp";
 import { str, type FormState } from "@/lib/validation/forms";
 
 /** S-58: finish enrollment — the code must match the secret shown on the setup page. */
@@ -16,10 +16,12 @@ export async function setupTwoFactorAction(_prev: FormState, form: FormData): Pr
     if (!user) redirect("/login");
     const secret = str(form, "secret").trim().toUpperCase();
     const code = str(form, "code").trim();
-    if (!secret || !verifyTotpCode(secret, code)) {
+    const step = secret ? matchTotpStep(secret, code) : null;
+    if (step == null) {
       return { fieldErrors: { code: "That code does not match. Scan the QR again and enter the current code." } };
     }
-    await db.user.update({ where: { id: user.id }, data: { totpSecret: encryptTotpSecret(secret) } });
+    // N6: the enrolment code counts as used, so it can't also sign in.
+    await db.user.update({ where: { id: user.id }, data: { totpSecret: encryptTotpSecret(secret), totpLastStep: step } });
     revalidatePath("/account/two-step");
     return { ok: true, message: "Two-step sign-in is on. Your next sign-in will ask for a code." };
   });
@@ -34,7 +36,7 @@ export async function disableTwoFactorAction(_prev: FormState, form: FormData): 
     if (!record || !(await verifyPassword(str(form, "password"), record.passwordHash))) {
       return { fieldErrors: { password: "That password is not right." } };
     }
-    await db.user.update({ where: { id: user.id }, data: { totpSecret: null } });
+    await db.user.update({ where: { id: user.id }, data: { totpSecret: null, totpLastStep: null } });
     revalidatePath("/account/two-step");
     return { ok: true, message: "Two-step sign-in is off." };
   });

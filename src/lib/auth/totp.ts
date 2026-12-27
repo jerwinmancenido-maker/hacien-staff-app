@@ -65,13 +65,23 @@ export function totpCode(secret: string, timeSeconds: number): string {
   return String(code % 1_000_000).padStart(6, "0");
 }
 
+/**
+ * The 30-second step (Unix time / 30) whose code matches, checking the current
+ * step and one either side (clock skew), or null. N6: sign-in stores the step
+ * it accepted, so the same code can't be used twice.
+ */
+export function matchTotpStep(secret: string, code: string, nowSeconds = Math.floor(Date.now() / 1000)): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
+  for (const offset of [-1, 0, 1]) {
+    const t = nowSeconds + offset * 30;
+    if (totpCode(secret, t) === code) return Math.floor(t / 30);
+  }
+  return null;
+}
+
 /** Accepts the current step and one step either side (clock skew). */
 export function verifyTotpCode(secret: string, code: string, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
-  for (const step of [-1, 0, 1]) {
-    if (totpCode(secret, nowSeconds + step * 30) === code) return true;
-  }
-  return false;
+  return matchTotpStep(secret, code, nowSeconds) != null;
 }
 
 function totpKey(): Buffer {
