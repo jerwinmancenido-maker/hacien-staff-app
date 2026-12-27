@@ -22,6 +22,7 @@ import {
   carriageDigest,
   countDecisions,
   decisionEntryViolation,
+  PHASE_B_REVIEW_RECORDED_MESSAGE,
   decisionsFromCanonical,
   readDecisionFile,
   readOperateJournal,
@@ -34,6 +35,21 @@ const operatePath = (batchId: string) => `/pricelist/${batchId}/operate`;
 function phaseOf(form: FormData): "A" | "B" | null {
   const phase = str(form, "phase");
   return phase === "A" || phase === "B" ? phase : null;
+}
+
+/** A recorded Phase B review cannot be replaced (plan §3.2 item 2,
+ * branch 2: the recorded review stands, no re-review is offered).
+ * reviewBatchPhaseB itself carries no existing-review check and a
+ * Phase B review does not move the batch status, so the door
+ * refuses a second Phase B preview/review itself, door-side, from
+ * the journal — before any service call. A phaseB.review segment
+ * surviving a demotion (§11 Case 1) refuses the same way: the
+ * journal check covers it naturally. */
+async function hasRecordedPhaseBReview(batchId: string): Promise<boolean> {
+  const batch = await db.pricelistImportBatch.findUnique({ where: { id: batchId } });
+  if (!batch) return false;
+  const journal = readOperateJournal(batch.applyJournal);
+  return Boolean(journal.phaseB?.review);
 }
 
 function revalidateDoor(batchId: string): void {
@@ -58,6 +74,9 @@ export async function previewDecisionsAction(
   } catch (e) {
     if (e instanceof ForbiddenError) return { phase, message: e.message };
     throw e;
+  }
+  if (phase === "B" && (await hasRecordedPhaseBReview(batchId))) {
+    return { phase, message: PHASE_B_REVIEW_RECORDED_MESSAGE };
   }
   const file = await readDecisionFile(form.get("file"));
   if (!file.ok) return { phase, message: file.message };
@@ -102,6 +121,9 @@ export async function reviewDecisionsAction(
   } catch (e) {
     if (e instanceof ForbiddenError) return { phase, message: e.message };
     throw e;
+  }
+  if (phase === "B" && (await hasRecordedPhaseBReview(batchId))) {
+    return { phase, message: PHASE_B_REVIEW_RECORDED_MESSAGE };
   }
   const carried = decisionsFromCanonical(str(form, "canonical"));
   if (!carried.ok) return { phase, message: carried.message };

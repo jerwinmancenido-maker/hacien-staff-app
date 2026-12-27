@@ -4,6 +4,8 @@
 // action re-derives the digest from exactly this string). Action- and
 // page-level behaviour lives in tests/db/pricelist-operator-door.db.test.ts.
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { canonicalDecisions, decisionsDigest, type ApplyDecisions } from "@/lib/pricelist/apply";
 import {
@@ -12,8 +14,11 @@ import {
   countDecisions,
   decisionEntryViolation,
   decisionsFromCanonical,
+  isReadableReviewSegment,
+  PHASE_B_REVIEW_RECORDED_MESSAGE,
   readDecisionFile,
   readOperateJournal,
+  reviewSegmentCounts,
   validateDecisionSet,
 } from "@/lib/pricelist/decision-file";
 
@@ -175,6 +180,66 @@ describe("canonical carriage — §4.1 steps 1–2, §5.3", () => {
 
   it("counts split apply from skip", () => {
     expect(countDecisions(good)).toEqual({ applyCount: 2, skipCount: 1 });
+  });
+});
+
+describe("readable review segments — the page judges a segment with the guard's entry-level validation", () => {
+  const segment = (decisions: unknown) => ({
+    digest: "d",
+    decisions,
+    reviewedById: "u1",
+    reviewedAt: "2027-01-05T00:00:00.000Z",
+  });
+
+  it("a well-formed segment is readable and counts exactly as before (non-apply in a valid set is skip)", () => {
+    const seg = segment([
+      { rowId: "r1", action: "apply" },
+      { rowId: "r2", action: "skip" },
+    ]);
+    expect(isReadableReviewSegment(seg)).toBe(true);
+    expect(reviewSegmentCounts(seg)).toEqual({ applyCount: 1, skipCount: 1 });
+  });
+
+  it("a segment with a malformed entry (numeric rowId) and a digest present is NOT readable and yields no counts", () => {
+    const seg = segment([{ rowId: 42, action: "apply" }]);
+    expect(isReadableReviewSegment(seg)).toBe(false);
+    expect(reviewSegmentCounts(seg)).toBeNull();
+  });
+
+  it("absent or non-array decisions are NOT readable", () => {
+    expect(isReadableReviewSegment(segment(undefined))).toBe(false);
+    expect(isReadableReviewSegment(segment("not-an-array"))).toBe(false);
+    expect(isReadableReviewSegment(undefined)).toBe(false);
+    expect(isReadableReviewSegment(null)).toBe(false);
+    expect(reviewSegmentCounts(segment("not-an-array"))).toBeNull();
+  });
+
+  it("a null entry in decisions does not throw and yields no counts", () => {
+    const seg = segment([null, { rowId: "r1", action: "apply" }]);
+    expect(() => reviewSegmentCounts(seg)).not.toThrow();
+    expect(reviewSegmentCounts(seg)).toBeNull();
+    expect(isReadableReviewSegment(seg)).toBe(false);
+  });
+
+  it("the Phase B recorded-review refusal message names that the recorded review is the one that will apply", () => {
+    expect(PHASE_B_REVIEW_RECORDED_MESSAGE).toContain("already has a recorded Phase B review");
+    expect(PHASE_B_REVIEW_RECORDED_MESSAGE).toContain("cannot be replaced");
+    expect(PHASE_B_REVIEW_RECORDED_MESSAGE).toContain("will apply");
+  });
+});
+
+describe("Operate link gating — plan §3.1 (source pin, the batch-list page-test pattern)", () => {
+  it("the batch list renders the Operate link only behind the manage_settings check (canRunSweep)", () => {
+    const page = readFileSync(
+      path.resolve(__dirname, "..", "src/app/(app)/pricelist/page.tsx"),
+      "utf8",
+    );
+    expect(page).toContain('const canRunSweep = can(user, "manage_settings")');
+    // The Operate link's render condition is gated on that check.
+    const operateAt = page.indexOf("/operate");
+    expect(operateAt).toBeGreaterThan(-1);
+    const condition = page.slice(Math.max(0, operateAt - 220), operateAt);
+    expect(condition).toContain("canRunSweep &&");
   });
 });
 

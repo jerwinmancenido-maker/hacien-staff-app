@@ -48,7 +48,7 @@ import {
   retireBatchAction,
   reviewDecisionsAction,
 } from "@/app/(app)/pricelist/[batchId]/operate/actions";
-import type { OperatePreviewState } from "@/lib/pricelist/decision-file";
+import { PHASE_B_REVIEW_RECORDED_MESSAGE, type OperatePreviewState } from "@/lib/pricelist/decision-file";
 import { makeUser, tag } from "./fixtures";
 
 const hasDb = env.hasDb;
@@ -355,6 +355,62 @@ describe.skipIf(!hasDb)("operator door — §7.5 happy paths in the services' re
     const retireAudit = audits.find((a) => (a.after as { status?: string } | null)?.status === "RETIRED");
     expect(retireAudit).toBeTruthy();
     expect(retireAudit!.userId).toBe(admin.id);
+  });
+});
+
+describe.skipIf(!hasDb)("operator door — a recorded Phase B review cannot be replaced (scenario S-14)", () => {
+  it("a second Phase B preview and review both refuse plainly, make no service call, and the recorded segment is byte-identical; Phase A is unaffected", async () => {
+    const admin = await makeUser("costs");
+    const t = tag();
+    const report = await stageCsv(admin, serverCsv(t, [`SVR-RR-${t}`]), {
+      supplierCode: `R35-${t}`,
+      vendorBrand: "Dell",
+      profile: "server-block",
+      sourceFileName: `r35-rr-${t}.csv`,
+    });
+    const batchId = report.batchId!;
+    const rows = await rowsOf(batchId);
+    const optionRow = rows.find((r) => r.optionAttach)!;
+
+    // Two DIFFERENT valid Phase B sets, both previewed while no
+    // review stands yet (previews are dry runs and write nothing).
+    const first = decisionsFor(rows, "B");
+    const second: ApplyDecisions = { rows: [{ rowId: optionRow.id, action: "skip" }] };
+    const firstPreview = await previewOk(admin, batchId, first, "B");
+    const secondPreview = await previewOk(admin, batchId, second, "B");
+    expect(secondPreview.digest).not.toBe(firstPreview.digest);
+
+    // Record the first set through the door.
+    const recorded = await asActor(admin, () => reviewDecisionsAction(batchId, {}, reviewForm(firstPreview, "B")));
+    expect(recorded.reviewedDigest).toBe(firstPreview.digest);
+    const journalAfterFirst = JSON.stringify((await batchOf(batchId)).applyJournal);
+    const reviewBSpy = vi.spyOn(pricelistApply, "reviewBatchPhaseB");
+
+    // Preview of the second set now refuses in state — no service call.
+    const previewRefused = await asActor(admin, () => previewDecisionsAction(batchId, {}, fileForm(second, "B", "second.B.json")));
+    expect(previewRefused.message).toBe(PHASE_B_REVIEW_RECORDED_MESSAGE);
+    expect(previewRefused.preview).toBeUndefined();
+
+    // A direct review submit of the second (already-previewed) set
+    // refuses the same way — no service call, no overwrite.
+    const reviewRefused = await asActor(admin, () => reviewDecisionsAction(batchId, {}, reviewForm(secondPreview, "B")));
+    expect(reviewRefused.message).toBe(PHASE_B_REVIEW_RECORDED_MESSAGE);
+    expect(reviewRefused.reviewedDigest).toBeUndefined();
+    expect(reviewBSpy).not.toHaveBeenCalled();
+
+    // The recorded Phase B segment is byte-identical to the first.
+    const after = await batchOf(batchId);
+    expect(JSON.stringify(after.applyJournal)).toBe(journalAfterFirst);
+    expect(journalOf(after).phaseB?.review?.digest).toBe(firstPreview.digest);
+
+    // Phase A control: the Phase A flow is unaffected — preview and
+    // review still land, and the Phase B segment survives them.
+    const aDecisions = decisionsFor(rows, "A");
+    const aPreview = await previewOk(admin, batchId, aDecisions, "A");
+    const aReviewed = await asActor(admin, () => reviewDecisionsAction(batchId, {}, reviewForm(aPreview, "A")));
+    expect(aReviewed.reviewedDigest).toBe(aPreview.digest);
+    expect((await batchOf(batchId)).status).toBe("REVIEWED");
+    expect(journalOf(await batchOf(batchId)).phaseB?.review?.digest).toBe(firstPreview.digest);
   });
 });
 

@@ -140,7 +140,7 @@ export default async function PricelistPage({
                   <td>{committed.has(b.id) ? <Chip tone="blue">Committed source</Chip> : "—"}</td>
                   <td>{needs > 0 ? <Chip tone="amber">{needs} item{needs === 1 ? "" : "s"}</Chip> : "—"}</td>
                   <td>
-                    {b.status === "STAGED" || b.status === "REVIEWED" || b.status === "APPLIED" ? (
+                    {canRunSweep && (b.status === "STAGED" || b.status === "REVIEWED" || b.status === "APPLIED") ? (
                       <Link className="btn small" href={`/pricelist/${b.id}/operate`}>
                         Operate
                       </Link>

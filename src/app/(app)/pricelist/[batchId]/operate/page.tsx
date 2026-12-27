@@ -13,12 +13,12 @@ import { requirePagePermission } from "@/lib/auth/current-user";
 import { db } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/format";
 import {
-  countDecisions,
+  isReadableReviewSegment,
   readOperateJournal,
+  reviewSegmentCounts,
   type JournalApplySegment,
   type JournalReviewSegment,
 } from "@/lib/pricelist/decision-file";
-import type { RowDecision } from "@/lib/pricelist/apply";
 import { Chip, EmptyState, PageHeader } from "@/components/ui";
 import { ListIcon } from "@/components/Icons";
 import { OperateForm } from "./OperateForm";
@@ -43,8 +43,10 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 function segmentCounts(segment: JournalReviewSegment): { applyCount: number; skipCount: number } | null {
-  if (!Array.isArray(segment.decisions)) return null;
-  return countDecisions({ rows: segment.decisions as RowDecision[] });
+  // Same entry-level validation the apply guard uses
+  // (decisionEntryViolation, via reviewSegmentCounts): a malformed
+  // entry yields no counts and never throws during render.
+  return reviewSegmentCounts(segment);
 }
 
 function RecordedReview({ segment, names }: { segment: JournalReviewSegment; names: Map<string, string> }) {
@@ -113,7 +115,15 @@ export default async function OperateBatchPage({
     : [];
   const names = new Map(actors.map((a) => [a.id, a.name]));
 
-  const phaseBReview = journal.phaseB?.review;
+  const rawPhaseBReview = journal.phaseB?.review;
+  // A recorded review segment whose decisions are absent, not an
+  // array, or malformed at entry level is NOT readable (the same
+  // validation the apply guard uses): it renders the "no readable
+  // review record" state for its phase, with no Apply/Apply B
+  // button and no counts — exactly as a missing segment does.
+  const phaseAReview = isReadableReviewSegment(journal.review) ? journal.review : undefined;
+  const phaseBReview = isReadableReviewSegment(rawPhaseBReview) ? rawPhaseBReview : undefined;
+  const phaseBReviewUnreadable = Boolean(rawPhaseBReview) && !phaseBReview;
   const phaseBApplied = Boolean(journal.phaseB?.apply);
   const identityLine = (
     <>
@@ -181,16 +191,16 @@ export default async function OperateBatchPage({
                   previewAction={previewDecisionsAction.bind(null, batchId)}
                   reviewAction={reviewDecisionsAction.bind(null, batchId)}
                 />
-              ) : journal.review ? (
+              ) : phaseAReview ? (
                 <>
                   <p className="small">The review for this list stands as recorded:</p>
-                  <RecordedReview segment={journal.review} names={names} />
+                  <RecordedReview segment={phaseAReview} names={names} />
                   <form action={applyBatchAction.bind(null, batchId)} style={{ marginTop: 12 }}>
                     <p className="small">
                       Applying runs exactly this reviewed set on this list: {identityLine}. Source file:{" "}
-                      {batch.sourceFileName}. Recorded digest: <span style={MONO}>{journal.review.digest}</span>
+                      {batch.sourceFileName}. Recorded digest: <span style={MONO}>{phaseAReview.digest}</span>
                       {(() => {
-                        const counts = segmentCounts(journal.review);
+                        const counts = segmentCounts(phaseAReview);
                         return counts ? (
                           <>
                             {" "}
@@ -199,7 +209,7 @@ export default async function OperateBatchPage({
                         ) : null;
                       })()}
                     </p>
-                    {hasOptionRows && !phaseBReview ? (
+                    {hasOptionRows && !rawPhaseBReview ? (
                       <div className="alert warn" role="alert">
                         This list carries option rows, but no Phase B review is recorded. Once this apply lands, a
                         Phase B review can no longer be recorded — review the options first if they should ever
@@ -223,7 +233,12 @@ export default async function OperateBatchPage({
           {!phaseBApplied ? (
             <section className="card" aria-label="Phase B — options decision set">
               <h2>Phase B — options</h2>
-              {!hasOptionRows ? (
+              {phaseBReviewUnreadable ? (
+                <p>
+                  This list has a recorded Phase B review, but its journal carries no readable Phase B review record
+                  — nothing can apply until the lane has looked.
+                </p>
+              ) : !hasOptionRows ? (
                 <p>This list has no Phase B — it carries no option rows, so there is no options decision set for it.</p>
               ) : phaseBReview ? (
                 <>
@@ -277,7 +292,7 @@ export default async function OperateBatchPage({
               <p>
                 Retire the {batch.vendorBrand} list from {batch.sourceFileName}. Retiring is one-way. This list can
                 never be reviewed or applied afterwards.
-                {phaseBReview ? " Its recorded Phase B review goes with it." : ""}
+                {rawPhaseBReview ? " Its recorded Phase B review goes with it." : ""}
               </p>
               <form action={retireBatchAction.bind(null, batchId)} style={{ marginTop: 12 }}>
                 <button type="submit" className="btn btn-danger">

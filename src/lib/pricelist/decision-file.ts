@@ -160,6 +160,41 @@ export function carriageDigest(decisions: ApplyDecisions): string {
   return decisionsDigest(decisions);
 }
 
+/** The door's plain refusal when a Phase B review already stands
+ * recorded on a batch (plan §3.2 item 2, branch 2): the recorded
+ * review cannot be replaced, and it is the one that will apply.
+ * Lives here, not in the actions file, because a "use server" file
+ * may only export async functions. */
+export const PHASE_B_REVIEW_RECORDED_MESSAGE =
+  "This list already has a recorded Phase B review — it cannot be replaced. The recorded review is the one that will apply.";
+
+/** A recorded review segment is READABLE only when its decisions
+ * are an array whose every entry passes the same §5.2 entry-level
+ * validation the apply guard uses (decisionEntryViolation). A
+ * segment with a valid digest but absent, non-array or malformed
+ * decisions is NOT readable: the operate page renders its
+ * "no readable review record" state for that phase and offers no
+ * Apply/Apply B for it. */
+export function isReadableReviewSegment(segment: { decisions: unknown } | null | undefined): boolean {
+  return (
+    segment != null &&
+    Array.isArray(segment.decisions) &&
+    decisionEntryViolation(segment.decisions) === null
+  );
+}
+
+/** Counts for a recorded review segment, or null when the segment
+ * is not readable (see isReadableReviewSegment). Never throws on a
+ * malformed entry — the entry-level validation runs before any
+ * entry is dereferenced. */
+export function reviewSegmentCounts(
+  segment: { decisions: unknown },
+): { applyCount: number; skipCount: number } | null {
+  if (!Array.isArray(segment.decisions)) return null;
+  if (decisionEntryViolation(segment.decisions) !== null) return null;
+  return countDecisions({ rows: segment.decisions as RowDecision[] });
+}
+
 export function countDecisions(decisions: ApplyDecisions): { applyCount: number; skipCount: number } {
   let applyCount = 0;
   let skipCount = 0;
