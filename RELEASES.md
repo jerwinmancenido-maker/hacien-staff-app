@@ -6,6 +6,33 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 34 — Full pricelist stack (parser v2, composed identity, Phase-B options, retire/rollback acts) + P4 guards (2026-12-27)
+
+Status: LIVE — deployed 2026-12-27 on Jerwin's go ("full stack go", ERP lane, 2026-12-27 ~14:22 PHT). The P4 data pass runs in the same window after this deploy, under the amended decision set (904 applies; NPG-71/73 held out pending the distributor key).
+Deployed head: main b54497ea47910cfee0ebf7ad392fb5bb2baaef6d (PR #592 merge commit 2449c3daa89ce2ac2451be92eb6c22af4b03654f + the APP_RELEASE → 34 bump commit 4b34be8312a509a83504eacac10f1424ea81fb8c + PR #593 merge commit b54497ea47910cfee0ebf7ad392fb5bb2baaef6d).
+Deploy completed: 2026-12-27 17:49 PHT (build completed; served proof immediately after).
+Hostinger build: 01a2b6e6-8298-7bce-9edf-02d7b0f4c5e0 (state completed; build script live:build, which runs prisma migrate deploy and the seed before the app build — this release carries 8 migrations, all 8 verified applied on live in _prisma_migrations, 0 rolled back).
+Archive: hsa-b54497ea-20261227.zip (46,251,646 bytes, sha256 a4d0dc9266fb9bb2859dc9d33f64be550a205c6403f4c40e126fd01c5e6078de).
+Backup: u981195404_7Yzwf-pre-r34-2026-12-27.sql.gz (129,530 bytes gzipped, sha256 bff3f1acb45ed0a4469980f8bd8b12b50f442b07e841f5b5ba563960c31dc437), the pre-Release-34 export of the live database taken before the deploy (phpMyAdmin export route), proven before use (gzip integrity, 87 CREATE TABLEs — the full pre-deploy table set).
+Gate at the exact deployed head b54497ea: scen-DB migrate deploy 0 · lint 0 · typecheck 0 · build 0 · tests 5,099 passed / 4 failed / 1 skipped (5,104). All 4 failures sat in tests/db/store-catalogue-pr2.db.test.ts under shared-server load (the known data-volume flake family); a scoped re-run of that file at the same head on a proven-clean dedicated test DB passed 20/20, so the gate stands green. GitHub CI and CodeQL green at the head.
+Reviews at the head: the cold review of the combined diff at the pre-fix head 4b34be83 found one Major (M1 — the limb (iii) pre-apply verification mirror resolved target Items through the old rules while apply uses composed identity, so a variant product's unseen-record check could pass on the wrong Item); PR #593 fixed it by extracting one shared identity resolver (src/lib/pricelist/identity-context.ts) used by both apply and the limb verifier, with a fail-first-proven regression test; the delta review of the fix is CLEAR and M1 is closed. The scenario hunt over the stack is CLEAR with three Minors recorded (parseDp has no DECIMAL overflow bound where parseSrp does; WAP record-side coverage is re-derived from the Item name; Phase B links derive once, so the data pass runs all Phase A applies before any Phase B).
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed; the root path redirects to /login (307); the leads gateway submissions endpoint without a key returns 401 (route live, auth fence intact). Post-deploy live read-back: Items 8, pricelist batches 8, catalogue rows 5 — the step-0 anchors unchanged by the deploy — and the new selectionKey column is present as STORED GENERATED. Not smoke-tested: any post-login page — the desk holds no live credentials — so the pricelist screens are proven by the gate, the panel reviews and the staging rehearsals, not by a live login.
+Rollback: redeploy archive hsa-c46158c-20261223.zip (Release 33, build 01a2a2e3-7aad-795c-94f9-afbaebd1e87e) with the pre-R34 backup above as the data floor. The 8 migrations in this release are additive (new pricelist tables/columns and the selectionKey generated column), so the R33 archive runs against the migrated database; restore the backup only if a data question arises.
+PRs: #580 (pricelist parser v2 — model + configuration + SRP capture), #581 (composed product identity — part code + configuration + model), #582 (options land in a deferred Phase B — option Items, cost records, unit links), #583 (retire STAGED batch act), #584 (rollback-completion inactivation act), #585 (ACC-sheet block titles + (SL) block-model capture), #589 (NEAR_MATCH re-base adjudication gate + WAP coverage-duration identity), #591 (folded-code model deny — provablyDifferentModel / nearMatchRebaseAllowed), #592 (the staging→main merge carrying #580–#585 + #589 + #591), #593 (limb (iii) mirror fix, above) — plus the APP_RELEASE → 34 bump with its companion test pins.
+Migration: YES — 8 additive pricelist migrations (20261215090000 parser v2, 20261215120000 identity, 20261215130000 folded snapshot, 20261215150000 options, 20261215160000 item identity, 20261215170000 retire, 20261215180000 selection-key guard no-op, 20261215190000 selection-key generated column), each with a rollback.sql alongside.
+
+### Added
+- The full pricelist programme on live: parser v2 (per-row model + configuration + SRP capture), composed product identity, Phase-B options landing (option Items, cost records, unit links), the retire act for STAGED batches, the rollback-completion inactivation act, and ACC-sheet block-title / (SL) block-model capture.
+
+### Changed
+- APP_RELEASE 33 → 34.
+
+### Fixed
+- NEAR_MATCH re-base is gated by per-row adjudication and WAP code 815ZZ721 splits into distinct Items by coverage duration (#589); the folded-code model deny guards name suggestions (#591); the limb (iii) pre-apply verification now resolves targets through the same composed-identity resolver as apply (#593).
+
+### Removed
+- Nothing.
+
 ## Release 33 — Sales Performance chart polish (template Slice 1) + centavo-exactness guards (2026-12-23)
 
 Status: LIVE — deployed 2026-12-23 on Jerwin's go ("proceed recommendation" on the lane's merge-and-ship proposal, ERP lane, 2026-12-23 ~19:08 PHT).
