@@ -77,6 +77,13 @@ export const MAX_RESETS_PER_IP = 10;
  * proxy). They share one bucket, so this caps rows written, not who is served.
  */
 export const MAX_RESETS_UNKNOWN_IP = 200;
+/**
+ * Reset rows (blocked ones included) one known IP may write per window.
+ * Past this the request is dropped before any write, so a blocked IP can't
+ * grow the table without bound. Well above MAX_RESETS_PER_IP on purpose:
+ * the insert-then-count check stays the authority.
+ */
+export const MAX_RESET_WRITES_PER_IP = 50;
 
 /**
  * True when a typed sign-in email could land in a rate-limit key's bucket.
@@ -153,6 +160,12 @@ export async function claimResetRequest(db: Db, email: string, ip: string, now =
       where: { ip, email: { startsWith: RESET_KEY_PREFIX }, createdAt: { gt: since } },
     });
     if (shared >= MAX_RESETS_UNKNOWN_IP) return false;
+  }
+  if (ip !== "unknown") {
+    const written = await db.loginAttempt.count({
+      where: { ip, email: { startsWith: RESET_KEY_PREFIX }, createdAt: { gt: since } },
+    });
+    if (written >= MAX_RESET_WRITES_PER_IP) return false;
   }
   const key = resetRequestKey(email);
   const row = await db.loginAttempt.create({ data: { email: key, ip, success: false, createdAt: now } });

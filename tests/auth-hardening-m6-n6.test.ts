@@ -105,6 +105,7 @@ import {
   MAX_RESETS_PER_EMAIL_DAY,
   MAX_RESETS_PER_IP,
   MAX_RESETS_UNKNOWN_IP,
+  MAX_RESET_WRITES_PER_IP,
   RESET_KEY_PREFIX,
   resetRequestKey,
 } from "@/lib/auth/rate-limit";
@@ -193,6 +194,35 @@ describe("M6: forgot-password request limit", () => {
     for (let i = 0; i < MAX_RESETS_PER_EMAIL + 5; i++) await ask("staff@example.com");
     expect(h.rows.filter((r) => !r.success)).toHaveLength(MAX_RESETS_PER_EMAIL);
     expect(h.rows).toHaveLength(MAX_RESETS_PER_EMAIL + 5);
+  });
+
+  it(`a known IP stops writing after ${MAX_RESET_WRITES_PER_IP} rows a window, blocked ones included`, async () => {
+    for (let i = 0; i < MAX_RESET_WRITES_PER_IP + 20; i++) await ask("staff@example.com");
+    expect(h.rows).toHaveLength(MAX_RESET_WRITES_PER_IP);
+    expect(h.rows.filter((r) => !r.success)).toHaveLength(MAX_RESETS_PER_EMAIL);
+  });
+
+  it("the unknown-IP shared cap counts blocked rows too", async () => {
+    h.ip = "unknown";
+    const now = Date.now();
+    for (let i = 0; i < MAX_RESETS_UNKNOWN_IP; i++) {
+      h.rows.push({ id: `b${i}`, email: `${RESET_KEY_PREFIX}spam@example.com`, ip: "unknown", success: true, createdAt: new Date(now) });
+    }
+    await ask("fresh@example.com");
+    await flushAfter();
+    expect(resetMock).not.toHaveBeenCalled();
+    expect(h.rows).toHaveLength(MAX_RESETS_UNKNOWN_IP);
+  });
+
+  it("blocked rows from earlier today don't count toward the day cap", async () => {
+    const key = resetRequestKey("staff@example.com");
+    const earlier = Date.now() - LOCKOUT_WINDOW_MS - 60 * 60 * 1000;
+    for (let i = 0; i < MAX_RESETS_PER_EMAIL_DAY + 5; i++) {
+      h.rows.push({ id: `k${i}`, email: key, ip: "198.51.100.7", success: true, createdAt: new Date(earlier) });
+    }
+    await ask("staff@example.com");
+    await flushAfter();
+    expect(resetMock).toHaveBeenCalledTimes(1);
   });
 
   it(`caps one email at ${MAX_RESETS_PER_EMAIL_DAY} mails per rolling day`, async () => {
