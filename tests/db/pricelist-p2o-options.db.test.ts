@@ -328,7 +328,6 @@ describe.skipIf(!TEST_DATABASE_URL || !FIXTURE_DIR)("P2-O options — Phase B ap
     expect(r470Links.length).toBeGreaterThan(0);
 
     // ST45's Phase B: 13 option products, each linked to its unit.
-    const st45Rows = await rowsOf(batches.st45!);
     const st45Report = await pricelistApply.applyBatchPhaseB(batches.st45!, phaseBDecisions.st45!, actor);
     expect(st45Report.itemsCreated).toBe(13);
     expect(st45Report.linksCreated).toBe(13);

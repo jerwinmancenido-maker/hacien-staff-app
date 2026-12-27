@@ -10,7 +10,7 @@ import { BusinessesForm } from "@/app/(app)/settings/BusinessesForm";
 import { ConvertDialog } from "@/components/docs/Dialogs";
 import type { FormState } from "@/lib/validation/forms";
 
-const noopAction = async (_state: FormState, _form: FormData): Promise<FormState> => ({});
+const noopAction = async (): Promise<FormState> => ({});
 
 describe("E1 businesses toggle sends parser-accepted values", () => {
   const html = renderToStaticMarkup(

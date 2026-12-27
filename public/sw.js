@@ -19,7 +19,7 @@ self.addEventListener("push", (event) => {
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
-  } catch (e) {
+  } catch {
     data = {};
   }
   const title = typeof data.title === "string" && data.title ? data.title : "HACIEN";
@@ -39,7 +39,7 @@ self.addEventListener("push", (event) => {
           if (badge > 0) await self.navigator.setAppBadge(badge);
           else await self.navigator.clearAppBadge();
         }
-      } catch (e) {
+      } catch {
         // A badge failure must never swallow the notification itself.
       }
       await self.registration.showNotification(title, {
@@ -67,7 +67,7 @@ self.addEventListener("notificationclick", (event) => {
           if ("navigate" in client) {
             try {
               await client.navigate(url);
-            } catch (e) {
+            } catch {
               // Navigation can refuse cross-origin or dead clients;
               // the focused window still shows the app.
             }

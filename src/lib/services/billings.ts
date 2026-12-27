@@ -8,7 +8,7 @@ import { assertCan, assertCanMarkAdminCheck, staffNeedsAdminCheck, type Permissi
 import { getSettingsSnapshot } from "../settings";
 import { allocateDocNumber, ensureSeries } from "../documents/series";
 import { DocRuleError, DOC_TX, money, withTxRetry, ymd } from "../documents/common";
-import { fromScaled, toScaled, withholdingBreakdownParts, type WithholdingSnapshot } from "../quotes/calc";
+import { fromScaled, toScaled } from "../quotes/calc";
 import { bookletRangeError, formatBookletNumber } from "../billing/booklet";
 import { netExpected, proRataWithholding, remainingToBill } from "../billing/status";
 import type { BillingInput } from "../validation/billing";
@@ -37,43 +37,6 @@ async function lockSalesOrder(tx: Tx, id: string) {
     withholdingTotal: money(String(rows[0].withholdingTotal)),
     withholding,
   };
-}
-
-/** The billing's own withholding breakdown, captured from the SO at
- * record/edit time (A1 revised): the 2307 prefill splits from this stored
- * basis, so later SO edits can never move an issued SI's split.
- * Override lines (e.g. Admin exempt add-ons) are excluded from the pick
- * base — same rule as billed updateSalesOrder — so capture sums align with
- * so.withholdingTotal and do not tax the exempt amount. */
-async function captureWithholdingBreakdown(tx: Tx, salesOrderId: string, soWithholding: unknown) {
-  const items = await tx.salesOrderItem.findMany({
-    where: { salesOrderId, removedAt: null },
-    select: {
-      kind: true,
-      total: true,
-      supplierTotal: true,
-      margin: true,
-      withholdingRate: true,
-      withholdingAtc: true,
-      withholdingOverride: true,
-    },
-  });
-  const picks = (Array.isArray(soWithholding) ? soWithholding : []) as WithholdingSnapshot[];
-  const parts = withholdingBreakdownParts(
-    items
-      .filter((i) => !i.withholdingOverride)
-      .map((i) => ({
-        kind: i.kind,
-        total: money(i.total),
-        supplierTotal: money(i.supplierTotal),
-        margin: money(i.margin),
-        // Pick-less SOs split by their lines' stored rates (docTotals fallback).
-        withholdingRate: i.withholdingRate != null ? Number(i.withholdingRate).toFixed(4) : null,
-        withholdingAtc: i.withholdingAtc,
-      })),
-    picks.length ? picks : undefined,
-  );
-  return parts.length ? (parts as unknown as Prisma.InputJsonValue) : undefined;
 }
 
 type StoredBreakdownPart = { rate: string; atcCode: string | null; amount: string };

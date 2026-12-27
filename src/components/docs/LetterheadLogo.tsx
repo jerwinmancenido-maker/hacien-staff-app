@@ -61,7 +61,6 @@ export function LetterheadLogo({
     if (action === "settle") setLetterheadSettled();
     else if (action === "swap") swapToBrand();
     // "wait": unsettled; the load/error events below decide.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

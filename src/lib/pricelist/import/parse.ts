@@ -475,8 +475,16 @@ function parseDp(text: string | null): DpOutcome {
   if (value.lessThanOrEqualTo(0)) {
     return { dp: null, checkPrice: false, problem: "the DP must be more than zero", rounded: false };
   }
+  // DECIMAL(15,2) overflow bound, checked AFTER rounding (a value a
+  // hair under the bound can round up across it) — the same bound
+  // parseSrp already applies; an oversized DP must read as a row
+  // problem, never as a staging write that dies at the column.
+  const rounded2 = value.toDecimalPlaces(2);
+  if (rounded2.greaterThanOrEqualTo(1e13)) {
+    return { dp: null, checkPrice: false, problem: "the DP is too large", rounded: false };
+  }
   const rounded = value.decimalPlaces() > 2;
-  return { dp: value.toDecimalPlaces(2), checkPrice: false, problem: null, rounded };
+  return { dp: rounded2, checkPrice: false, problem: null, rounded };
 }
 
 /** SRP is evidence, not a price (§3.1): a blank or non-numeric cell
