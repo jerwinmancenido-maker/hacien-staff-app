@@ -101,6 +101,38 @@ function firstNonEmptyRaw(
   return { key: first?.key ?? "", label: first?.label ?? "", value: "" };
 }
 
+/**
+ * Bare-placeholder matcher for the message chain (LEAD-2026-000023): the
+ * website's chat model can emit a sentinel token (its stored `need` was
+ * literally "<UNKNOWN>") instead of the customer's words, and every
+ * website gate passed it because the value is a non-empty string. The
+ * match is deliberately conservative — the WHOLE trimmed value must be
+ * one known placeholder word, bare or wrapped in a single pair of angle
+ * brackets — so a real sentence that merely contains the word "unknown"
+ * is never touched.
+ */
+const PLACEHOLDER_WORDS: ReadonlySet<string> = new Set([
+  "unknown",
+  "n/a",
+  "na",
+  "none",
+  "null",
+  "undefined",
+  "missing",
+  "tbd",
+  "not provided",
+  "not specified",
+  "not given",
+  "placeholder",
+]);
+
+export function isBarePlaceholderMessage(value: string): boolean {
+  let v = value.trim().toLowerCase().replace(/\.+$/, "");
+  if (!v) return false;
+  if (v.startsWith("<") && v.endsWith(">")) v = v.slice(1, -1).trim();
+  return PLACEHOLDER_WORDS.has(v);
+}
+
 export interface ParsedLead {
   submissionType: LeadSubmissionType;
   sourceSurface: string;
@@ -124,6 +156,9 @@ export interface ParsedLead {
   budgetRange: string;
   inquiryType: string;
   message: string;
+  /** True when the message chain held only bare placeholder text: the
+   *  stored message is "" and this flag carries the anomaly to staff. */
+  messagePlaceholder: boolean;
   requirementCount: number | null;
   attachmentName: string | null;
   attachmentType: string | null;
@@ -218,12 +253,30 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
   const budgetRange = capped(fields, "budgetRange", payload.budgetRange, STANDARD_CAP, "Budget range");
   const inquiryType = capped(fields, "inquiryType", payload.inquiryType, STANDARD_CAP, "Inquiry type");
 
-  const messageWin = firstNonEmptyRaw([
+  const messageChain = [
     { key: "message", label: "Message", value: payload.message },
     { key: "notes", label: "Notes", value: payload.notes },
     { key: "need", label: "Need", value: payload.need },
     { key: "details", label: "Details", value: payload.details },
-  ]);
+  ];
+  let messageWin = firstNonEmptyRaw(messageChain);
+  let messagePlaceholder = false;
+  if (messageWin.value && isBarePlaceholderMessage(messageWin.value)) {
+    // The winning value is a bare placeholder, not the customer's words:
+    // placeholders never win the chain. Fall through to the first real
+    // value; if none exists the message is stored EMPTY and the flag
+    // carries the anomaly (the lead is still accepted — never lose a
+    // lead — and payloadJson keeps the placeholder verbatim as evidence).
+    const realChain = messageChain.filter((e) => {
+      const v = optString(e.value);
+      return v !== "" && !isBarePlaceholderMessage(v);
+    });
+    messagePlaceholder = realChain.length === 0;
+    messageWin =
+      realChain.length > 0
+        ? firstNonEmptyRaw(realChain)
+        : { key: messageWin.key, label: messageWin.label, value: "" };
+  }
   const message = capped(fields, messageWin.key, messageWin.value, LONG_CAP, messageWin.label);
 
   let requirementCount: number | null = null;
@@ -279,6 +332,7 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
     budgetRange,
     inquiryType,
     message,
+    messagePlaceholder,
     requirementCount,
     attachmentName,
     attachmentType,
@@ -432,6 +486,7 @@ export async function createLeadFromApi(
           budgetRange: parsed.budgetRange,
           inquiryType: parsed.inquiryType,
           message: parsed.message,
+          messagePlaceholder: parsed.messagePlaceholder,
           requirementCount: parsed.requirementCount,
           attachmentName: parsed.attachmentName,
           attachmentType: parsed.attachmentType,
@@ -471,6 +526,7 @@ export async function createLeadFromApi(
           antiSpamState: parsed.antiSpamState,
           turnstileTokenPresent: parsed.turnstileTokenPresent,
           possibleDuplicate: recentSame > 0,
+          messagePlaceholder: parsed.messagePlaceholder,
           matchedCustomerId: match.customerId,
           matchedContactId: match.contactId,
         },

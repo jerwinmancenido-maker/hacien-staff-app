@@ -970,3 +970,84 @@ describe("leads intake — round-1 review follow-up", () => {
     expect(lead?.matchedContactId).toBeNull();
   });
 });
+
+// LEAD-2026-000023 regression: the Describe-requirements builder shape —
+// NO message key at all; the customer's ask rides in `notes`, with the
+// formatted requirement lines alongside. The ERP suite modelled every
+// other builder but never this one, so the sentinel rode in untested.
+describe("leads intake — Describe-requirements shape (LEAD-2026-000023)", () => {
+  function describeRequirementsPayload(t: string, notes: string) {
+    return {
+      type: "Universal RFQ Gateway Submission",
+      intakePath: "Describe requirements",
+      name: `Describe Buyer ${t}`,
+      email: `describe-${t}@example.com`,
+      phone: "0917 555 1234",
+      company: `Describe Co ${t}`,
+      location: "Quiapo, Manila",
+      targetDate: "before December 30",
+      notes,
+      requirements: "2 units of Widget A\n1 unit of Widget B",
+      requirementBlocks: [
+        { category: "Hardware", details: "2 units of Widget A" },
+        { category: "Hardware", details: "1 unit of Widget B" },
+      ],
+      requirementCount: 2,
+      agreementAcceptedAt: "2026-12-28T04:04:06.592Z",
+      agreementPolicyVersions: "terms:v2.2, privacy:v2.8",
+    };
+  }
+
+  it("saves the notes text as the message when no message key is sent", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const notes = `Please quote 2 units of Widget A and 1 unit of Widget B, delivered to Quiapo (${t}).`;
+    const payload = describeRequirementsPayload(t, notes);
+    const res = await postLead(request(key.token, { body: envelope(payload), idem: idemKey() }));
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    const lead = await db.lead.findUnique({ where: { number: json.referenceNumber } });
+    expect(lead?.message).toBe(notes);
+    expect(lead?.messagePlaceholder).toBe(false);
+    expect(lead?.requirementCount).toBe(2);
+    expect(lead?.payloadJson).toEqual(payload);
+  });
+
+  it("a sentinel in notes is accepted with an empty message, the flag set, and the payload verbatim", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const payload = describeRequirementsPayload(t, "<UNKNOWN>");
+    const res = await postLead(request(key.token, { body: envelope(payload), idem: idemKey() }));
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    expect(json.duplicate).toBe(false);
+    const lead = await db.lead.findUnique({ where: { number: json.referenceNumber } });
+    expect(lead).toBeTruthy();
+    expect(lead?.message).toBe("");
+    expect(lead?.messagePlaceholder).toBe(true);
+    // The raw submission is preserved exactly as sent — sentinel included.
+    expect(lead?.payloadJson).toEqual(payload);
+    expect((lead?.payloadJson as { notes?: string }).notes).toBe("<UNKNOWN>");
+  });
+
+  it("a real message containing the word unknown saves untouched (control)", async () => {
+    if (!env.hasDb) return;
+    const admin = await makeUser("costs");
+    const key = await issueKey(admin.id, ["leads:write"]);
+    const t = tag();
+    const payload = {
+      ...describeRequirementsPayload(t, ""),
+      message: "We need 5 units; the exact model is unknown to us.",
+    };
+    const res = await postLead(request(key.token, { body: envelope(payload), idem: idemKey() }));
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    const lead = await db.lead.findUnique({ where: { number: json.referenceNumber } });
+    expect(lead?.message).toBe("We need 5 units; the exact model is unknown to us.");
+    expect(lead?.messagePlaceholder).toBe(false);
+  });
+});

@@ -25,6 +25,7 @@ const SHOWN_PAYLOAD_KEYS = new Set([
   "buyerReference",
   "message",
   "notes",
+  "requirements",
   "need",
   "details",
   "inquiryType",
@@ -37,6 +38,28 @@ const SHOWN_PAYLOAD_KEYS = new Set([
   "agreementPolicyVersions",
   "antiSpamVerification",
 ]);
+
+/**
+ * The Describe-requirements payload carries its content as a formatted
+ * `requirements` lines string: surface it as its own readable block
+ * (the raw-extras dump below is no place for the customer's actual ask).
+ */
+function payloadRequirementsText(payload: unknown): string {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
+  const v = (payload as Record<string, unknown>).requirements;
+  return typeof v === "string" ? v.trim() : "";
+}
+
+/**
+ * agreementAcceptedAt is stored verbatim as the website sent it (an ISO
+ * string). Render it like every other date on this page — PHT via
+ * formatDateTime — and fall back to the raw string when it does not
+ * parse, so an odd value is shown, never hidden or crashed on.
+ */
+function formatAgreementStamp(raw: string): string {
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? raw : formatDateTime(d);
+}
 
 function extraPayloadRows(payload: unknown): Array<{ key: string; value: string }> {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
@@ -60,6 +83,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   if (!lead) notFound();
   const canEdit = can(user, "edit_data");
   const extras = extraPayloadRows(lead.payloadJson);
+  const requirementsText = payloadRequirementsText(lead.payloadJson);
 
   return (
     <>
@@ -123,6 +147,12 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
         <dl className="kv kv-grid">
           <dt>Message</dt>
           <dd style={{ whiteSpace: "pre-wrap" }}>{lead.message || "—"}</dd>
+          {requirementsText && (
+            <>
+              <dt>Requirements</dt>
+              <dd style={{ whiteSpace: "pre-wrap" }}>{requirementsText}</dd>
+            </>
+          )}
           <dt>Inquiry type</dt>
           <dd>{lead.inquiryType || "—"}</dd>
           <dt>Budget range</dt>
@@ -145,7 +175,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             <>
               <dt>Agreement accepted</dt>
               <dd>
-                {lead.agreementAcceptedAt}
+                {formatAgreementStamp(lead.agreementAcceptedAt)}
                 {lead.agreementPolicyVersions ? ` · ${lead.agreementPolicyVersions}` : ""}
               </dd>
             </>
@@ -180,6 +210,12 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           </dd>
           <dt>Possible duplicate</dt>
           <dd>{lead.possibleDuplicate ? "Yes — same email and type arrived within a day under a different key" : "No"}</dd>
+          <dt>Placeholder message</dt>
+          <dd>
+            {lead.messagePlaceholder
+              ? "Yes — the website sent a placeholder instead of the customer's requirements text, so no message was stored. Follow up with the customer; the submission itself is kept verbatim in the payload fields above."
+              : "No"}
+          </dd>
           <dt>Sent from</dt>
           <dd>
             {lead.sourceSurface}

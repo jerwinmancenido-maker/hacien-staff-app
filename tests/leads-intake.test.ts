@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { AUDIT_ENTITIES, AUDIT_ENTITY_LABELS } from "@/lib/audit-log";
 import { API_SCOPE_VALUES, hasScope, sanitizeScopes } from "@/lib/api/scopes";
-import { LEAD_IDEMPOTENCY_EXCLUDE_PATHS } from "@/lib/leads/intake";
+import { isBarePlaceholderMessage, LEAD_IDEMPOTENCY_EXCLUDE_PATHS, parseLeadIntake } from "@/lib/leads/intake";
 
 describe("leads scopes", () => {
   it("registers leads:write and leads:read", () => {
@@ -114,5 +114,68 @@ describe("lead idempotency exclude paths — unit pin (PR-G)", () => {
     expect(hits).toEqual(["api/v1/gateway/submissions/route.ts"]);
     const routeSrc = readFileSync(join(root, "api/v1/gateway/submissions/route.ts"), "utf8");
     expect(routeSrc).toContain("idempotencyExcludePaths: LEAD_IDEMPOTENCY_EXCLUDE_PATHS");
+  });
+});
+
+// LEAD-2026-000023: the website chat emitted "<UNKNOWN>" as the customer's
+// `need`; it rode the notes fallback into Lead.message verbatim. The guard
+// is whole-value only — a placeholder never wins the message chain, the
+// lead is still accepted, and the flag (not the sentinel) is what staff see.
+describe("lead placeholder message guard", () => {
+  it("matches bare placeholders, bare or bracketed, and nothing else", () => {
+    for (const v of ["<UNKNOWN>", "unknown", "Unknown.", "N/A", "n/a", "<not provided>", "Not specified", "TBD", "<missing>"]) {
+      expect(isBarePlaceholderMessage(v), v).toBe(true);
+    }
+    for (const v of [
+      "",
+      "The exact model is unknown to us.",
+      "Unknown brand — please advise what fits.",
+      "None of the listed models; we need the heavy-duty one.",
+      "<urgent> please quote today",
+      "We need 5 units of item X.",
+    ]) {
+      expect(isBarePlaceholderMessage(v), v).toBe(false);
+    }
+  });
+
+  function parse(payload: Record<string, unknown>) {
+    const fields: Record<string, string> = {};
+    const parsed = parseLeadIntake({ submissionType: "RFQ", payload }, fields);
+    expect(fields).toEqual({});
+    return parsed;
+  }
+
+  const describeShape = (extra: Record<string, unknown>) => ({
+    type: "Universal RFQ Gateway Submission",
+    intakePath: "Describe requirements",
+    name: "Describe Buyer",
+    email: "describe@example.com",
+    ...extra,
+  });
+
+  it("a Describe-requirements payload's notes text becomes the message", () => {
+    const parsed = parse(describeShape({ notes: "Please quote 2 units of Widget A, delivered to Quiapo." }));
+    expect(parsed?.message).toBe("Please quote 2 units of Widget A, delivered to Quiapo.");
+    expect(parsed?.messagePlaceholder).toBe(false);
+  });
+
+  it("a placeholder in notes is stored as an empty message with the flag set", () => {
+    const parsed = parse(describeShape({ notes: "<UNKNOWN>" }));
+    expect(parsed?.message).toBe("");
+    expect(parsed?.messagePlaceholder).toBe(true);
+    // The payload itself is returned untouched — the sentinel stays as evidence.
+    expect((parsed?.payload as { notes?: string }).notes).toBe("<UNKNOWN>");
+  });
+
+  it("a placeholder in an earlier chain field falls through to real text", () => {
+    const parsed = parse(describeShape({ message: "<UNKNOWN>", notes: "Real ask in notes." }));
+    expect(parsed?.message).toBe("Real ask in notes.");
+    expect(parsed?.messagePlaceholder).toBe(false);
+  });
+
+  it("a real sentence containing the word unknown is stored untouched", () => {
+    const parsed = parse(describeShape({ message: "We need 5 units; the exact model is unknown to us." }));
+    expect(parsed?.message).toBe("We need 5 units; the exact model is unknown to us.");
+    expect(parsed?.messagePlaceholder).toBe(false);
   });
 });
