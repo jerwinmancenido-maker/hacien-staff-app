@@ -63,6 +63,30 @@ export function monitorLeadWhere(): Prisma.LeadWhereInput {
   };
 }
 
+/**
+ * Where-fragment matching every lead EXCEPT the monitor's synthetic
+ * ones. Written positively, NOT as NOT(monitorLeadWhere()), on purpose:
+ * userAgent is nullable, and under SQL three-valued logic
+ * NOT (userAgent LIKE … OR …) evaluates to NULL for a lead whose user
+ * agent was never recorded — which silently drops exactly the ordinary
+ * leads the toggle must keep (caught by the hide-test db test: a real
+ * lead vanished from the hidden view). The email limb needs no such
+ * guard: email is a non-null column with a "" default.
+ */
+export function nonMonitorLeadWhere(): Prisma.LeadWhereInput {
+  return {
+    AND: [
+      {
+        OR: [
+          { userAgent: null },
+          { userAgent: { not: { startsWith: LEAD_MONITOR_USER_AGENT_PREFIX } } },
+        ],
+      },
+      { email: { not: LEAD_MONITOR_EMAIL } },
+    ],
+  };
+}
+
 export async function listLeads(input: {
   status?: LeadStatus | null;
   type?: LeadSubmissionType | null;
@@ -74,7 +98,7 @@ export async function listLeads(input: {
   const where: Prisma.LeadWhereInput = {};
   if (input.status) where.status = input.status;
   if (input.type) where.submissionType = input.type;
-  if (input.hideTest) where.NOT = monitorLeadWhere();
+  if (input.hideTest) where.AND = [nonMonitorLeadWhere()];
   const total = await db.lead.count({ where });
   const totalPages = Math.max(1, Math.ceil(total / LEAD_PAGE_SIZE));
   // Clamp to the last page: a stale or hand-typed ?page=999 renders the
