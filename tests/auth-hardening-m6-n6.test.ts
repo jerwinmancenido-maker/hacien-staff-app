@@ -11,6 +11,9 @@ type UserRow = { id: string; email: string; active: boolean; totpSecret: string 
 const h = vi.hoisted(() => ({
   rows: [] as Row[],
   seq: 0,
+  lastMs: 0,
+  /** Strictly increasing row times, so no test depends on two rows landing in one millisecond. */
+  nextTime: () => new Date((h.lastMs = Math.max(Date.now(), h.lastMs + 1))),
   users: new Map<string, UserRow>(),
   ip: "203.0.113.9",
   afterQueue: [] as (() => Promise<void>)[],
@@ -35,7 +38,7 @@ vi.mock("@/lib/db", () => {
   const loginAttempt = {
     create: async ({ data }: { data: Omit<Row, "id" | "createdAt"> & { createdAt?: Date } }) => {
       await tick();
-      const row = { id: `r${++h.seq}`, createdAt: new Date(), ...data } as Row;
+      const row = { id: `r${++h.seq}`, createdAt: h.nextTime(), ...data } as Row;
       h.rows.push(row);
       return row;
     },
@@ -264,7 +267,7 @@ describe("M6: forgot-password request limit", () => {
 
   it("sign-in refuses rate-limit keys as emails and records nothing, so a counter can't be poisoned", async () => {
     // Includes variants the database collation would still match to rst:/pwd:.
-    for (const email of ["rst:staff@example.com", "PWD:staff@example.com", "rśt:staff@example.com", "pẃd:staff@example.com", "rst\uFF1Astaff@example.com", "r\u200Bst:staff@example.com"]) {
+    for (const email of ["rst:staff@example.com", "PWD:staff@example.com", "rśt:staff@example.com", "pẃd:staff@example.com", "rst\uFF1Astaff@example.com", "r\u200Bst:staff@example.com", "tfa:u1", "TFA:u1", "tfá:u1"]) {
       const res = await signIn({}, form({ email, password: "whatever-password" }));
       expect(res.message).toBe(WRONG_CREDENTIALS);
     }
@@ -337,7 +340,7 @@ describe("N8: two-step guesses have their own count, which a correct password ca
     h.pending = { userId: "u1", rememberMe: false };
   };
   /** What a correct password does in signIn: a success row for the email. */
-  const passwordSucceeds = () => h.rows.push({ id: `r${++h.seq}`, email: "staff@example.com", ip: h.ip, success: true, createdAt: new Date() });
+  const passwordSucceeds = () => h.rows.push({ id: `r${++h.seq}`, email: "staff@example.com", ip: h.ip, success: true, createdAt: h.nextTime() });
   const reachedCodeCheck = () => h.rows.filter((r) => r.email === "staff@example.com" && !r.success).length;
 
   it(`signing in again with the password between guesses no longer buys more than ${MAX_FAILED_LOGINS}`, async () => {
@@ -375,11 +378,15 @@ describe("N8: two-step guesses have their own count, which a correct password ca
     expect((await guess(wrong())).message).toBe(TOO_MANY_TRIES);
   });
 
-  it(`20 parallel guesses: at most ${MAX_FAILED_LOGINS} reach the code check`, async () => {
+  it(`20 parallel guesses in bursts: some reach the code check, never more than ${MAX_FAILED_LOGINS}`, async () => {
     setup();
-    const results = await Promise.all(Array.from({ length: 20 }, () => guess(wrong())));
+    // Five bursts of four, 20 ms apart, so writes and counts interleave across bursts.
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const results = await Promise.all(Array.from({ length: 20 }, async (_, i) => { await wait(Math.floor(i / 4) * 20); return guess(wrong()); }));
+    expect(reachedCodeCheck()).toBeGreaterThan(0);
     expect(reachedCodeCheck()).toBeLessThanOrEqual(MAX_FAILED_LOGINS);
-    expect(results.filter((r) => r.message === TOO_MANY_TRIES).length).toBeGreaterThanOrEqual(20 - MAX_FAILED_LOGINS);
+    expect(results.filter((r) => /not right/.test(r.message ?? "")).length).toBe(reachedCodeCheck());
+    expect(results.filter((r) => r.message === TOO_MANY_TRIES).length).toBe(20 - reachedCodeCheck());
   });
 
   it("the tfa: key can't be typed as a sign-in email", () => {
