@@ -31,7 +31,16 @@ import { getSettingsSnapshot } from "../settings/service";
 import { CatalogueRuleError, PublishRefusal } from "./errors";
 import { toAuditPlain } from "./record-plain";
 import { SellingPrice } from "./selling-price";
-import { checkItemPriceFloor, formatPesos } from "../pricelist/floor";
+import {
+  checkItemPriceFloor,
+  floorPriceFor,
+  formatPesos,
+  highestGoverningDp,
+  priceClearsFloor,
+  readFloorDivisor,
+  type FloorCheck,
+  type ItemFloor,
+} from "../pricelist/floor";
 import { computePriceValidUntil, selectGoverningRecords } from "../pricelist/freshness";
 import { loadSupplierNames, publicCopyFields, scrubFields } from "./scrub";
 import { generateProductSlug, isWellFormedSlug, slugHeldByAnother, stepToFreeSlug } from "./slug";
@@ -210,6 +219,172 @@ async function resolveVocabulary(tx: Tx, supplied: readonly string[] | null | un
   return vocab.length > 0 ? vocab : null;
 }
 
+/**
+ * M5: everything computeIssues would otherwise load PER RECORD, loaded
+ * ONCE for a whole list. Built by buildPrefetchedIssueContext and passed
+ * to computeIssues by list views; single-record callers never pass it
+ * and keep the exact per-record queries. Every map reproduces the
+ * per-record query's semantics (same rows considered, same screens):
+ *  - floorByItemId: itemFloor over the Item's ACTIVE cost records with
+ *    one shared `today` and one shared divisor read (checkItemPriceFloor
+ *    re-read both per record; the values are the same within one list).
+ *    Only Items the floor limb can fire for (Shelf-1, FIRM/INDICATIVE,
+ *    priced) are present; a missing key means the limb cannot fire.
+ *  - servedHolderIdsBySku: ids of records in the served set (published,
+ *    not HIDDEN, active Item) per SKU — servedSkuHolder's row set.
+ *  - slugLiveHolderIdsBySlug / slugRetiredHolderIdsBySlug: live holders
+ *    per slug and unconsumed retired-slug holders per slug —
+ *    slugHeldByAnother's two row sets.
+ *  - vocabulary / supplierNames: the per-record-invariant loads,
+ *    resolved once (resolveVocabulary with nothing supplied, and
+ *    loadSupplierNames).
+ */
+export type PrefetchedIssueContext = {
+  supplierNames: string[];
+  vocabulary: string[] | null;
+  floorByItemId: Map<string, ItemFloor | null>;
+  servedHolderIdsBySku: Map<string, Set<string>>;
+  slugLiveHolderIdsBySlug: Map<string, Set<string>>;
+  slugRetiredHolderIdsBySlug: Map<string, Set<string>>;
+};
+
+export type PrefetchRecordShape = Pick<StoreCatalogueItem, "id" | "itemId" | "priceState" | "sellingPrice" | "productSlug"> & {
+  item: Pick<Item, "sku"> | null;
+};
+
+/** Load the PrefetchedIssueContext for a list of records in a constant
+ * number of queries (~7), however long the list is. */
+export async function buildPrefetchedIssueContext(
+  tx: Tx,
+  records: readonly PrefetchRecordShape[],
+): Promise<PrefetchedIssueContext> {
+  const supplierNames = await loadSupplierNames(tx);
+  const vocabulary = await resolveVocabulary(tx, undefined);
+
+  // Floor: only the records the floor limb fires for need a floor.
+  const floorItemIds = [
+    ...new Set(
+      records
+        .filter(
+          (r) =>
+            r.itemId != null &&
+            (r.priceState === "FIRM" || r.priceState === "INDICATIVE") &&
+            r.sellingPrice != null,
+        )
+        .map((r) => r.itemId!),
+    ),
+  ];
+  const floorByItemId = new Map<string, ItemFloor | null>();
+  if (floorItemIds.length > 0) {
+    const costRows = await tx.itemCostRecord.findMany({
+      where: { itemId: { in: floorItemIds }, status: "ACTIVE" },
+    });
+    const byItem = new Map<string, typeof costRows>();
+    for (const row of costRows) {
+      const list = byItem.get(row.itemId) ?? [];
+      list.push(row);
+      byItem.set(row.itemId, list);
+    }
+    const today = new Date();
+    const governingByItem = new Map<string, Prisma.Decimal | null>();
+    let anyGoverning = false;
+    for (const itemId of floorItemIds) {
+      const governingDp = highestGoverningDp(byItem.get(itemId) ?? [], today);
+      governingByItem.set(itemId, governingDp);
+      if (governingDp) anyGoverning = true;
+    }
+    // The divisor is read only when some Item actually has a floor —
+    // exactly when itemFloor would have read it.
+    const divisor = anyGoverning ? await readFloorDivisor(tx) : null;
+    for (const itemId of floorItemIds) {
+      const governingDp = governingByItem.get(itemId) ?? null;
+      floorByItemId.set(
+        itemId,
+        governingDp && divisor ? { governingDp, divisor, floorPrice: floorPriceFor(governingDp, divisor) } : null,
+      );
+    }
+  }
+
+  // Served-SKU holders: servedSkuHolder's row set, for every SKU on the
+  // list in one query.
+  const skus = [...new Set(records.map((r) => r.item?.sku).filter((s): s is string => !!s))];
+  const servedHolderIdsBySku = new Map<string, Set<string>>();
+  if (skus.length > 0) {
+    const served = await tx.storeCatalogueItem.findMany({
+      where: {
+        publishedAt: { not: null },
+        availability: { not: "HIDDEN" },
+        item: { active: true, sku: { in: skus } },
+      },
+      select: { id: true, item: { select: { sku: true } } },
+    });
+    for (const row of served) {
+      if (!row.item?.sku) continue;
+      const set = servedHolderIdsBySku.get(row.item.sku) ?? new Set<string>();
+      set.add(row.id);
+      servedHolderIdsBySku.set(row.item.sku, set);
+    }
+  }
+
+  // Slug holders: slugHeldByAnother's two row sets (live holders +
+  // unconsumed retired slugs), for every well-formed slug on the list.
+  const slugs = [
+    ...new Set(
+      records
+        .map((r) => r.productSlug)
+        .filter((s): s is string => !!s && isWellFormedSlug(s)),
+    ),
+  ];
+  const slugLiveHolderIdsBySlug = new Map<string, Set<string>>();
+  const slugRetiredHolderIdsBySlug = new Map<string, Set<string>>();
+  if (slugs.length > 0) {
+    const live = await tx.storeCatalogueItem.findMany({
+      where: { productSlug: { in: slugs } },
+      select: { id: true, productSlug: true },
+    });
+    for (const row of live) {
+      if (!row.productSlug) continue;
+      const set = slugLiveHolderIdsBySlug.get(row.productSlug) ?? new Set<string>();
+      set.add(row.id);
+      slugLiveHolderIdsBySlug.set(row.productSlug, set);
+    }
+    const retired = await tx.storeCatalogueSlugHistory.findMany({
+      where: { slug: { in: slugs }, consumedAt: null },
+      select: { slug: true, catalogueItemId: true },
+    });
+    for (const row of retired) {
+      const set = slugRetiredHolderIdsBySlug.get(row.slug) ?? new Set<string>();
+      set.add(row.catalogueItemId);
+      slugRetiredHolderIdsBySlug.set(row.slug, set);
+    }
+  }
+
+  return { supplierNames, vocabulary, floorByItemId, servedHolderIdsBySku, slugLiveHolderIdsBySlug, slugRetiredHolderIdsBySlug };
+}
+
+function prefetchedFloorCheck(ctx: PrefetchedIssueContext, itemId: string, price: Prisma.Decimal): FloorCheck {
+  const floor = ctx.floorByItemId.get(itemId) ?? null;
+  if (!floor) return { ok: true, floor: null };
+  return priceClearsFloor(price, floor.governingDp, floor.divisor) ? { ok: true, floor } : { ok: false, floor };
+}
+
+function setHasOther(set: Set<string> | undefined, selfId: string): boolean {
+  if (!set) return false;
+  for (const id of set) if (id !== selfId) return true;
+  return false;
+}
+
+function prefetchedServedHolder(ctx: PrefetchedIssueContext, sku: string, selfId: string): boolean {
+  return setHasOther(ctx.servedHolderIdsBySku.get(sku), selfId);
+}
+
+function prefetchedSlugHeld(ctx: PrefetchedIssueContext, slug: string, selfId: string): boolean {
+  return (
+    setHasOther(ctx.slugLiveHolderIdsBySlug.get(slug), selfId) ||
+    setHasOther(ctx.slugRetiredHolderIdsBySlug.get(slug), selfId)
+  );
+}
+
 /** Pricelist plan §5.1 (K5), B5: the price_valid_until horizon for a
  * price set or re-confirmed by hand — the earliest of (set date + 15
  * days), the next monthly refresh, and the governing supplier
@@ -282,6 +457,7 @@ export class StoreCatalogueService {
     tx: Tx,
     record: RecordWithChildren,
     suppliedVocabulary?: readonly string[] | null,
+    prefetched?: PrefetchedIssueContext,
   ): Promise<PublishIssues> {
     const blocking: PublishIssue[] = [];
     const warnings: PublishIssue[] = [];
@@ -331,7 +507,9 @@ export class StoreCatalogueService {
       (record.priceState === "FIRM" || record.priceState === "INDICATIVE") &&
       record.sellingPrice != null
     ) {
-      const floorCheck = await checkItemPriceFloor(tx, item.id, record.sellingPrice);
+      const floorCheck = prefetched
+        ? prefetchedFloorCheck(prefetched, item.id, record.sellingPrice)
+        : await checkItemPriceFloor(tx, item.id, record.sellingPrice);
       if (!floorCheck.ok) {
         blocking.push({
           code: "price_below_floor",
@@ -368,7 +546,9 @@ export class StoreCatalogueService {
     if (!item.sku) {
       blocking.push({ code: "sku_missing", field: "sku", message: "The product needs a SKU before it can publish — the store keys on it." });
     } else {
-      const holder = await servedSkuHolder(tx, item.sku, record.id);
+      const holder = prefetched
+        ? prefetchedServedHolder(prefetched, item.sku, record.id)
+        : await servedSkuHolder(tx, item.sku, record.id);
       if (holder) {
         blocking.push({ code: "sku_served_collision", field: "sku", message: `Another live listing already uses SKU ${item.sku}. Unpublish that listing first.` });
       }
@@ -389,7 +569,7 @@ export class StoreCatalogueService {
     } else if (!isWellFormedSlug(record.storeCategorySlug)) {
       blocking.push({ code: "category_malformed", field: "storeCategorySlug", message: "The store category must be a lowercase slug." });
     } else {
-      const vocabulary = await resolveVocabulary(tx, suppliedVocabulary);
+      const vocabulary = prefetched ? prefetched.vocabulary : await resolveVocabulary(tx, suppliedVocabulary);
       if (vocabulary && !vocabulary.includes(record.storeCategorySlug)) {
         blocking.push({ code: "category_not_in_vocabulary", field: "storeCategorySlug", message: `The store category "${record.storeCategorySlug}" is not in the governed category list.` });
       }
@@ -400,12 +580,16 @@ export class StoreCatalogueService {
       blocking.push({ code: "slug_missing", field: "productSlug", message: "This listing needs its product slug before it can publish." });
     } else if (!isWellFormedSlug(record.productSlug)) {
       blocking.push({ code: "slug_malformed", field: "productSlug", message: "The product slug must be lowercase letters, numbers and single hyphens." });
-    } else if (await slugHeldByAnother(tx, record.productSlug, record.id)) {
+    } else if (
+      prefetched
+        ? prefetchedSlugHeld(prefetched, record.productSlug, record.id)
+        : await slugHeldByAnother(tx, record.productSlug, record.id)
+    ) {
       blocking.push({ code: "slug_taken", field: "productSlug", message: `The slug "${record.productSlug}" is already used or retired by another listing.` });
     }
 
     // Guarded-name value scrub over every public-copy field.
-    const supplierNames = await loadSupplierNames(tx);
+    const supplierNames = prefetched ? prefetched.supplierNames : await loadSupplierNames(tx);
     const hits = scrubFields(publicCopyFields(record), supplierNames);
     for (const hit of hits) {
       blocking.push({ code: "scrub_hit", field: hit.field, message: `The ${hit.field} mentions "${hit.term}", a supplier name — public copy must never name a supplier.` });
