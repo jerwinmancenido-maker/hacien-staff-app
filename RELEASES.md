@@ -6,6 +6,39 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 36 — ERP audit fixes (PR #595) + store-catalogue list performance (PR #596) (2026-12-28)
+
+Status: LIVE — deployed 2026-12-28 on Jerwin's go ("Marge 595 and 596", main chat, 2026-12-28 ~13:32 PHT). Two already-reviewed PRs landed together: the Duet full-stack audit fix batch and the M5 catalogue-list fix that had to ship before the P4 pass creates ~835 catalogue rows.
+Deployed head: 4061b55b8616b2b6a1d4f18cc3a8dbd153c0e16b (PR #595 merge commit 9626ac77915011e7c0ada5599ae58ef29efaac47 + PR #596 merge commit 563c29e0b3d489f8d2acf6d7fd761fd907b3d3b1 + the APP_RELEASE → 36 bump commit 4061b55b8616b2b6a1d4f18cc3a8dbd153c0e16b).
+Deploy completed: 2026-12-28 16:52 PHT (build completed; served proof immediately after).
+Hostinger build: 01a2bbd9-021d-7424-ad0d-880c036d341c (state completed; build script live:build — no migrations in this release).
+Archive: hsa-4061b55b-20261228.zip (46,283,734 bytes, sha256 8e33cd377550982fce7f219bcca33299b64129e7815839723d3ee3d2f0857847), verified to carry APP_RELEASE = 36 before upload; the upload's landing was proven by the from-archive settings read (root directory jerwinmancenido-maker-hacien-staff-app-4061b55).
+Backup: u981195404_7Yzwf-pre-r36-2026-12-28.sql.gz (239,020 bytes gzipped, sha256 3c63db8fc625df61392bd9a3d9daff6736718e9378f47e826ef605a0a5685558), the pre-Release-36 export of the live database taken before the deploy (phpMyAdmin export route), proven before use (gzip integrity with an exact byte-count round-trip — 1,887,161 bytes uncompressed — and 88 CREATE TABLEs, the full live table set).
+Gates at the exact heads: both PRs were rebased onto the then-current main and re-gated in full at their rebased heads in the same session; both rebases were patch-identical to the originally reviewed heads (git range-diff: every commit unchanged) with zero file overlap against the base movement, so the original multi-pass reviews carry and the delta review of each rebase is that identity proof. PR #595 at rebased head 4b46cb042c511e4e447098a2c82f18c13ed4ddca: install 0 · scen-DB migrate deploy 0 · typecheck 0 · build 0 · lint 0 · unit 3,899 passed / 1 skipped · db 1,249 passed / 4 failed — all 4 in tests/db/store-catalogue-pr2.db.test.ts, the known data-volume load-flake family; the scoped re-run of that file at the same head on a proven-clean dedicated test DB passed 20/20, so the gate stands green. PR #596 at rebased head f922b087826651b833a51e72702739bed36e15dc: install 0 · migrate 0 · typecheck 0 · build 0 · lint 0 · unit 3,899 passed / 1 skipped · db 1,254 passed / 0 failed — fully green with no adjudication. The bump head 4061b55b was gated scoped (release-version tests 3/3, typecheck 0, build 0). GitHub CodeQL and Analyze green at both PR heads.
+Reviews: PR #595 carried Duet's cold re-check CLEAR at its original head (Duet authored the audit it fixes; the signature route and its comment were left untouched per Jerwin's 2026-12-27 ruling). PR #596 carried an independent cold review and a scenario hunt, both CLEAR with no Majors, at its original head (Minors recorded on the PR as noted items). The M5 fail-first proof stands: the pre-fix list code hit the 5-second Prisma transaction timeout at 300 seeded catalogue records; the fixed code runs a constant 17 queries at 50 and at 300 records.
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed; the root path redirects to /login (307); the gateway submissions endpoint POSTed without a key returns 401; the pricelist operate page refuses an unauthenticated hit (307 to /login). Not smoke-tested: any post-login page — the desk holds no live credentials — so the changed surfaces are proven by the gates and reviews above, and the sidebar release line (Release 36, in the authenticated layout) is proven by the archive itself, verified to carry APP_RELEASE = 36 before upload.
+Auto-deploy note: after the deploy, the Hostinger git auto-deployments settings for app.haciensolutions.com read is_enabled = true (repo hacien-staff-app, branch main). No git-triggered build fired on any of today's three pushes to main — the builds list shows archive builds only, and the live build is the archive build named above. The setting is recorded here as found; flipping it is Jerwin's word.
+Rollback: redeploy archive hsa-f18fd171-20261228.zip (Release 35, build 01a2b83c-d656-7522-a75b-fa20a80adda6). This release carries NO migration and no data change, so an archive redeploy rolls the app back cleanly; the pre-R36 backup above is the data floor if one is ever needed.
+PRs: #595 (audit fixes), #596 (M5 catalogue list performance). Release diff vs Release 35: 29 files, +1,866/−1,195.
+Migration: NO.
+
+### Added
+- Nothing new on screen — no new pages or features. (A seeded 300-record proof test for the catalogue list ships with PR #596.)
+
+### Changed
+- APP_RELEASE 35 → 36.
+- The store-catalogue list now loads its rows in a fixed number of batched database queries instead of roughly eight queries per record inside one transaction; the row shape, ordering and filters staff see are unchanged.
+- Dependency versions updated (security): Next.js and eslint-config-next 16.4.5 → 16.5.3, @sentry/nextjs 11.11.0 → 11.29.0, vite 8.3.5 → 8.4.6, semver 7.8.5 → 7.8.6 (and its nested 6.3.1 → 6.3.2). npm audit findings drop from 5 (1 critical, 3 high, 1 moderate) to 3 high — all three are the effect chain inside Prisma's own config package; the only offered fix is a breaking Prisma 8 upgrade, not taken.
+- The Prisma schema file was reformatted with prisma format (whitespace/alignment only — validation passes and the migration diff against the old formatting is empty; no schema change).
+
+### Fixed
+- The store-catalogue list would have timed out as the catalogue grows toward the ~835 rows the P4 pass creates (measured timeout at 300 records before this fix); it now runs in constant queries at any list size.
+- A pricelist DP too large for its DECIMAL(15,2) column now comes back as a row-level problem ("the DP is too large") instead of throwing and failing the whole parse.
+- The S-104 database suite now skips cleanly when no test database is configured, instead of failing; with a database present it runs in full (19 passed).
+
+### Removed
+- Unused code in 14 files (dead helper captureWithholdingBreakdown with its two exclusive imports, unused imports and parameters) — no behaviour change; lint now reports 0 errors and 0 warnings.
+
 ## Release 35 — Pricelist Operator Door (2026-12-28)
 
 Status: LIVE — deployed 2026-12-28 under Jerwin's delegated go for this release ("R35 go" plus "or you do it", main chat, 2026-12-27 ~18:26 PHT; Marco executed the release end to end). This release is the means to complete the P4 live pass Jerwin approved: the pricelist apply/retire services shipped in Release 34 without any screen caller, which halted the pass at its apply step; this door is how the pass resumes at Step 3.
