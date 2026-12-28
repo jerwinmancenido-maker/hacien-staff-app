@@ -6,9 +6,9 @@
 // and who last changed a record.
 
 import type { Item, StoreCatalogueItem } from "@prisma/client";
-import { db } from "../db";
+import { db, type Db } from "../db";
 import { deriveCollisionChip, type CollisionChip } from "./chip";
-import { storeCatalogueService, type PublishIssues } from "./service";
+import { buildPrefetchedIssueContext, storeCatalogueService, type PublishIssues } from "./service";
 
 /** Monthly price revalidation (plan §7 R6): a priced record is due when
  * its last price-bearing change is older than this many days. */
@@ -75,16 +75,33 @@ function isPriceBearingRow(before: unknown, after: unknown): boolean {
   return false;
 }
 
-/** List every catalogue record with its rendered extras, filters applied. */
-export async function listCatalogueRows(filters: CatalogueListFilters = {}): Promise<CatalogueListRow[]> {
-  const records = await db.storeCatalogueItem.findMany({
+/**
+ * List every catalogue record with its rendered extras, filters applied.
+ *
+ * M5: the work is CONSTANT in the record count. Children (specs /
+ * photos / faqs) load in one query each for the whole list, and every
+ * per-record lookup inside computeIssues (price floor, served-SKU
+ * holder, slug holder, category vocabulary, supplier names) is served
+ * from a PrefetchedIssueContext loaded once — see
+ * buildPrefetchedIssueContext in ./service. No DB-level paging: the
+ * filters (hasIssues / revalidationDue / worklist) depend on computed
+ * issues, so every record must be evaluated before any row may be
+ * dropped; a `take` here would change which rows the UI receives.
+ * The optional `client` exists so tests can thread a query-logging
+ * Prisma client through; production callers use the app singleton.
+ */
+export async function listCatalogueRows(
+  filters: CatalogueListFilters = {},
+  client: Db = db,
+): Promise<CatalogueListRow[]> {
+  const records = await client.storeCatalogueItem.findMany({
     include: { item: true, _count: { select: { specs: true, photos: true } } },
     orderBy: { updatedAt: "desc" },
   });
   if (records.length === 0) return [];
 
   const ids = records.map((r) => r.id);
-  const auditRows = await db.auditLog.findMany({
+  const auditRows = await client.auditLog.findMany({
     where: { entityType: "StoreCatalogueItem", entityId: { in: ids } },
     orderBy: [{ at: "asc" }, { id: "asc" }],
     include: { user: { select: { name: true } } },
@@ -105,7 +122,7 @@ export async function listCatalogueRows(filters: CatalogueListFilters = {}): Pro
     if (chip?.holderId) holderIds.add(chip.holderId);
   }
   const holders = holderIds.size
-    ? await db.storeCatalogueItem.findMany({
+    ? await client.storeCatalogueItem.findMany({
         where: { id: { in: [...holderIds] } },
         include: { item: { select: { name: true } } },
       })
@@ -113,15 +130,42 @@ export async function listCatalogueRows(filters: CatalogueListFilters = {}): Pro
   const holderNameById = new Map(holders.map((h) => [h.id, h.planName ?? h.item?.name ?? null]));
 
   const now = Date.now();
-  const rows: CatalogueListRow[] = await db.$transaction(async (tx) => {
+  const rows: CatalogueListRow[] = await client.$transaction(async (tx) => {
+    // One query per child kind for the WHOLE list, grouped in memory.
+    // (The per-record queries carried no orderBy; grouping preserves
+    // each record's rows in the order the single query returned them.)
+    const [allSpecs, allPhotos, allFaqs] = await Promise.all([
+      tx.storeCatalogueSpec.findMany({ where: { catalogueItemId: { in: ids } } }),
+      tx.storeCataloguePhoto.findMany({ where: { catalogueItemId: { in: ids } } }),
+      tx.storeCatalogueFaq.findMany({ where: { catalogueItemId: { in: ids } } }),
+    ]);
+    const groupByRecord = <T extends { catalogueItemId: string }>(rowsIn: T[]) => {
+      const map = new Map<string, T[]>();
+      for (const row of rowsIn) {
+        const list = map.get(row.catalogueItemId) ?? [];
+        list.push(row);
+        map.set(row.catalogueItemId, list);
+      }
+      return map;
+    };
+    const specsByRecord = groupByRecord(allSpecs);
+    const photosByRecord = groupByRecord(allPhotos);
+    const faqsByRecord = groupByRecord(allFaqs);
+    // Every per-record-invariant / batchable lookup, loaded once.
+    const prefetched = await buildPrefetchedIssueContext(tx, records);
     const out: CatalogueListRow[] = [];
     for (const record of records) {
-      const issues = await storeCatalogueService.computeIssues(tx, {
-        ...record,
-        specs: await tx.storeCatalogueSpec.findMany({ where: { catalogueItemId: record.id } }),
-        photos: await tx.storeCataloguePhoto.findMany({ where: { catalogueItemId: record.id } }),
-        faqs: await tx.storeCatalogueFaq.findMany({ where: { catalogueItemId: record.id } }),
-      });
+      const issues = await storeCatalogueService.computeIssues(
+        tx,
+        {
+          ...record,
+          specs: specsByRecord.get(record.id) ?? [],
+          photos: photosByRecord.get(record.id) ?? [],
+          faqs: faqsByRecord.get(record.id) ?? [],
+        },
+        undefined,
+        prefetched,
+      );
       const audits = auditsByRecord.get(record.id) ?? [];
       const chip = deriveCollisionChip(audits);
       let lastPriceChangeAt: Date | null = null;
