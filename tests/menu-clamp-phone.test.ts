@@ -82,8 +82,6 @@ const sectionLive =
     ? stripComments(section.slice(section.indexOf("*/") + 2))
     : "";
 
-const squash = (s: string) => s.replace(/\s+/g, " ").trim();
-
 /** Brace-matched slice starting at `opener` (inclusive). */
 const braceBlock = (source: string, opener: string) => {
   const start = source.indexOf(opener);

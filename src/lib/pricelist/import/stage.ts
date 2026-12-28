@@ -70,7 +70,7 @@
  * never staged: the batch record and its rows are unchanged by them.
  */
 import { createHash } from "node:crypto";
-import { Prisma, type PricelistImportBatch } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { writeAudit } from "../../audit";
 import { db } from "../../db";
 import { can, type PermissionUser } from "../../permissions";

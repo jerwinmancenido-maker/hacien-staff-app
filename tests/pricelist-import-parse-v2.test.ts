@@ -427,6 +427,21 @@ describe("panel fix round — scenario-hunt findings on the §3 machinery", () =
     expect(out.rows[1]!.flags).toContain("srp-rounded");
   });
 
+  it("m2: a DP too large for the column is a row problem, checked after rounding", () => {
+    const out = parseCsv(
+      "Part Number,Description,DP\n" +
+        "A-1,Widget,9999999999999.99\n" +
+        "B-2,Gadget,10000000000000\n" +
+        "C-3,Gizmo,9999999999999.995\n",
+    );
+    expect(out.rows[0]!.dp?.toFixed(2)).toBe("9999999999999.99");
+    expect(out.rows[0]!.rejected).toBeNull();
+    expect(out.rows[1]!.dp).toBeNull();
+    expect(out.rows[1]!.rejected).toBe("the DP is too large");
+    expect(out.rows[2]!.dp).toBeNull();
+    expect(out.rows[2]!.rejected).toBe("the DP is too large");
+  });
+
   it("m5: a letter pin past the sheet's last column refuses loudly on the first band", () => {
     expect(() => parseCsv("Part Number,Description,DP\nA-1,Widget,100\n", { mapping: { dp: "col:Z" } })).toThrow(
       /pins dp to column Z/,

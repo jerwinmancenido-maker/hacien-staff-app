@@ -6,10 +6,13 @@ import { describe, expect, it, vi } from "vitest";
 
 // This suite's harness points Prisma at TEST_DATABASE_URL (the name must
 // contain "test"). Assertions below are unchanged.
-vi.hoisted(() => {
+const env = vi.hoisted(() => {
   const url = process.env.TEST_DATABASE_URL;
   if (url) process.env.DATABASE_URL = url;
+  return { hasDb: !!url };
 });
+
+const hasDb = env.hasDb;
 
 import { db } from "@/lib/db";
 import { DocRuleError } from "@/lib/documents/common";
@@ -142,7 +145,7 @@ async function openSo(year: number) {
   return { customer, supplier, q, so };
 }
 
-describe("S-104 document delete", () => {
+describe.skipIf(!hasDb)("S-104 document delete", () => {
   it("deletes a draft quote with its items, writes the audit snapshot, and never reuses the number", async () => {
     await actors();
     const year = await freshYear();
@@ -295,7 +298,7 @@ describe("S-104 document delete", () => {
   });
 });
 
-describe("S-104 sales order / billing / collection deletes", () => {
+describe.skipIf(!hasDb)("S-104 sales order / billing / collection deletes", () => {
   it("deletes a void sales order with its items and components", async () => {
     await actors();
     const year = await freshYear();
@@ -475,7 +478,7 @@ describe("S-104 sales order / billing / collection deletes", () => {
   });
 });
 
-describe("S-104 no-delete exception boundaries", () => {
+describe.skipIf(!hasDb)("S-104 no-delete exception boundaries", () => {
   it("a delete inside a transaction but OUTSIDE the allowance still throws", async () => {
     await actors();
     const year = await freshYear();

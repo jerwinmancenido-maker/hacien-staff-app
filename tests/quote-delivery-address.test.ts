@@ -20,8 +20,8 @@ const recordPage = read("src/app/(app)/quotes/[id]/page.tsx");
 describe("quote delivery address: data + service", () => {
   it("the Quote model carries the pick and its snapshot, Address links back", () => {
     expect(schema).toContain("deliveryAddressId   String?");
-    expect(schema).toContain("deliveryAddressText String?  @db.Text");
-    expect(schema).toContain("deliveryAddress     Address? @relation(fields: [deliveryAddressId], references: [id])");
+    expect(schema).toContain("deliveryAddressText String?     @db.Text");
+    expect(schema).toContain("deliveryAddress     Address?    @relation(fields: [deliveryAddressId], references: [id])");
     expect(schema).toContain("quotes         Quote[]");
   });
 

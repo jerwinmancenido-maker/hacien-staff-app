@@ -43,7 +43,7 @@ export async function createPaymentRequestAction(_prev: FormState, form: FormDat
   return result;
 }
 
-export async function approvePaymentRequestAction(id: string, _prev: FormState, _form: FormData): Promise<FormState> {
+export async function approvePaymentRequestAction(id: string): Promise<FormState> {
   return runAction(async () => {
     await assertFeatureOn();
     const user = await requireActionPermission("approve");

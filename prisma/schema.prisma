@@ -22,9 +22,9 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique @db.VarChar(191)
-  name         String    @db.VarChar(120)
+  id                  String    @id @default(cuid())
+  email               String    @unique @db.VarChar(191)
+  name                String    @db.VarChar(120)
   // S-70: job position shown under Prepared by, and an optional uploaded
   // signature image used on prints. Null = no position / no signature.
   position            String?   @db.VarChar(120)
@@ -32,30 +32,30 @@ model User {
   signatureMimeType   String?   @db.VarChar(100)
   signatureFileName   String?   @db.VarChar(255)
   // Null until the user sets a password from their invite link.
-  passwordHash String?   @db.VarChar(100)
+  passwordHash        String?   @db.VarChar(100)
   // S-58: two-step sign-in. Encrypted TOTP secret (see lib/auth/totp.ts);
   // null = two-step off. Presence of a secret means it is on.
-  totpSecret         String?         @db.VarChar(255)
+  totpSecret          String?   @db.VarChar(255)
   // Roles (a user may hold several, e.g. Admin + Approver). Stored as flags so
   // removing a role is an update, never a delete.
-  isAdmin      Boolean   @default(false)
-  isApprover   Boolean   @default(false)
-  isStaff      Boolean   @default(false)
-  isViewer     Boolean   @default(false)
-  canSeeCosts  Boolean   @default(false)
+  isAdmin             Boolean   @default(false)
+  isApprover          Boolean   @default(false)
+  isStaff             Boolean   @default(false)
+  isViewer            Boolean   @default(false)
+  canSeeCosts         Boolean   @default(false)
   // Turned-off users cannot sign in; they are never deleted.
-  active       Boolean   @default(true)
-  archivedAt   DateTime?
+  active              Boolean   @default(true)
+  archivedAt          DateTime?
   // ERP adoption item 2: the user's own sidebar show/hide choice,
   // remembered across sign-ins and devices (the ERP forgets on reload).
-  sidebarHidden Boolean  @default(false)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  sidebarHidden       Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
-  sessions      Session[]
-  resetTokens   PasswordResetToken[]
-  auditLogs     AuditLog[]
-  settingsSaves SettingsVersion[]
+  sessions          Session[]
+  resetTokens       PasswordResetToken[]
+  auditLogs         AuditLog[]
+  settingsSaves     SettingsVersion[]
   notificationReads NotificationRead[]
   pushSubscriptions PushSubscription[]
 
@@ -69,43 +69,43 @@ model User {
   voids              DocumentVoid[]
   documentsUploaded  BusinessDocument[]
 
-  purchaseOrdersCreated  PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
-  purchaseOrdersUpdated  PurchaseOrder[]      @relation("PurchaseOrderUpdatedBy")
-  purchaseOrdersApproved PurchaseOrder[]      @relation("PurchaseOrderApprovedBy")
-  receivingReportsBy     ReceivingReport[]    @relation("ReceivingReportReceivedBy")
-  receivingReportsMade   ReceivingReport[]    @relation("ReceivingReportCreatedBy")
-  supplierReturnsMade  SupplierReturn[]     @relation("SupplierReturnCreatedBy")
-  warrantyClaimsMade   WarrantyClaim[]      @relation("WarrantyClaimCreatedBy")
-  periodLocksClosed    PeriodLock[]         @relation("PeriodLockClosedBy")
-  periodLocksReopened  PeriodLock[]         @relation("PeriodLockReopenedBy")
-  customerReturnsMade  CustomerReturn[]     @relation("CustomerReturnCreatedBy")
-  customerCreditsMade  CustomerCredit[]     @relation("CustomerCreditCreatedBy")
-  supplierBillsCreated   SupplierBill[]
-  attachmentsUploaded    DocumentAttachment[]
-  accessReviewsMade  AccessReview[]
-  remindersMade        Reminder[]
-  billingsCreated              Billing[]                 @relation("BillingCreatedBy")
-  billingsUpdated              Billing[]                 @relation("BillingUpdatedBy")
-  billingsChecked              Billing[]                 @relation("BillingAdminCheckedBy")
-  collectionsCreated           Collection[]              @relation("CollectionCreatedBy")
-  collectionsChecked           Collection[]              @relation("CollectionAdminCheckedBy")
-  supplierPaymentsCreated      SupplierPayment[]         @relation("SupplierPaymentCreatedBy")
-  paymentRequestsMade          SupplierPaymentRequest[]  @relation("PaymentRequestRequestedBy")
-  paymentRequestsDecided       SupplierPaymentRequest[]  @relation("PaymentRequestDecidedBy")
-  cashAccountsCreated          CashAccount[]             @relation("CashAccountCreatedBy")
-  cashAccountsUpdated          CashAccount[]             @relation("CashAccountUpdatedBy")
-  expensesCreated              Expense[]                 @relation("ExpenseCreatedBy")
-  cashTransfersCreated         CashTransfer[]            @relation("CashTransferCreatedBy")
-  taxPaidQuartersUpdated       TaxPaidQuarter[]          @relation("TaxPaidQuarterUpdatedBy")
-  taxCalendarCompletions       TaxCalendarCompletion[]   @relation("TaxCalendarCompletionBy")
-  taxCalendarCompletionsUndone TaxCalendarCompletion[]   @relation("TaxCalendarCompletionUndoneBy")
-  deliveriesCreated            Delivery[]                @relation("DeliveryCreatedBy")
-  deliveryIdsChecked           Delivery[]                @relation("DeliveryIdCheckedBy")
-  spoiledBookletNumbersCreated SpoiledBookletNumber[]    @relation("SpoiledBookletNumberCreatedBy")
-  apiKeysActing                ApiKey[]                  @relation("ApiKeyActingUser")
-  apiKeysCreated               ApiKey[]                  @relation("ApiKeyCreatedBy")
-  storeOrdersConverted         StoreOrder[]              @relation("StoreOrderConvertedBy")
-  leadStatusEvents             LeadStatusEvent[]       @relation("LeadStatusEventByUser")
+  purchaseOrdersCreated        PurchaseOrder[]          @relation("PurchaseOrderCreatedBy")
+  purchaseOrdersUpdated        PurchaseOrder[]          @relation("PurchaseOrderUpdatedBy")
+  purchaseOrdersApproved       PurchaseOrder[]          @relation("PurchaseOrderApprovedBy")
+  receivingReportsBy           ReceivingReport[]        @relation("ReceivingReportReceivedBy")
+  receivingReportsMade         ReceivingReport[]        @relation("ReceivingReportCreatedBy")
+  supplierReturnsMade          SupplierReturn[]         @relation("SupplierReturnCreatedBy")
+  warrantyClaimsMade           WarrantyClaim[]          @relation("WarrantyClaimCreatedBy")
+  periodLocksClosed            PeriodLock[]             @relation("PeriodLockClosedBy")
+  periodLocksReopened          PeriodLock[]             @relation("PeriodLockReopenedBy")
+  customerReturnsMade          CustomerReturn[]         @relation("CustomerReturnCreatedBy")
+  customerCreditsMade          CustomerCredit[]         @relation("CustomerCreditCreatedBy")
+  supplierBillsCreated         SupplierBill[]
+  attachmentsUploaded          DocumentAttachment[]
+  accessReviewsMade            AccessReview[]
+  remindersMade                Reminder[]
+  billingsCreated              Billing[]                @relation("BillingCreatedBy")
+  billingsUpdated              Billing[]                @relation("BillingUpdatedBy")
+  billingsChecked              Billing[]                @relation("BillingAdminCheckedBy")
+  collectionsCreated           Collection[]             @relation("CollectionCreatedBy")
+  collectionsChecked           Collection[]             @relation("CollectionAdminCheckedBy")
+  supplierPaymentsCreated      SupplierPayment[]        @relation("SupplierPaymentCreatedBy")
+  paymentRequestsMade          SupplierPaymentRequest[] @relation("PaymentRequestRequestedBy")
+  paymentRequestsDecided       SupplierPaymentRequest[] @relation("PaymentRequestDecidedBy")
+  cashAccountsCreated          CashAccount[]            @relation("CashAccountCreatedBy")
+  cashAccountsUpdated          CashAccount[]            @relation("CashAccountUpdatedBy")
+  expensesCreated              Expense[]                @relation("ExpenseCreatedBy")
+  cashTransfersCreated         CashTransfer[]           @relation("CashTransferCreatedBy")
+  taxPaidQuartersUpdated       TaxPaidQuarter[]         @relation("TaxPaidQuarterUpdatedBy")
+  taxCalendarCompletions       TaxCalendarCompletion[]  @relation("TaxCalendarCompletionBy")
+  taxCalendarCompletionsUndone TaxCalendarCompletion[]  @relation("TaxCalendarCompletionUndoneBy")
+  deliveriesCreated            Delivery[]               @relation("DeliveryCreatedBy")
+  deliveryIdsChecked           Delivery[]               @relation("DeliveryIdCheckedBy")
+  spoiledBookletNumbersCreated SpoiledBookletNumber[]   @relation("SpoiledBookletNumberCreatedBy")
+  apiKeysActing                ApiKey[]                 @relation("ApiKeyActingUser")
+  apiKeysCreated               ApiKey[]                 @relation("ApiKeyCreatedBy")
+  storeOrdersConverted         StoreOrder[]             @relation("StoreOrderConvertedBy")
+  leadStatusEvents             LeadStatusEvent[]        @relation("LeadStatusEventByUser")
 }
 
 // Phase 2 P2-A: per-user read state for the notifications bell. A row
@@ -133,14 +133,14 @@ model NotificationRead {
 // browser's push subscription, not secrets of ours; they are still
 // never logged or printed.
 model PushSubscription {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  endpoint  String   @db.VarChar(512)
-  p256dh    String   @db.VarChar(191)
-  auth      String   @db.VarChar(191)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String    @db.VarChar(512)
+  p256dh    String    @db.VarChar(191)
+  auth      String    @db.VarChar(191)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
   // Set when the user turns phone alerts off on this device, or when
   // the push service reports the subscription gone (404/410). A live
   // (null) row IS the opt-in; this app never hard-deletes
@@ -152,20 +152,20 @@ model PushSubscription {
 }
 
 model Session {
-  id        String    @id @default(cuid())
+  id         String    @id @default(cuid())
   // HMAC-SHA256 of the cookie token (the raw token is never stored).
-  tokenHash String    @unique @db.VarChar(64)
-  userId    String
-  user      User      @relation(fields: [userId], references: [id])
-  createdAt DateTime  @default(now())
-  expiresAt DateTime
+  tokenHash  String    @unique @db.VarChar(64)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
   // Sign out / user turned off: sessions are revoked, not deleted.
-  revokedAt DateTime?
-  ip        String?   @db.VarChar(64)
-  userAgent String?   @db.VarChar(255)
+  revokedAt  DateTime?
+  ip         String?   @db.VarChar(64)
+  userAgent  String?   @db.VarChar(255)
   // "Keep me signed in" (2026-11-07): remembered sessions idle out after
   // 7 days and cap at 30 days instead of 30 minutes / 7 days. False = today.
-  rememberMe Boolean  @default(false)
+  rememberMe Boolean   @default(false)
 
   @@index([userId])
 }
@@ -271,15 +271,15 @@ model Customer {
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
-  contacts     Contact[]
-  quotes       Quote[]
-  salesOrders  SalesOrder[]
-  addresses    Address[]
-  documents    BusinessDocument[]
-  billings     Billing[]
-  collections  Collection[]
-  withholdings Withholding2307[]
-  customerCredits CustomerCredit[]
+  contacts               Contact[]
+  quotes                 Quote[]
+  salesOrders            SalesOrder[]
+  addresses              Address[]
+  documents              BusinessDocument[]
+  billings               Billing[]
+  collections            Collection[]
+  withholdings           Withholding2307[]
+  customerCredits        CustomerCredit[]
   statementReminderSends StatementReminderSend[]
   matchedStoreOrders     StoreOrder[]            @relation("StoreOrderMatchedCustomer")
   matchedLeads           Lead[]                  @relation("LeadMatchedCustomer")
@@ -292,16 +292,16 @@ model Customer {
 // audit row. Doubles as the duplicate-guard source (same customer +
 // recipient + period inside the guard window is refused).
 model StatementReminderSend {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   customerId     String
-  customer       Customer @relation(fields: [customerId], references: [id])
-  recipient      String   @db.VarChar(191)
+  customer       Customer  @relation(fields: [customerId], references: [id])
+  recipient      String    @db.VarChar(191)
   periodFrom     DateTime?
   periodTo       DateTime?
   // Snapshot of the statement closing balance at send time (pesos).
-  closingBalance Decimal  @db.Decimal(15, 2)
-  sentById       String   @db.VarChar(191)
-  sentAt         DateTime @default(now())
+  closingBalance Decimal   @db.Decimal(15, 2)
+  sentById       String    @db.VarChar(191)
+  sentAt         DateTime  @default(now())
 
   @@index([customerId, sentAt])
   @@index([recipient, sentAt])
@@ -330,42 +330,42 @@ model Supplier {
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
-  contacts        Contact[]
-  quoteItems      QuoteItem[]
-  quoteItemComponents QuoteItemComponent[]
+  contacts                 Contact[]
+  quoteItems               QuoteItem[]
+  quoteItemComponents      QuoteItemComponent[]
   salesOrderItemComponents SalesOrderItemComponent[]
-  salesOrderItems SalesOrderItem[]
-  addresses       Address[]
-  documents       BusinessDocument[]
-  purchaseOrders     PurchaseOrder[]
-  supplierBills      SupplierBill[]
-  supplierPayments   SupplierPayment[]
-  supplierWithholdings SupplierWithholding2307[]
-  expenses           Expense[]
-
-  @@index([name])
+  salesOrderItems          SalesOrderItem[]
+  addresses                Address[]
+  documents                BusinessDocument[]
+  purchaseOrders           PurchaseOrder[]
+  supplierBills            SupplierBill[]
+  supplierPayments         SupplierPayment[]
+  supplierWithholdings     SupplierWithholding2307[]
+  expenses                 Expense[]
   // Pricelist plan §3.1 / K9: this distributor holds stock without
   // payment, for this many days (settable at supplier level).
-  holdsStockWithoutPayment Boolean @default(false)
+  holdsStockWithoutPayment Boolean                   @default(false)
   stockHoldDays            Int?
+
+  @@index([name])
 }
 
 // A contact belongs to exactly one customer OR one supplier.
 model Contact {
-  id         String    @id @default(cuid())
-  customerId String?
-  customer   Customer? @relation(fields: [customerId], references: [id])
-  supplierId String?
-  supplier   Supplier? @relation(fields: [supplierId], references: [id])
-  name       String    @db.VarChar(191)
-  role       String?   @db.VarChar(100)
-  email      String?   @db.VarChar(191)
-  phone      String?   @db.VarChar(64)
-  isMain     Boolean   @default(false)
-  active     Boolean   @default(true)
-  archivedAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  id                    String    @id @default(cuid())
+  customerId            String?
+  customer              Customer? @relation(fields: [customerId], references: [id])
+  supplierId            String?
+  supplier              Supplier? @relation(fields: [supplierId], references: [id])
+  name                  String    @db.VarChar(191)
+  role                  String?   @db.VarChar(100)
+  email                 String?   @db.VarChar(191)
+  phone                 String?   @db.VarChar(64)
+  isMain                Boolean   @default(false)
+  active                Boolean   @default(true)
+  archivedAt            DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
   // Q17 S-96: marketing consent, OFF by default for new and existing
   // contacts (column defaults). Every change writes a
   // MarketingConsentHistory row; consent is never implied.
@@ -378,11 +378,11 @@ model Contact {
 
   consentHistory MarketingConsentHistory[]
 
-  quotes         Quote[]
-  salesOrders    SalesOrder[]
-  purchaseOrders PurchaseOrder[]
-  matchedStoreOrders StoreOrder[] @relation("StoreOrderMatchedContact")
-  matchedLeads       Lead[]       @relation("LeadMatchedContact")
+  quotes             Quote[]
+  salesOrders        SalesOrder[]
+  purchaseOrders     PurchaseOrder[]
+  matchedStoreOrders StoreOrder[]    @relation("StoreOrderMatchedContact")
+  matchedLeads       Lead[]          @relation("LeadMatchedContact")
 
   @@index([customerId])
   @@index([supplierId])
@@ -526,21 +526,21 @@ enum MessageStatus {
 }
 
 model MessageLog {
-  id                String        @id @default(cuid())
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  id                String         @id @default(cuid())
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
   channel           MessageChannel
   // Normalized recipient (+639... for SMS, email address for email).
   // The page only ever renders the masked version (see maskRecipient).
-  recipient         String        @db.VarChar(191)
-  body              String        @db.Text
+  recipient         String         @db.VarChar(191)
+  body              String         @db.Text
   status            MessageStatus
-  provider          String        @db.VarChar(40)
-  providerMessageId String?       @db.VarChar(191)
-  error             String?       @db.Text
-  attempts          Int           @default(1)
-  lastAttemptAt     DateTime      @default(now())
-  sentById          String?       @db.VarChar(191)
+  provider          String         @db.VarChar(40)
+  providerMessageId String?        @db.VarChar(191)
+  error             String?        @db.Text
+  attempts          Int            @default(1)
+  lastAttemptAt     DateTime       @default(now())
+  sentById          String?        @db.VarChar(191)
 
   @@index([channel, createdAt])
   @@index([status])
@@ -556,22 +556,22 @@ enum ConsentChannel {
 }
 
 model MarketingConsentHistory {
-  id        String         @id @default(cuid())
-  contactId String
-  contact   Contact        @relation(fields: [contactId], references: [id])
-  channel   ConsentChannel
+  id            String         @id @default(cuid())
+  contactId     String
+  contact       Contact        @relation(fields: [contactId], references: [id])
+  channel       ConsentChannel
   // The consent value AFTER this change.
-  consent   Boolean
+  consent       Boolean
   // e.g. "contact form", "unsubscribe link", "staff-recorded email
   // request", "staff-completed email request".
-  source    String         @db.VarChar(64)
+  source        String         @db.VarChar(64)
   // Staff user id, or "link" for a one-click unsubscribe.
-  changedBy String         @db.VarChar(191)
+  changedBy     String         @db.VarChar(191)
   // Privacy Policy version in force when the change was recorded.
-  policyVersion String      @db.VarChar(20)
-  ip        String?        @db.VarChar(64)
-  userAgent String?        @db.VarChar(255)
-  createdAt DateTime       @default(now())
+  policyVersion String         @db.VarChar(20)
+  ip            String?        @db.VarChar(64)
+  userAgent     String?        @db.VarChar(255)
+  createdAt     DateTime       @default(now())
 
   @@index([contactId, createdAt])
 }
@@ -584,14 +584,14 @@ model MarketingConsentHistory {
 // suppression must be cleared explicitly first (see clearEmailSuppression
 // in marketing-consent.ts, Admin-only).
 model EmailSuppression {
-  id        String   @id @default(cuid())
+  id          String    @id @default(cuid())
   // Lower-cased email address. One row per email, across contacts.
-  email     String   @unique @db.VarChar(191)
-  contactId String?  @db.VarChar(191)
-  source    String   @db.VarChar(64)
-  createdAt DateTime @default(now())
-  clearedAt DateTime?
-  clearedById String? @db.VarChar(191)
+  email       String    @unique @db.VarChar(191)
+  contactId   String?   @db.VarChar(191)
+  source      String    @db.VarChar(64)
+  createdAt   DateTime  @default(now())
+  clearedAt   DateTime?
+  clearedById String?   @db.VarChar(191)
 
   @@index([email])
 }
@@ -604,15 +604,15 @@ model EmailSuppression {
 // Admin retry from the send log can claim the event again; only a
 // 'sent' row blocks the event forever.
 model OrderTextSent {
-  id           String   @id @default(cuid())
-  eventKey     String   @unique @db.VarChar(191)
-  kind         String   @db.VarChar(20)
-  salesOrderId String   @db.VarChar(191)
-  sourceId     String   @db.VarChar(191)
-  createdAt    DateTime @default(now())
+  id           String    @id @default(cuid())
+  eventKey     String    @unique @db.VarChar(191)
+  kind         String    @db.VarChar(20)
+  salesOrderId String    @db.VarChar(191)
+  sourceId     String    @db.VarChar(191)
+  createdAt    DateTime  @default(now())
   // Claim lifecycle (finding 1651): claimed -> sent | released.
   // Default 'sent' preserves the pre-claim meaning of existing rows.
-  state        String   @default("sent") @db.VarChar(20)
+  state        String    @default("sent") @db.VarChar(20)
   // Ownership fence for the live claim: stamped when a claim is created
   // and re-stamped on every takeover / release-reclaim. confirm/release
   // only apply while the row still carries the caller's stamp, so a
@@ -638,21 +638,21 @@ model AccessReview {
 // S-56: personal "Remind me" notes on deal records. Reminders are never
 // deleted — done ones stay listed under Done. No new packages.
 model Reminder {
-  id         String    @id @default(cuid())
+  id          String    @id @default(cuid())
   // QUOTE | SALES_ORDER | PURCHASE_ORDER — the only record types with a
   // Remind-me form in v1; the page links back to each one.
-  entityType String    @db.VarChar(20)
-  entityId   String    @db.VarChar(191)
-  note       String    @db.VarChar(500)
-  remindAt   DateTime  @db.Date
+  entityType  String    @db.VarChar(20)
+  entityId    String    @db.VarChar(191)
+  note        String    @db.VarChar(500)
+  remindAt    DateTime  @db.Date
   createdById String
   createdBy   User      @relation(fields: [createdById], references: [id])
-  doneAt     DateTime?
+  doneAt      DateTime?
   // Adoption item 13: why an auto-close fired (e.g. "Auto-closed: order
   // fully delivered"). Null on open reminders and on ones the owner closed
   // by hand — the absence of a reason IS the "closed by hand" signal.
-  doneReason String?   @db.VarChar(200)
-  createdAt  DateTime  @default(now())
+  doneReason  String?   @db.VarChar(200)
+  createdAt   DateTime  @default(now())
 
   @@index([createdById, remindAt])
   @@index([entityType, entityId])
@@ -858,68 +858,68 @@ enum ItemKind {
 // selected WithholdingRate rows ([{ code, label, lineKind, rate, atcCode }]), so
 // later Settings edits never change an existing quote.
 model Quote {
-  id                String      @id @default(cuid())
-  number            String      @unique @db.VarChar(40)
-  revision          Int         @default(1)
+  id                  String      @id @default(cuid())
+  number              String      @unique @db.VarChar(40)
+  revision            Int         @default(1)
   // Finish-all Phase 2 #5: revision chain. Null on a Rev 1 original and on
   // plain duplicates; a NEW REVISION copy stores the id of the chain's
   // Rev 1 quote here, so the quote page can link every revision in the
   // chain — and still name a revision number whose quote was deleted.
-  revisionChainId   String?
+  revisionChainId     String?
   // Business entity (Reconciliation Plan 2026-11-19): NULL = the app's own
   // company (HACIEN). Non-null = the transaction belongs to that Business
   // (Settings catalogue) and stays out of HACIEN's sales/Books/tax.
-  businessId        String?
-  business          Business?   @relation(fields: [businessId], references: [id])
-  customerId        String
-  customer          Customer    @relation(fields: [customerId], references: [id])
-  contactId         String?
-  contact           Contact?    @relation(fields: [contactId], references: [id])
-  date              DateTime    @db.Date
-  validUntil        DateTime    @db.Date
-  status            QuoteStatus @default(DRAFT)
-  terms             String?     @db.VarChar(100)
+  businessId          String?
+  business            Business?   @relation(fields: [businessId], references: [id])
+  customerId          String
+  customer            Customer    @relation(fields: [customerId], references: [id])
+  contactId           String?
+  contact             Contact?    @relation(fields: [contactId], references: [id])
+  date                DateTime    @db.Date
+  validUntil          DateTime    @db.Date
+  status              QuoteStatus @default(DRAFT)
+  terms               String?     @db.VarChar(100)
   // Customer-facing notes — print on the quote (same place as today).
-  notes             String?     @db.Text
+  notes               String?     @db.Text
   // S-69: per-quote delivery and warranty notes, editable on the Terms
   // tab. Null/empty = use the Settings print defaults on the print.
-  deliveryNotes     String?     @db.Text
-  warrantyNotes     String?     @db.Text
+  deliveryNotes       String?     @db.Text
+  warrantyNotes       String?     @db.Text
   // Modular terms (lawyer/CPA sign-off 2026-11-06): estimated lead time in
   // business days, printed in point 3. Null = no figure (no-figure variant).
-  leadTimeDays      Int?
+  leadTimeDays        Int?
   // Staff-only. NEVER prints. NEVER on customer-facing pages. (Brief 09)
-  internalNotes     String?     @db.Text
+  internalNotes       String?     @db.Text
   // Short subject / project line; prints when set.
-  subject           String?     @db.VarChar(500)
+  subject             String?     @db.VarChar(500)
   // Customer PO / RFQ number; prints when set.
-  buyerPoNo         String?     @db.VarChar(64)
+  buyerPoNo           String?     @db.VarChar(64)
   // Delivery address pick (2026-11-08): one of the customer's saved
   // addresses, chosen on the quote itself. The text is a snapshot taken at
   // save time — later edits to the address record don't change the quote
   // (same pattern as PurchaseOrder.deliveryAddressText). Null = no pick;
   // print and conversion fall back to the customer's suggested address.
   deliveryAddressId   String?
-  deliveryAddress     Address? @relation(fields: [deliveryAddressId], references: [id])
-  deliveryAddressText String?  @db.Text
-  settingsVersionId String
-  withholding       Json
+  deliveryAddress     Address?    @relation(fields: [deliveryAddressId], references: [id])
+  deliveryAddressText String?     @db.Text
+  settingsVersionId   String
+  withholding         Json
   // Quote-level pick (copied from Customer.defaultWithholding on create).
   // Same semantics as Customer.defaultWithholding: null / [] / [codes].
   // Independent of later customer edits. Drives line defaults; money still
   // comes from per-line rates. Internal only — never printed.
-  withholdingPick   Json?
+  withholdingPick     Json?
 
   // S-70: uploaded signed conforme files (see DocumentAttachment).
-  attachments    DocumentAttachment[]
+  attachments DocumentAttachment[]
 
   // Audit (2026-11-05): customer acceptance, recorded when there is no
   // signed conforme file and no buyer PO number. Conversion to SO
   // requires one of: a conforme file, a buyer PO number, or these fields.
   // acceptedVia is one of SIGNED_CONFORME, EMAIL, PHONE, IN_PERSON.
-  acceptedAt     DateTime?
-  acceptedBy     String?     @db.VarChar(128)
-  acceptedVia    String?     @db.VarChar(32)
+  acceptedAt  DateTime?
+  acceptedBy  String?   @db.VarChar(128)
+  acceptedVia String?   @db.VarChar(32)
 
   contractPrice    Decimal @default(0) @db.Decimal(15, 2)
   withholdingTotal Decimal @default(0) @db.Decimal(15, 2)
@@ -939,18 +939,18 @@ model Quote {
   rejectedAt     DateTime?
   rejectReason   String?             @db.Text
 
-  voidedAt    DateTime?
-  voidReason  String?   @db.Text
-  createdById String
-  createdBy   User      @relation("QuoteCreatedBy", fields: [createdById], references: [id])
+  voidedAt     DateTime?
+  voidReason   String?   @db.Text
+  createdById  String
+  createdBy    User      @relation("QuoteCreatedBy", fields: [createdById], references: [id])
   // Preparer picker (2026-11-07): who prepared this quote. Null = the
   // creator (old quotes + the default). Prints under "Prepared by".
   preparedById String?
   preparedBy   User?     @relation("QuotePreparedBy", fields: [preparedById], references: [id])
-  updatedById String
-  updatedBy   User      @relation("QuoteUpdatedBy", fields: [updatedById], references: [id])
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  updatedById  String
+  updatedBy    User      @relation("QuoteUpdatedBy", fields: [updatedById], references: [id])
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   items       QuoteItem[]
   salesOrders SalesOrder[]
@@ -967,19 +967,19 @@ model Quote {
 // One row per product, recorded once and reused; quote/SO/PO lines keep
 // their own free-text descriptions until Steps 2–3 link them.
 model Item {
-  id               String    @id @default(cuid())
-  name             String    @db.VarChar(191)
-  brand            String?   @db.VarChar(120)
-  model            String?   @db.VarChar(120)
-  category         String?   @db.VarChar(120)
-  sku              String?   @db.VarChar(60)
-  unit             String    @db.VarChar(30)
-  kind             ItemKind  @default(GOODS)
-  details          String?   @db.Text
-  defaultUnitPrice Decimal?  @db.Decimal(15, 2)
-  active           Boolean   @default(true)
+  id                       String                    @id @default(cuid())
+  name                     String                    @db.VarChar(191)
+  brand                    String?                   @db.VarChar(120)
+  model                    String?                   @db.VarChar(120)
+  category                 String?                   @db.VarChar(120)
+  sku                      String?                   @db.VarChar(60)
+  unit                     String                    @db.VarChar(30)
+  kind                     ItemKind                  @default(GOODS)
+  details                  String?                   @db.Text
+  defaultUnitPrice         Decimal?                  @db.Decimal(15, 2)
+  active                   Boolean                   @default(true)
   // Phase 4 #4: CSV import batch stamp (nullable; null = created manually).
-  importBatchId    String?   @db.VarChar(40)
+  importBatchId            String?                   @db.VarChar(40)
   // Option records (full-scope plan §8 step 5 Phase B, slice P2-O):
   // an option product — created only by a Phase B apply from an
   // option row of a distributor list, flagged here so the §8
@@ -988,70 +988,70 @@ model Item {
   // An option Item never carries a StoreCatalogueItem record: it is
   // never catalogue-listed and never published; it attaches to its
   // compatible units through ItemOptionLink.
-  isOption         Boolean   @default(false)
+  isOption                 Boolean                   @default(false)
   // Slice P2-O (panel M3): the composed pricelist identity this
   // Item was created with (StoredItemIdentity JSON), so a
   // record-less Item — a check-price creation, or one whose
   // records a rollback retired — keeps its exact composed identity
   // for future-list matching. Null for Items not created by a
   // pricelist apply (hand-created Items match by SKU, as before).
-  pricelistIdentity Json?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  quoteItems       QuoteItem[]
-  quoteItemComponents QuoteItemComponent[]
+  pricelistIdentity        Json?
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+  quoteItems               QuoteItem[]
+  quoteItemComponents      QuoteItemComponent[]
   salesOrderItemComponents SalesOrderItemComponent[]
-  storeOrderLines    StoreOrderLine[]
-  storeCatalogueItem StoreCatalogueItem?
+  storeOrderLines          StoreOrderLine[]
+  storeCatalogueItem       StoreCatalogueItem?
+  costRecords              ItemCostRecord[]
+  importRows               PricelistImportRow[]
+  optionLinks              ItemOptionLink[]          @relation("OptionItemLinks")
+  unitOptionLinks          ItemOptionLink[]          @relation("UnitItemLinks")
 
   @@index([active])
   @@index([name])
   @@index([importBatchId])
   @@index([sku])
-  costRecords      ItemCostRecord[]
-  importRows       PricelistImportRow[]
-  optionLinks      ItemOptionLink[] @relation("OptionItemLinks")
-  unitOptionLinks  ItemOptionLink[] @relation("UnitItemLinks")
 }
 
 // Items are never deleted: a line removed in the editor gets `removedAt`.
 model QuoteItem {
-  id               String    @id @default(cuid())
-  quoteId          String
-  quote            Quote     @relation(fields: [quoteId], references: [id])
-  sortOrder        Int
-  description      String    @db.Text
-  kind             ItemKind
-  qty              Decimal   @db.Decimal(12, 2)
-  unit             String    @db.VarChar(30)
-  supplierId       String?
-  supplier         Supplier? @relation(fields: [supplierId], references: [id])
+  id                  String               @id @default(cuid())
+  quoteId             String
+  quote               Quote                @relation(fields: [quoteId], references: [id])
+  sortOrder           Int
+  description         String               @db.Text
+  kind                ItemKind
+  qty                 Decimal              @db.Decimal(12, 2)
+  unit                String               @db.VarChar(30)
+  supplierId          String?
+  supplier            Supplier?            @relation(fields: [supplierId], references: [id])
   // Catalog Step 3: the picked catalog item, or null for a free-text line.
-  itemId           String?
-  item             Item?     @relation(fields: [itemId], references: [id])
-  supplierUnitCost Decimal   @default(0) @db.Decimal(15, 2)
+  itemId              String?
+  item                Item?                @relation(fields: [itemId], references: [id])
+  supplierUnitCost    Decimal              @default(0) @db.Decimal(15, 2)
   // HACIEN (buyer-facing) unit price.
-  unitPrice        Decimal   @db.Decimal(15, 2)
+  unitPrice           Decimal              @db.Decimal(15, 2)
   // qty × unitPrice
-  total            Decimal   @db.Decimal(15, 2)
+  total               Decimal              @db.Decimal(15, 2)
   // supplierUnitCost × buyer qty
-  supplierTotal    Decimal   @default(0) @db.Decimal(15, 2)
+  supplierTotal       Decimal              @default(0) @db.Decimal(15, 2)
   // total − supplierTotal
-  margin           Decimal   @default(0) @db.Decimal(15, 2)
+  margin              Decimal              @default(0) @db.Decimal(15, 2)
   // Lot (bundle) line: the customer sees only this line's face (description,
   // qty, unit, price); the internal make-up lives in QuoteItemComponent rows
   // and supplierTotal/margin come from them. supplierUnitCost stays 0.
-  isLot            Boolean   @default(false)
-  components       QuoteItemComponent[]
+  isLot               Boolean              @default(false)
+  components          QuoteItemComponent[]
   // Snapshotted at line creation from the quote's withholding pick + kind.
   // Later customer-pick edits never change these; staff must re-apply.
-  withholdingRate     Decimal? @db.Decimal(5, 4)
-  withholdingAtc      String?  @db.VarChar(20)
+  withholdingRate     Decimal?             @db.Decimal(5, 4)
+  withholdingAtc      String?              @db.VarChar(20)
   // Explicit staff override vs the pick-derived usual for this kind.
-  withholdingOverride Boolean  @default(false)
-  removedAt        DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  withholdingOverride Boolean              @default(false)
+  removedAt           DateTime?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
 
   @@index([quoteId])
 }
@@ -1069,7 +1069,7 @@ model QuoteItemComponent {
   item        Item?     @relation(fields: [itemId], references: [id])
   description String    @db.Text
   qty         Decimal   @db.Decimal(12, 2)
-  unit          String    @db.VarChar(30)
+  unit        String    @db.VarChar(30)
   supplierId  String?
   supplier    Supplier? @relation(fields: [supplierId], references: [id])
   unitCost    Decimal   @default(0) @db.Decimal(15, 2)
@@ -1138,14 +1138,14 @@ model SalesOrder {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  items          SalesOrderItem[]
-  purchaseOrders PurchaseOrder[]
-  billings       Billing[]
-  deliveries     Delivery[]
+  items           SalesOrderItem[]
+  purchaseOrders  PurchaseOrder[]
+  billings        Billing[]
+  deliveries      Delivery[]
   customerReturns CustomerReturn[]
-  attachments    DocumentAttachment[]
-  expenses       Expense[]
-  storeOrder     StoreOrder?
+  attachments     DocumentAttachment[]
+  expenses        Expense[]
+  storeOrder      StoreOrder?
 
   @@index([quoteId])
   @@index([businessId])
@@ -1155,39 +1155,39 @@ model SalesOrder {
 }
 
 model SalesOrderItem {
-  id               String     @id @default(cuid())
-  salesOrderId     String
-  salesOrder       SalesOrder @relation(fields: [salesOrderId], references: [id])
+  id                  String     @id @default(cuid())
+  salesOrderId        String
+  salesOrder          SalesOrder @relation(fields: [salesOrderId], references: [id])
   // Part A markers: the quote line this SO line was copied from at convert.
   // Nullable — SOs converted before this column existed keep NULL and simply
   // show no "Changed vs quote" marker. No FK relation on purpose: the quote
   // line can be soft-removed later; the id is a comparison key, not a join
   // the app depends on for money.
-  quoteItemId      String?
-  sortOrder        Int
-  description      String     @db.Text
-  kind             ItemKind
-  qty              Decimal    @db.Decimal(12, 2)
-  unit             String     @db.VarChar(30)
-  supplierId       String?
-  supplier         Supplier?  @relation(fields: [supplierId], references: [id])
-  supplierUnitCost Decimal    @default(0) @db.Decimal(15, 2)
-  unitPrice        Decimal    @db.Decimal(15, 2)
-  total            Decimal    @db.Decimal(15, 2)
-  supplierTotal    Decimal    @default(0) @db.Decimal(15, 2)
-  margin           Decimal    @default(0) @db.Decimal(15, 2)
+  quoteItemId         String?
+  sortOrder           Int
+  description         String     @db.Text
+  kind                ItemKind
+  qty                 Decimal    @db.Decimal(12, 2)
+  unit                String     @db.VarChar(30)
+  supplierId          String?
+  supplier            Supplier?  @relation(fields: [supplierId], references: [id])
+  supplierUnitCost    Decimal    @default(0) @db.Decimal(15, 2)
+  unitPrice           Decimal    @db.Decimal(15, 2)
+  total               Decimal    @db.Decimal(15, 2)
+  supplierTotal       Decimal    @default(0) @db.Decimal(15, 2)
+  margin              Decimal    @default(0) @db.Decimal(15, 2)
   // Lot (bundle) line, copied from the quote line on convert: prints and
   // delivers as one line; its make-up lives in SalesOrderItemComponent and
   // Create POs buys the components, never the lot line itself.
-  isLot               Boolean  @default(false)
+  isLot               Boolean    @default(false)
   // Copied exactly from the quote line on convert; never re-derived from the customer.
-  withholdingRate     Decimal? @db.Decimal(5, 4)
-  withholdingAtc      String?  @db.VarChar(20)
-  withholdingOverride Boolean  @default(false)
-  deliveredQty        Decimal  @default(0) @db.Decimal(12, 2)
-  removedAt        DateTime?
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
+  withholdingRate     Decimal?   @db.Decimal(5, 4)
+  withholdingAtc      String?    @db.VarChar(20)
+  withholdingOverride Boolean    @default(false)
+  deliveredQty        Decimal    @default(0) @db.Decimal(12, 2)
+  removedAt           DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
 
   customerReturnItems CustomerReturnItem[]
   components          SalesOrderItemComponent[]
@@ -1203,21 +1203,21 @@ model SalesOrderItem {
 // editor never edits them. Create POs turns each component into a PO line
 // (linked via PurchaseOrderItem.salesOrderItemComponentId).
 model SalesOrderItemComponent {
-  id             String       @id @default(cuid())
+  id               String         @id @default(cuid())
   salesOrderItemId String
-  salesOrderItem SalesOrderItem @relation(fields: [salesOrderItemId], references: [id])
-  sortOrder      Int
-  itemId         String?
-  item           Item?        @relation(fields: [itemId], references: [id])
-  description    String       @db.Text
-  qty            Decimal      @db.Decimal(12, 2)
-  unit           String       @db.VarChar(30)
-  supplierId     String?
-  supplier       Supplier?    @relation(fields: [supplierId], references: [id])
-  unitCost       Decimal      @default(0) @db.Decimal(15, 2)
-  removedAt      DateTime?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  salesOrderItem   SalesOrderItem @relation(fields: [salesOrderItemId], references: [id])
+  sortOrder        Int
+  itemId           String?
+  item             Item?          @relation(fields: [itemId], references: [id])
+  description      String         @db.Text
+  qty              Decimal        @db.Decimal(12, 2)
+  unit             String         @db.VarChar(30)
+  supplierId       String?
+  supplier         Supplier?      @relation(fields: [supplierId], references: [id])
+  unitCost         Decimal        @default(0) @db.Decimal(15, 2)
+  removedAt        DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   purchaseOrderItems PurchaseOrderItem[]
 
@@ -1227,24 +1227,24 @@ model SalesOrderItemComponent {
 // DR records for sales orders (pre-printed BIR delivery receipt booklet).
 // ID sight-check stores ONLY boolean + who + when; never ID type, number or copy.
 model Delivery {
-  id             String           @id @default(cuid())
+  id             String     @id @default(cuid())
   salesOrderId   String
-  salesOrder     SalesOrder       @relation(fields: [salesOrderId], references: [id])
-  drNumber       String           @db.VarChar(64)
-  deliveryDate   DateTime         @db.Date
-  receivedBy     String?          @db.VarChar(191)
-  receivedDate   DateTime?        @db.Date
-  idSightChecked Boolean          @default(false)
+  salesOrder     SalesOrder @relation(fields: [salesOrderId], references: [id])
+  drNumber       String     @db.VarChar(64)
+  deliveryDate   DateTime   @db.Date
+  receivedBy     String?    @db.VarChar(191)
+  receivedDate   DateTime?  @db.Date
+  idSightChecked Boolean    @default(false)
   idCheckedById  String?
-  idCheckedBy    User?            @relation("DeliveryIdCheckedBy", fields: [idCheckedById], references: [id])
+  idCheckedBy    User?      @relation("DeliveryIdCheckedBy", fields: [idCheckedById], references: [id])
   idCheckedAt    DateTime?
   voidedAt       DateTime?
-  voidReason     String?          @db.Text
-  notes          String?          @db.Text
+  voidReason     String?    @db.Text
+  notes          String?    @db.Text
   createdById    String
-  createdBy      User             @relation("DeliveryCreatedBy", fields: [createdById], references: [id])
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  createdBy      User       @relation("DeliveryCreatedBy", fields: [createdById], references: [id])
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
 
   items       DeliveryItem[]
   attachments DocumentAttachment[]
@@ -1383,35 +1383,35 @@ model PurchaseOrder {
 
 // Items are never deleted: a line removed in the editor gets `removedAt`.
 model PurchaseOrderItem {
-  id                     String          @id @default(cuid())
-  purchaseOrderId        String
-  purchaseOrder          PurchaseOrder   @relation(fields: [purchaseOrderId], references: [id])
-  salesOrderItemId       String?
-  salesOrderItem         SalesOrderItem? @relation(fields: [salesOrderItemId], references: [id])
+  id                              String                   @id @default(cuid())
+  purchaseOrderId                 String
+  purchaseOrder                   PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id])
+  salesOrderItemId                String?
+  salesOrderItem                  SalesOrderItem?          @relation(fields: [salesOrderItemId], references: [id])
   // = salesOrderItemId while the line is live on a non-void PO, else NULL.
   // Unique, so a sales order line is bought on one PO at a time (MySQL has no
   // partial unique index; NULLs don't collide). Cleared when the PO is voided
   // or the line removed, which frees the SO line for a new PO.
-  activeSalesOrderItemId String?         @unique @db.VarChar(191)
+  activeSalesOrderItemId          String?                  @unique @db.VarChar(191)
   // Lot components: a PO line built from one SO lot component. Same live-link
   // pattern as the SO line pair above, per component (a lot has many).
   salesOrderItemComponentId       String?
   salesOrderItemComponent         SalesOrderItemComponent? @relation(fields: [salesOrderItemComponentId], references: [id])
   activeSalesOrderItemComponentId String?                  @unique @db.VarChar(191)
-  sortOrder              Int
-  description            String          @db.Text
-  kind                   ItemKind
-  qty                    Decimal         @db.Decimal(12, 2)
-  unit                   String          @db.VarChar(30)
-  unitCost               Decimal         @db.Decimal(15, 2)
+  sortOrder                       Int
+  description                     String                   @db.Text
+  kind                            ItemKind
+  qty                             Decimal                  @db.Decimal(12, 2)
+  unit                            String                   @db.VarChar(30)
+  unitCost                        Decimal                  @db.Decimal(15, 2)
   // qty × unitCost
-  total                  Decimal         @db.Decimal(15, 2)
+  total                           Decimal                  @db.Decimal(15, 2)
   // Sum of posted receiving report lines. Updated in the same transaction as
   // the RR (post or void), with the PO lines locked FOR UPDATE.
-  receivedQty            Decimal         @default(0) @db.Decimal(12, 2)
-  removedAt              DateTime?
-  createdAt              DateTime        @default(now())
-  updatedAt              DateTime        @updatedAt
+  receivedQty                     Decimal                  @default(0) @db.Decimal(12, 2)
+  removedAt                       DateTime?
+  createdAt                       DateTime                 @default(now())
+  updatedAt                       DateTime                 @updatedAt
 
   receivingItems ReceivingReportItem[]
   billItems      SupplierBillItem[]
@@ -1559,12 +1559,12 @@ model SupplierReturn {
 }
 
 model SupplierReturnItem {
-  id                String         @id @default(cuid())
-  supplierReturnId  String
-  supplierReturn    SupplierReturn @relation(fields: [supplierReturnId], references: [id])
+  id                  String            @id @default(cuid())
+  supplierReturnId    String
+  supplierReturn      SupplierReturn    @relation(fields: [supplierReturnId], references: [id])
   purchaseOrderItemId String
-  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id])
-  qtyReturned       Decimal        @db.Decimal(12, 2)
+  purchaseOrderItem   PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id])
+  qtyReturned         Decimal           @db.Decimal(12, 2)
 
   @@index([supplierReturnId])
   @@index([purchaseOrderItemId])
@@ -1581,19 +1581,19 @@ enum CustomerReturnStatus {
 }
 
 model CustomerReturn {
-  id             String               @id @default(cuid())
-  number         String               @unique @db.VarChar(40)
-  salesOrderId   String
-  salesOrder     SalesOrder           @relation(fields: [salesOrderId], references: [id])
-  returnDate     DateTime             @db.Date
-  reason         String?              @db.Text
-  status         CustomerReturnStatus @default(POSTED)
-  voidedAt       DateTime?
-  voidReason     String?              @db.Text
-  createdById    String
-  createdBy      User                 @relation("CustomerReturnCreatedBy", fields: [createdById], references: [id])
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
+  id           String               @id @default(cuid())
+  number       String               @unique @db.VarChar(40)
+  salesOrderId String
+  salesOrder   SalesOrder           @relation(fields: [salesOrderId], references: [id])
+  returnDate   DateTime             @db.Date
+  reason       String?              @db.Text
+  status       CustomerReturnStatus @default(POSTED)
+  voidedAt     DateTime?
+  voidReason   String?              @db.Text
+  createdById  String
+  createdBy    User                 @relation("CustomerReturnCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
 
   items  CustomerReturnItem[]
   credit CustomerCredit?
@@ -1674,10 +1674,10 @@ model SupplierBill {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
-  items        SupplierBillItem[]
-  attachments  DocumentAttachment[]
-  allocations  SupplierPaymentAllocation[]
-  withholdings SupplierWithholding2307[]
+  items           SupplierBillItem[]
+  attachments     DocumentAttachment[]
+  allocations     SupplierPaymentAllocation[]
+  withholdings    SupplierWithholding2307[]
   paymentRequests SupplierPaymentRequest[]
 
   @@index([supplierId])
@@ -1734,7 +1734,7 @@ model DocumentAttachment {
   taxCalendarCompletionId   String?
   taxCalendarCompletion     TaxCalendarCompletion?   @relation(fields: [taxCalendarCompletionId], references: [id])
   quoteId                   String?
-  quote                       Quote?                         @relation(fields: [quoteId], references: [id])
+  quote                     Quote?                   @relation(fields: [quoteId], references: [id])
   salesOrderId              String?
   // onDelete SetNull (unlike the other owners' RESTRICT): plan amendment (a)
   // lets a void SO be deleted once its files are archived, and the archived
@@ -1845,11 +1845,11 @@ model Billing {
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 
-  allocations  CollectionAllocation[]
-  withholdings Withholding2307[]
+  allocations          CollectionAllocation[]
+  withholdings         Withholding2307[]
   collectionDeductions CollectionDeduction[]
-  attachments  DocumentAttachment[]
-  creditApplications CustomerCreditApplication[]
+  attachments          DocumentAttachment[]
+  creditApplications   CustomerCreditApplication[]
 
   @@unique([invoiceNo])
   @@index([customerId])
@@ -1880,16 +1880,16 @@ model BookletSerialClaim {
 // Pre-printed BIR booklet numbers marked spoiled (photo required).
 // Stays on record, never reused, never deleted (void/archive only).
 model SpoiledBookletNumber {
-  id          String               @id @default(cuid())
+  id          String      @id @default(cuid())
   type        BookletType
   number      Int
-  reason      String               @db.Text
+  reason      String      @db.Text
   createdById String
-  createdBy   User                 @relation("SpoiledBookletNumberCreatedBy", fields: [createdById], references: [id])
+  createdBy   User        @relation("SpoiledBookletNumberCreatedBy", fields: [createdById], references: [id])
   voidedAt    DateTime?
-  voidReason  String?              @db.Text
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  voidReason  String?     @db.Text
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
   attachments DocumentAttachment[]
 
@@ -1903,45 +1903,45 @@ model SpoiledBookletNumber {
 // `amountReceived` may exceed allocated cash (unapplied = customer credit).
 // Allocations to billings are optional at create time and can be applied later.
 model Collection {
-  id             String             @id @default(cuid())
-  number         String             @unique @db.VarChar(40)
-  customerId     String
-  customer       Customer           @relation(fields: [customerId], references: [id])
-  date           DateTime           @db.Date
-  method         CollectionMethod
-  reference      String?            @db.VarChar(100)
-  checkBank      String?            @db.VarChar(100)
-  checkDate      DateTime?          @db.Date
+  id               String           @id @default(cuid())
+  number           String           @unique @db.VarChar(40)
+  customerId       String
+  customer         Customer         @relation(fields: [customerId], references: [id])
+  date             DateTime         @db.Date
+  method           CollectionMethod
+  reference        String?          @db.VarChar(100)
+  checkBank        String?          @db.VarChar(100)
+  checkDate        DateTime?        @db.Date
   // Hand-written OR / acknowledgment receipt number (manual text).
-  receiptNo      String?            @db.VarChar(64)
-  amountReceived Decimal            @db.Decimal(15, 2)
+  receiptNo        String?          @db.VarChar(64)
+  amountReceived   Decimal          @db.Decimal(15, 2)
   // Collection fee (REQ-COLLECTION-FEES-001): an optional fee the channel
   // kept out of this collection (e.g. a bank/GCash charge). The billing
   // still settles by the full amountReceived; the fee is expensed
   // separately (feeExpense) against the same cash account, so the account
   // lands net. 0 = no fee — exactly the pre-fee behaviour.
-  feeAmount      Decimal            @default(0) @db.Decimal(15, 2)
-  feeExpenseId   String?            @unique
-  feeExpense     Expense?           @relation("CollectionFeeExpense", fields: [feeExpenseId], references: [id], onDelete: SetNull)
+  feeAmount        Decimal          @default(0) @db.Decimal(15, 2)
+  feeExpenseId     String?          @unique
+  feeExpense       Expense?         @relation("CollectionFeeExpense", fields: [feeExpenseId], references: [id], onDelete: SetNull)
   // Audit E: deposit / advance — money held as customer credit, never
   // allocated to a billing at record time. Applied later via Apply credit.
-  isDeposit      Boolean           @default(false)
+  isDeposit        Boolean          @default(false)
   // Optional cash/bank account where the money landed (Part 7a). Null = not assigned.
-  cashAccountId  String?
-  cashAccount    CashAccount?       @relation(fields: [cashAccountId], references: [id])
-  notes          String?            @db.Text
-  status         CollectionStatus   @default(POSTED)
-  voidedAt       DateTime?
-  voidReason     String?            @db.Text
+  cashAccountId    String?
+  cashAccount      CashAccount?     @relation(fields: [cashAccountId], references: [id])
+  notes            String?          @db.Text
+  status           CollectionStatus @default(POSTED)
+  voidedAt         DateTime?
+  voidReason       String?          @db.Text
   // Staff-recorded rows stay true until an Admin marks them checked. Existing rows default false.
-  needsAdminCheck Boolean           @default(false)
-  adminCheckedAt  DateTime?
+  needsAdminCheck  Boolean          @default(false)
+  adminCheckedAt   DateTime?
   adminCheckedById String?
-  adminCheckedBy  User?             @relation("CollectionAdminCheckedBy", fields: [adminCheckedById], references: [id])
-  createdById    String
-  createdBy      User               @relation("CollectionCreatedBy", fields: [createdById], references: [id])
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  adminCheckedBy   User?            @relation("CollectionAdminCheckedBy", fields: [adminCheckedById], references: [id])
+  createdById      String
+  createdBy        User             @relation("CollectionCreatedBy", fields: [createdById], references: [id])
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   allocations  CollectionAllocation[]
   withholdings Withholding2307[]
@@ -1964,21 +1964,21 @@ model Collection {
 // mirror the FEE total into Collection.feeAmount / feeExpenseId so the
 // pre-deductions reads keep working.
 model CollectionDeduction {
-  id           String     @id @default(cuid())
-  collectionId String
-  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
-  kind         String // FEE | OTHER | WITHHOLDING
-  label        String? // Required for OTHER; null for FEE / WITHHOLDING.
-  amount       Decimal    @db.Decimal(15, 2)
+  id                String           @id @default(cuid())
+  collectionId      String
+  collection        Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  kind              String // FEE | OTHER | WITHHOLDING
+  label             String? // Required for OTHER; null for FEE / WITHHOLDING.
+  amount            Decimal          @db.Decimal(15, 2)
   // Cash effect (Review Board run 100, finding 1398): a cash-affecting row
   // posts a linked expense and reduces what lands in the cash account; a
   // settlement-only row settles the billing with no account movement and
   // no expense. FEE is always cash-affecting; WITHHOLDING never is; OTHER
   // declares it per row.
-  cashAffecting Boolean @default(true)
+  cashAffecting     Boolean          @default(true)
   // Set only on rows that post an expense (FEE + cash-affecting OTHER).
-  expenseId    String?    @unique
-  expense      Expense?   @relation("CollectionDeductionExpense", fields: [expenseId], references: [id])
+  expenseId         String?          @unique
+  expense           Expense?         @relation("CollectionDeductionExpense", fields: [expenseId], references: [id])
   // WITHHOLDING rows only: the billing settled and the 2307 record the
   // amount was recorded on. The allocations + Withholding2307 rows stay
   // the source of truth; this row is the settlement-ledger mirror.
@@ -1986,7 +1986,7 @@ model CollectionDeduction {
   billing           Billing?         @relation(fields: [billingId], references: [id], onDelete: SetNull)
   withholding2307Id String?          @unique
   withholding2307   Withholding2307? @relation(fields: [withholding2307Id], references: [id], onDelete: SetNull)
-  createdAt    DateTime   @default(now())
+  createdAt         DateTime         @default(now())
 
   @@index([collectionId])
   @@index([billingId])
@@ -2042,8 +2042,8 @@ model Withholding2307 {
   createdAt    DateTime              @default(now())
   updatedAt    DateTime              @updatedAt
 
-  attachments DocumentAttachment[]
-  lines       Withholding2307Line[]
+  attachments         DocumentAttachment[]
+  lines               Withholding2307Line[]
   collectionDeduction CollectionDeduction?
 
   @@index([customerId])
@@ -2054,15 +2054,15 @@ model Withholding2307 {
 
 // One ATC code on a 2307 (e.g. WI640 1% and WI157 2% on the same collection).
 model Withholding2307Line {
-  id                String         @id @default(cuid())
+  id                String          @id @default(cuid())
   withholding2307Id String
   withholding2307   Withholding2307 @relation(fields: [withholding2307Id], references: [id], onDelete: Cascade)
   // Fraction, e.g. 0.0100 = 1%.
-  rate              Decimal        @db.Decimal(5, 4)
-  atcCode           String?        @db.VarChar(20)
-  amount            Decimal        @db.Decimal(15, 2)
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  rate              Decimal         @db.Decimal(5, 4)
+  atcCode           String?         @db.VarChar(20)
+  amount            Decimal         @db.Decimal(15, 2)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   @@unique([withholding2307Id, atcCode])
   @@index([withholding2307Id])
@@ -2093,33 +2093,33 @@ enum SupplierWithholding2307Status {
 // Internal PAY-YYYY-####. Records a cash payment already made at the bank.
 // Allocations must cover the cash paid plus any EWT exactly (no supplier advances).
 model SupplierPayment {
-  id          String                @id @default(cuid())
-  number      String                @unique @db.VarChar(40)
-  supplierId  String
-  supplier    Supplier              @relation(fields: [supplierId], references: [id])
-  date        DateTime              @db.Date
-  method      SupplierPaymentMethod
+  id            String                @id @default(cuid())
+  number        String                @unique @db.VarChar(40)
+  supplierId    String
+  supplier      Supplier              @relation(fields: [supplierId], references: [id])
+  date          DateTime              @db.Date
+  method        SupplierPaymentMethod
   // Bank reference or check number (free text).
-  reference   String?               @db.VarChar(100)
-  checkBank   String?               @db.VarChar(100)
-  checkDate   DateTime?             @db.Date
+  reference     String?               @db.VarChar(100)
+  checkBank     String?               @db.VarChar(100)
+  checkDate     DateTime?             @db.Date
   // Cash paid (bank/check/cash/e-wallet). Does not include EWT withheld.
-  amountPaid  Decimal               @db.Decimal(15, 2)
+  amountPaid    Decimal               @db.Decimal(15, 2)
   // Optional cash/bank account the money left (Part 7a). Null = not assigned.
   cashAccountId String?
-  cashAccount   CashAccount?        @relation(fields: [cashAccountId], references: [id])
-  notes       String?               @db.Text
-  status      SupplierPaymentStatus @default(POSTED)
-  voidedAt    DateTime?
-  voidReason  String?               @db.Text
-  createdById String
-  createdBy   User                  @relation("SupplierPaymentCreatedBy", fields: [createdById], references: [id])
-  createdAt   DateTime              @default(now())
-  updatedAt   DateTime              @updatedAt
+  cashAccount   CashAccount?          @relation(fields: [cashAccountId], references: [id])
+  notes         String?               @db.Text
+  status        SupplierPaymentStatus @default(POSTED)
+  voidedAt      DateTime?
+  voidReason    String?               @db.Text
+  createdById   String
+  createdBy     User                  @relation("SupplierPaymentCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
 
-  allocations  SupplierPaymentAllocation[]
-  withholdings SupplierWithholding2307[]
-  attachments  DocumentAttachment[]
+  allocations     SupplierPaymentAllocation[]
+  withholdings    SupplierWithholding2307[]
+  attachments     DocumentAttachment[]
   paymentRequests SupplierPaymentRequest[]
 
   @@index([supplierId])
@@ -2254,8 +2254,8 @@ model CashAccount {
   collections      Collection[]
   supplierPayments SupplierPayment[]
   expenses         Expense[]
-  transfersFrom    CashTransfer[]  @relation("TransferFrom")
-  transfersTo      CashTransfer[]  @relation("TransferTo")
+  transfersFrom    CashTransfer[]    @relation("TransferFrom")
+  transfersTo      CashTransfer[]    @relation("TransferTo")
 
   @@index([active])
   @@index([name])
@@ -2263,13 +2263,13 @@ model CashAccount {
 
 // Seeded editable list (rent, utilities …). Never hard-deleted; untick active.
 model ExpenseCategory {
-  id        String    @id @default(cuid())
-  code      String    @unique @db.VarChar(32)
-  label     String    @db.VarChar(100)
-  active    Boolean   @default(true)
-  sortOrder Int       @default(0)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id        String   @id @default(cuid())
+  code      String   @unique @db.VarChar(32)
+  label     String   @db.VarChar(100)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   expenses Expense[]
 }
@@ -2280,18 +2280,18 @@ model ExpenseCategory {
 // The app's own company (HACIEN) is NOT a row here — it is the implicit
 // default, represented by a NULL businessId on documents.
 model Business {
-  id        String   @id @default(cuid())
-  name      String   @db.VarChar(160)
-  shortLabel String  @db.VarChar(24)
-  active    Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(cuid())
+  name       String   @db.VarChar(160)
+  shortLabel String   @db.VarChar(24)
+  active     Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  quotes       Quote[]
-  salesOrders  SalesOrder[]
+  quotes         Quote[]
+  salesOrders    SalesOrder[]
   purchaseOrders PurchaseOrder[]
-  expenses     Expense[]
+  expenses       Expense[]
 
   @@index([active])
   @@index([name])
@@ -2301,18 +2301,18 @@ model Business {
 // Optional withholdingApplied mirrors Part 6 EWT (cash out of the account is
 // still `amount` only — withholding is not cash leaving the account).
 model Expense {
-  id                 String         @id @default(cuid())
-  number             String         @unique @db.VarChar(40)
-  date               DateTime       @db.Date
+  id                 String          @id @default(cuid())
+  number             String          @unique @db.VarChar(40)
+  date               DateTime        @db.Date
   // Either a known supplier or free-text payee (one of the two).
   supplierId         String?
-  supplier           Supplier?      @relation(fields: [supplierId], references: [id])
-  payeeText          String?        @db.VarChar(191)
+  supplier           Supplier?       @relation(fields: [supplierId], references: [id])
+  payeeText          String?         @db.VarChar(191)
   categoryId         String
   category           ExpenseCategory @relation(fields: [categoryId], references: [id])
-  amount             Decimal        @db.Decimal(15, 2)
+  amount             Decimal         @db.Decimal(15, 2)
   // Optional EWT withheld on this expense (Part 6 already models EWT).
-  withholdingApplied Decimal        @default(0) @db.Decimal(15, 2)
+  withholdingApplied Decimal         @default(0) @db.Decimal(15, 2)
   // Nullable since the Gap 7 follow-up (2026-11-27): a gateway fee withheld
   // from settlement is a real expense that never moved through a cash
   // account, so a store-order conversion records it account-less. The manual
@@ -2321,28 +2321,28 @@ model Expense {
   // counts in expense/profit reporting but touches no cash-account balance
   // and no cash-position figure.
   cashAccountId      String?
-  cashAccount        CashAccount?   @relation(fields: [cashAccountId], references: [id])
-  receiptNo          String?        @db.VarChar(64)
-  notes              String?        @db.Text
+  cashAccount        CashAccount?    @relation(fields: [cashAccountId], references: [id])
+  receiptNo          String?         @db.VarChar(64)
+  notes              String?         @db.Text
   // Phase 4 #7 (re-planned): optional link to the order this expense is a
   // cost of (e.g. a Lalamove delivery fee). Null = unlinked (the expense
   // behaves exactly as before). SET NULL on delete: an expense is money
   // history and survives an order hard-delete as unlinked history.
   salesOrderId       String?
-  salesOrder         SalesOrder?    @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  salesOrder         SalesOrder?     @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
   purchaseOrderId    String?
-  purchaseOrder      PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  purchaseOrder      PurchaseOrder?  @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
   // Business entity: inherited from the linked SO/PO when set there;
   // picked directly on unlinked expenses. NULL = HACIEN.
   businessId         String?
-  business           Business?      @relation(fields: [businessId], references: [id])
-  status             ExpenseStatus  @default(POSTED)
+  business           Business?       @relation(fields: [businessId], references: [id])
+  status             ExpenseStatus   @default(POSTED)
   voidedAt           DateTime?
-  voidReason         String?        @db.Text
+  voidReason         String?         @db.Text
   createdById        String
-  createdBy          User           @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
+  createdBy          User            @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   attachments DocumentAttachment[]
 
@@ -2419,31 +2419,31 @@ model TaxPaidQuarter {
 /// Staff note that a calendar occurrence was handled (not a BIR filing).
 /// Soft-undone via undoneAt; active rows have undoneAt = null.
 model TaxCalendarCompletion {
-  id             String    @id @default(cuid())
+  id            String               @id @default(cuid())
   /// Catalog key, e.g. "1701q", "0619e".
-  obligationKey  String    @db.VarChar(40)
+  obligationKey String               @db.VarChar(40)
   /// Period key, e.g. "2026-Q3", "2026-05", "TY2025", "2026".
-  periodKey      String    @db.VarChar(32)
+  periodKey     String               @db.VarChar(32)
   /// Stable `${obligationKey}|${periodKey}` for lookups.
-  occurrenceKey  String    @db.VarChar(80)
+  occurrenceKey String               @db.VarChar(80)
   /// Legal due date when known (Manila DATE); null for undated items.
-  dueDate        DateTime? @db.Date
+  dueDate       DateTime?            @db.Date
   /// Date the staff marked it done (Manila DATE).
-  doneDate       DateTime  @db.Date
-  note           String?   @db.Text
+  doneDate      DateTime             @db.Date
+  note          String?              @db.Text
   /// BIR filing reference number (eFPS / eBIRForms confirmation).
-  referenceNo    String?   @db.VarChar(100)
-  createdById    String
-  createdBy      User      @relation("TaxCalendarCompletionBy", fields: [createdById], references: [id])
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  referenceNo   String?              @db.VarChar(100)
+  createdById   String
+  createdBy     User                 @relation("TaxCalendarCompletionBy", fields: [createdById], references: [id])
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
   /// Soft undo — when set, the row no longer counts as marked done.
-  undoneAt       DateTime?
-  undoneById     String?
-  undoneBy       User?     @relation("TaxCalendarCompletionUndoneBy", fields: [undoneById], references: [id])
-  voidedAt       DateTime?
-  voidReason     String?   @db.Text
-  attachments    DocumentAttachment[]
+  undoneAt      DateTime?
+  undoneById    String?
+  undoneBy      User?                @relation("TaxCalendarCompletionUndoneBy", fields: [undoneById], references: [id])
+  voidedAt      DateTime?
+  voidReason    String?              @db.Text
+  attachments   DocumentAttachment[]
 
   @@index([occurrenceKey, undoneAt])
   @@index([obligationKey])
@@ -2574,62 +2574,62 @@ enum LeadSubmissionType {
 }
 
 model Lead {
-  id               String             @id @default(cuid())
+  id                      String             @id @default(cuid())
   // LEAD-2026-000001 — inbox reference from the LEAD series.
-  number           String             @unique @db.VarChar(40)
-  status           LeadStatus         @default(RECEIVED)
-  submissionType   LeadSubmissionType
+  number                  String             @unique @db.VarChar(40)
+  status                  LeadStatus         @default(RECEIVED)
+  submissionType          LeadSubmissionType
   // Hot fields unpacked from the website payload (the payload itself is
   // also stored verbatim in payloadJson). Company is read from the
   // payload's `company` key (the BIR 2303 registered name once the
   // visitor confirms it).
-  name             String             @db.VarChar(600)
-  email            String             @default("") @db.VarChar(254)
-  phone            String             @default("") @db.VarChar(600)
-  companyName      String             @default("") @db.VarChar(600)
-  position         String             @default("") @db.VarChar(600)
-  businessType     String             @default("") @db.VarChar(600)
-  procurementType  String             @default("") @db.VarChar(600)
-  businessAddress  String             @db.Text
-  tin              String             @default("") @db.VarChar(600)
-  buyerReference   String             @default("") @db.VarChar(600)
-  location         String             @default("") @db.VarChar(600)
-  targetDate       String             @default("") @db.VarChar(600)
-  budgetRange      String             @default("") @db.VarChar(600)
-  inquiryType      String             @default("") @db.VarChar(600)
-  message          String             @db.Text
-  requirementCount Int?
+  name                    String             @db.VarChar(600)
+  email                   String             @default("") @db.VarChar(254)
+  phone                   String             @default("") @db.VarChar(600)
+  companyName             String             @default("") @db.VarChar(600)
+  position                String             @default("") @db.VarChar(600)
+  businessType            String             @default("") @db.VarChar(600)
+  procurementType         String             @default("") @db.VarChar(600)
+  businessAddress         String             @db.Text
+  tin                     String             @default("") @db.VarChar(600)
+  buyerReference          String             @default("") @db.VarChar(600)
+  location                String             @default("") @db.VarChar(600)
+  targetDate              String             @default("") @db.VarChar(600)
+  budgetRange             String             @default("") @db.VarChar(600)
+  inquiryType             String             @default("") @db.VarChar(600)
+  message                 String             @db.Text
+  requirementCount        Int?
   // Attachment METADATA only — the website never sends file bytes.
-  attachmentName   String?            @db.VarChar(600)
-  attachmentType   String?            @db.VarChar(191)
-  attachmentSizeKb Int?
+  attachmentName          String?            @db.VarChar(600)
+  attachmentType          String?            @db.VarChar(191)
+  attachmentSizeKb        Int?
   // The website's terms-acceptance stamp, kept verbatim as sent.
-  agreementAcceptedAt     String? @db.VarChar(64)
-  agreementPolicyVersions String? @db.Text
-  sourceSurface    String             @db.VarChar(40)
-  sourceUrl        String?            @db.Text
-  submitterIp      String?            @db.VarChar(64)
-  userAgent        String?            @db.Text
+  agreementAcceptedAt     String?            @db.VarChar(64)
+  agreementPolicyVersions String?            @db.Text
+  sourceSurface           String             @db.VarChar(40)
+  sourceUrl               String?            @db.Text
+  submitterIp             String?            @db.VarChar(64)
+  userAgent               String?            @db.Text
   // The website's antiSpamVerification block, stored verbatim. The raw
   // Turnstile token is read-and-dropped at intake and NEVER stored; the
   // lead is stamped ASSERTED_UNVERIFIED (website asserted, ERP did not
   // siteverify) or NOT_ASSERTED when no block arrived.
-  antiSpamJson     Json?
-  antiSpamState    String             @db.VarChar(40)
-  payloadJson      Json
+  antiSpamJson            Json?
+  antiSpamState           String             @db.VarChar(40)
+  payloadJson             Json
   // The submission's Idempotency-Key. Permanent record-level dedupe (the
   // /api/v1 transport idempotency only replays for 24 h).
-  dedupeKey        String             @unique @db.VarChar(191)
+  dedupeKey               String             @unique @db.VarChar(191)
   // A NEW key whose email + type matched a lead from the last 24 h: a
   // staff-judged hint (double-click with a fresh key), never a refusal.
-  possibleDuplicate Boolean           @default(false)
+  possibleDuplicate       Boolean            @default(false)
   // Match PROPOSAL from the intake cascade — staff confirm in the inbox.
-  matchedCustomerId String?
-  matchedCustomer   Customer?         @relation("LeadMatchedCustomer", fields: [matchedCustomerId], references: [id])
-  matchedContactId  String?
-  matchedContact    Contact?          @relation("LeadMatchedContact", fields: [matchedContactId], references: [id])
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  matchedCustomerId       String?
+  matchedCustomer         Customer?          @relation("LeadMatchedCustomer", fields: [matchedCustomerId], references: [id])
+  matchedContactId        String?
+  matchedContact          Contact?           @relation("LeadMatchedContact", fields: [matchedContactId], references: [id])
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
 
   statusEvents LeadStatusEvent[]
 
@@ -2640,13 +2640,13 @@ model Lead {
 // One row per status the lead has held (the first is written at intake).
 // The public timeline read emits dates from these rows only.
 model LeadStatusEvent {
-  id        String    @id @default(cuid())
-  leadId    String
-  lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  status    LeadStatus
-  at        DateTime  @default(now())
-  byUserId  String?
-  byUser    User?     @relation("LeadStatusEventByUser", fields: [byUserId], references: [id])
+  id       String     @id @default(cuid())
+  leadId   String
+  lead     Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  status   LeadStatus
+  at       DateTime   @default(now())
+  byUserId String?
+  byUser   User?      @relation("LeadStatusEventByUser", fields: [byUserId], references: [id])
 
   @@index([leadId, at])
 }
@@ -2715,27 +2715,27 @@ model StoreCatalogueItem {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  specs       StoreCatalogueSpec[]
-  photos      StoreCataloguePhoto[]
-  faqs        StoreCatalogueFaq[]
-  slugHistory StoreCatalogueSlugHistory[]
-  changes     StoreCatalogueChange[]
-
-  @@index([shelf])
-  @@index([publishedAt])
+  specs             StoreCatalogueSpec[]
+  photos            StoreCataloguePhoto[]
+  faqs              StoreCatalogueFaq[]
+  slugHistory       StoreCatalogueSlugHistory[]
+  changes           StoreCatalogueChange[]
   // Pricelist plan §5.1: the HACIEN price-validity horizon for this
   // record's public price (private; never served).
-  priceValidUntil DateTime?
+  priceValidUntil   DateTime?
   // Pricelist plan §3.1.2 + §11 item 4: the private review flag — a
   // separate flag, never a priceState. Set by apply/rollback (B3) on
   // affected Items; cleared only by a person's review.
-  reviewFlag        Boolean               @default(false)
+  reviewFlag        Boolean                     @default(false)
   reviewFlaggedAt   DateTime?
   reviewFlagBatchId String?
-  reviewFlagBatch   PricelistImportBatch? @relation("ReviewFlagBatch", fields: [reviewFlagBatchId], references: [id], onDelete: SetNull)
+  reviewFlagBatch   PricelistImportBatch?       @relation("ReviewFlagBatch", fields: [reviewFlagBatchId], references: [id], onDelete: SetNull)
   // Pricelist plan K8: staff-set maximum order quantity (private;
   // a line above it is Mode A ineligible and goes to a quote).
-  maxOrderQuantity Int?
+  maxOrderQuantity  Int?
+
+  @@index([shelf])
+  @@index([publishedAt])
 }
 
 model StoreCatalogueSpec {
@@ -2864,12 +2864,12 @@ enum PricelistRowClass {
 
 /// One imported distributor pricelist (plan §3.1, import batch record).
 model PricelistImportBatch {
-  id             String               @id @default(cuid())
+  id                          String               @id @default(cuid())
   // The internal supplier code as recorded at import. A plain string, no
   // FK: several distributors are not ERP Supplier rows.
-  supplierCode   String               @db.VarChar(60)
-  vendorBrand    String               @db.VarChar(120)
-  sourceFileName String               @db.VarChar(191)
+  supplierCode                String               @db.VarChar(60)
+  vendorBrand                 String               @db.VarChar(120)
+  sourceFileName              String               @db.VarChar(191)
   // SHA-256 of the source file (§11 item 8: batch records carry the hash).
   // The §3.1.1(c) same-hash backstop: the staging service's findFirst is
   // the friendly refusal, the unique index on selectionKey below is the
@@ -2878,7 +2878,7 @@ model PricelistImportBatch {
   // rev 15, 2026-12-13) rescopes the uniqueness to the SELECTION KEY:
   // (sourceFileHash, sheetIdentity, headerRow) — one workbook may be
   // staged once per distinct sheet/header selection.
-  sourceFileHash String               @db.VarChar(64)
+  sourceFileHash              String               @db.VarChar(64)
   // Slice P2-R (full-scope plan §6.2): the selection key as a
   // GENERATED column, so the uniqueness can be RELEASED by an act:
   // the database computes `${sourceFileHash}|${sheetIdentity}|${headerRow}`
@@ -2898,25 +2898,25 @@ model PricelistImportBatch {
   // failed with error 1419 on a binary-logging server — the
   // generated column needs no trigger privilege and has no
   // definer; migration 20261215180000 ships as a no-op.)
-  selectionKey   String?              @unique @db.VarChar(320) @default(dbgenerated("CASE WHEN `status` <> 'RETIRED' THEN CONCAT(`sourceFileHash`, '|', `sheetIdentity`, '|', `headerRow`) ELSE NULL END"))
+  selectionKey                String?              @unique @default(dbgenerated("CASE WHEN `status` <> 'RETIRED' THEN CONCAT(`sourceFileHash`, '|', `sheetIdentity`, '|', `headerRow`) ELSE NULL END")) @db.VarChar(320)
   // The resolved sheet identity the parse actually read (the
   // workbook's own sheet name; the concrete empty string for CSV —
   // never NULL, or CSV rows would stop colliding under the composite
   // unique). Part of the selection key, and the batch's default
   // lineage label.
-  sheetIdentity  String               @default("") @db.VarChar(191)
+  sheetIdentity               String               @default("") @db.VarChar(191)
   // The 1-based header row the parse used. Part of the selection key.
-  headerRow      Int                  @default(1)
+  headerRow                   Int                  @default(1)
   // The selection lineage this batch belongs to (§4 of the
   // amendment): (supplierCode, vendorBrand, lineageLabel) is the
   // identity of the sub-list the batch's sheet carries across
   // successive files. "" is the system-reserved legacy pool.
-  lineageLabel   String               @default("") @db.VarChar(191)
+  lineageLabel                String               @default("") @db.VarChar(191)
   // The batch this batch's classification snapshot was computed
   // against (its lineage's latest applied batch at staging /
   // re-classification time; null when the lineage had none). The
   // apply-time validity rule re-verifies against it (limb i).
-  classificationPredecessorId String?  @db.VarChar(64)
+  classificationPredecessorId String?              @db.VarChar(64)
   // Per touched record, the baseline the snapshot classified against
   // (limb ii): [{recordId, status, dp, vatIncluded, vatUnsure,
   // stockRemark, orderBasis, leadTimeDays, quoteDate, validUntil}].
@@ -2925,46 +2925,46 @@ model PricelistImportBatch {
   // state this batch's snapshot was computed against. A stale batch
   // must re-classify before it can be reviewed or applied; a
   // REVIEWED batch marked stale returns to STAGED.
-  classificationStale         Boolean  @default(false)
-  listDate       DateTime             @db.Date
-  validUntil     DateTime?            @db.Date
-  newCount       Int                  @default(0)
-  changedCount   Int                  @default(0)
-  datesOnlyCount Int                  @default(0)
-  removedCount   Int                  @default(0)
-  conflictCount  Int                  @default(0)
-  nearMatchCount Int                  @default(0)
-  status         PricelistBatchStatus @default(STAGED)
-  createdById    String               @db.VarChar(64)
-  appliedById    String?              @db.VarChar(64)
-  appliedAt      DateTime?
-  rolledBackById String?              @db.VarChar(64)
-  rolledBackAt   DateTime?
+  classificationStale         Boolean              @default(false)
+  listDate                    DateTime             @db.Date
+  validUntil                  DateTime?            @db.Date
+  newCount                    Int                  @default(0)
+  changedCount                Int                  @default(0)
+  datesOnlyCount              Int                  @default(0)
+  removedCount                Int                  @default(0)
+  conflictCount               Int                  @default(0)
+  nearMatchCount              Int                  @default(0)
+  status                      PricelistBatchStatus @default(STAGED)
+  createdById                 String               @db.VarChar(64)
+  appliedById                 String?              @db.VarChar(64)
+  appliedAt                   DateTime?
+  rolledBackById              String?              @db.VarChar(64)
+  rolledBackAt                DateTime?
   // Slice P2-R: the retire act's stamp (full-scope plan §6.2) — an
   // audited admin act moves a STAGED batch to RETIRED: non-actionable
   // at every door, invisible to the governing-set, ordering-guard and
   // REMOVED machinery and to the selection-key guard above.
-  retiredById    String?              @db.VarChar(64)
-  retiredAt      DateTime?
+  retiredById                 String?              @db.VarChar(64)
+  retiredAt                   DateTime?
   // Pricelist S3 (B3): the review/apply/rollback journal — the reviewed
   // decisions + digest, the apply effect list, the rollback record.
   // Written atomically inside each act's transaction (§3.1.1(b));
   // rollback reverses exactly what the apply slice lists.
-  applyJournal   Json?
+  applyJournal                Json?
   /// The folded-code set (scope keys) the classification pass
   /// computed for this batch, snapshotted at staging (H-M1):
   /// apply composes identities from this set, never from a set
   /// recomputed over state that moved after review. NULL on
   /// batches staged before the snapshot existed.
-  foldedCodeKeys Json?
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
+  foldedCodeKeys              Json?
+  createdAt                   DateTime             @default(now())
+  updatedAt                   DateTime             @updatedAt
 
   costRecords   ItemCostRecord[]
   importRows    PricelistImportRow[]
   optionLinks   ItemOptionLink[]
   designations  CommittedSourceDesignation[]
-  reviewFlagged StoreCatalogueItem[]       @relation("ReviewFlagBatch")
+  reviewFlagged StoreCatalogueItem[]         @relation("ReviewFlagBatch")
 
   @@index([supplierCode, listDate])
   @@index([status])
@@ -3004,11 +3004,11 @@ model PricelistLineage {
 /// target as its suggested continuation — a pick, never automatic.
 /// Stored per (supplier, brand) like every lineage structure.
 model PricelistLineageRedirect {
-  id           String   @id @default(cuid())
-  supplierCode String   @db.VarChar(60)
-  vendorBrand  String   @db.VarChar(120)
-  sourceLabel  String   @db.VarChar(191)
-  targetLabel  String   @db.VarChar(191)
+  id           String    @id @default(cuid())
+  supplierCode String    @db.VarChar(60)
+  vendorBrand  String    @db.VarChar(120)
+  sourceLabel  String    @db.VarChar(191)
+  targetLabel  String    @db.VarChar(191)
   createdById  String    @db.VarChar(64)
   // The amendment's lifecycle "deletes" a redirect (self-referential
   // after a rewrite, or its source label re-founded); the codebase
@@ -3026,34 +3026,34 @@ model PricelistLineageRedirect {
 /// DP is the dealer price, VAT-inclusive unless vatUnsure says the row's
 /// VAT treatment is unconfirmed — such a row can never price firmly.
 model ItemCostRecord {
-  id                  String           @id @default(cuid())
+  id                  String               @id @default(cuid())
   itemId              String
-  item                Item             @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  item                Item                 @relation(fields: [itemId], references: [id], onDelete: Restrict)
   batchId             String
   batch               PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
-  supplierCode        String           @db.VarChar(60)
-  distributorPartCode String?          @db.VarChar(120)
-  normalizedMpn       String           @db.VarChar(120)
+  supplierCode        String               @db.VarChar(60)
+  distributorPartCode String?              @db.VarChar(120)
+  normalizedMpn       String               @db.VarChar(120)
   // Identity composition (full-scope plan §4.2, slice P2): the full
   // composed identity stays on the cost record — the creating row's
   // model, configuration and row class — so future-list matching
   // matches on the composed identity, never the raw code alone.
   // Null on records written before P2.
-  model               String?          @db.VarChar(1000)
-  configuration       String?          @db.VarChar(1000)
-  rowClass            String?          @db.VarChar(16)
-  dp                  Decimal          @db.Decimal(15, 2)
-  vatIncluded         Boolean          @default(true)
-  vatUnsure           Boolean          @default(false)
-  stockRemark         String?          @db.VarChar(300)
-  orderBasis          Boolean          @default(false)
+  model               String?              @db.VarChar(1000)
+  configuration       String?              @db.VarChar(1000)
+  rowClass            String?              @db.VarChar(16)
+  dp                  Decimal              @db.Decimal(15, 2)
+  vatIncluded         Boolean              @default(true)
+  vatUnsure           Boolean              @default(false)
+  stockRemark         String?              @db.VarChar(300)
+  orderBasis          Boolean              @default(false)
   leadTimeDays        Int?
-  quoteDate           DateTime?        @db.Date
-  validUntil          DateTime?        @db.Date
-  status              CostRecordStatus @default(ACTIVE)
-  createdById         String           @db.VarChar(64)
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  quoteDate           DateTime?            @db.Date
+  validUntil          DateTime?            @db.Date
+  status              CostRecordStatus     @default(ACTIVE)
+  createdById         String               @db.VarChar(64)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
 
   @@index([itemId, status])
   @@index([batchId])
@@ -3072,21 +3072,21 @@ model ItemCostRecord {
 /// compatibility/section note from the sheet block that carried
 /// the option (e.g. "HARD DRIVE").
 model ItemOptionLink {
-  id           String    @id @default(cuid())
+  id           String               @id @default(cuid())
   optionItemId String
-  optionItem   Item      @relation("OptionItemLinks", fields: [optionItemId], references: [id], onDelete: Restrict)
+  optionItem   Item                 @relation("OptionItemLinks", fields: [optionItemId], references: [id], onDelete: Restrict)
   unitItemId   String
-  unitItem     Item      @relation("UnitItemLinks", fields: [unitItemId], references: [id], onDelete: Restrict)
+  unitItem     Item                 @relation("UnitItemLinks", fields: [unitItemId], references: [id], onDelete: Restrict)
   // The option's own source batch — the Phase B journal segment
   // that created this link lives on this batch (§8.1).
   batchId      String
   batch        PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
-  note         String?   @db.Text
+  note         String?              @db.Text
   voidedAt     DateTime?
-  voidedById   String?   @db.VarChar(64)
-  createdById  String    @db.VarChar(64)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  voidedById   String?              @db.VarChar(64)
+  createdById  String               @db.VarChar(64)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
 
   @@index([optionItemId])
   @@index([unitItemId])
@@ -3122,27 +3122,27 @@ model CommittedSourceDesignation {
 /// resolves them. File-derived text is stored verbatim as untrusted data;
 /// escaping happens at the report/render surface, never in storage.
 model PricelistImportRow {
-  id                  String            @id @default(cuid())
+  id                  String               @id @default(cuid())
   batchId             String
   batch               PricelistImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
   // 1-based row number in the source sheet; null for REMOVED diff entries.
   rowNumber           Int?
-  section             String?           @db.VarChar(191)
-  name                String?           @db.VarChar(2000)
+  section             String?              @db.VarChar(191)
+  name                String?              @db.VarChar(2000)
   // Parser v2 (full-scope plan §3.1): the row's product model and
   // configuration, captured as their own fields — the first half of
   // per-row identity (model + configuration + part code). The plan
   // names VarChar(1000) for both; the parser caps + flags at parse
   // time so a longer cell can never kill a staging write.
-  model               String?           @db.VarChar(1000)
-  configuration       String?           @db.VarChar(1000)
+  model               String?              @db.VarChar(1000)
+  configuration       String?              @db.VarChar(1000)
   // Identity composition (full-scope plan §4.1, slice P2): the row's
   // class under its sheet's layout profile ("unit" | "compatibility",
   // §4.1.1) and its derived configuration key — the stored identity
   // components the provisional key is composed from. Null on rows
   // staged before P2.
-  rowClass            String?           @db.VarChar(16)
-  configKey           String?           @db.VarChar(1000)
+  rowClass            String?              @db.VarChar(16)
+  configKey           String?              @db.VarChar(1000)
   // Option records (full-scope plan §7.4/§8, slice P2-O): this row
   // is an OPTION row — a compatibility row on a sheet whose layout
   // profile declares its compatibility rows are unit options
@@ -3152,25 +3152,25 @@ model PricelistImportRow {
   // rowClass/configKey, so re-classification and apply read the
   // stored fact instead of re-deriving it. False on rows staged
   // before P2-O.
-  optionAttach        Boolean           @default(false)
-  distributorPartCode String?           @db.VarChar(120)
-  normalizedMpn       String?           @db.VarChar(120)
-  dp                  Decimal?          @db.Decimal(15, 2)
-  dpRaw               String?           @db.VarChar(100)
+  optionAttach        Boolean              @default(false)
+  distributorPartCode String?              @db.VarChar(120)
+  normalizedMpn       String?              @db.VarChar(120)
+  dp                  Decimal?             @db.Decimal(15, 2)
+  dpRaw               String?              @db.VarChar(100)
   // Parser v2 §3.1: the sheet's SRP for the row — evidence only
   // (Step B / conflict checks), never a selling price.
-  srp                 Decimal?          @db.Decimal(15, 2)
-  checkPrice          Boolean           @default(false)
-  vatIncluded         Boolean           @default(true)
-  vatUnsure           Boolean           @default(false)
-  stockRemark         String?           @db.VarChar(300)
-  orderBasis          Boolean           @default(false)
+  srp                 Decimal?             @db.Decimal(15, 2)
+  checkPrice          Boolean              @default(false)
+  vatIncluded         Boolean              @default(true)
+  vatUnsure           Boolean              @default(false)
+  stockRemark         String?              @db.VarChar(300)
+  orderBasis          Boolean              @default(false)
   leadTimeDays        Int?
-  quoteDate           DateTime?         @db.Date
-  validUntil          DateTime?         @db.Date
+  quoteDate           DateTime?            @db.Date
+  validUntil          DateTime?            @db.Date
   // §5.1 rule 1 at staging time: missing dates, a check_price row,
   // VAT-unsure, or a §3.1.1(d) rejection all land the row Unpriced.
-  unpriced            Boolean           @default(false)
+  unpriced            Boolean              @default(false)
   classification      PricelistRowClass
   // For matched rows: which facts moved ("price" | "dates" | "stock" |
   // "flags" | "record-added"). Json, small and staging-private.
@@ -3178,25 +3178,25 @@ model PricelistImportRow {
   // Staging flags for a human ("valid-until-far-future", "missing-dates", "dp-rounded").
   flags               Json?
   matchedItemId       String?
-  matchedItem         Item?             @relation(fields: [matchedItemId], references: [id], onDelete: Restrict)
+  matchedItem         Item?                @relation(fields: [matchedItemId], references: [id], onDelete: Restrict)
   // The matched Item's active state at staging time (null = no match).
   // Matching runs against ALL Items (§3.1.1(a)(4)); this keeps an
   // inactive match visible as inactive instead of reading as live.
   matchedItemActive   Boolean?
   // The previous applied record this row was diffed against, when any.
-  matchedCostRecordId String?           @db.VarChar(64)
+  matchedCostRecordId String?              @db.VarChar(64)
   // G-1 name suggestions (active Items only): [{itemId, name, kind, unit}].
   suggestions         Json?
   // §3.1.1(a)(3) near-matches: [{itemId, name, reason}].
   nearMatches         Json?
   // {kind: "in-batch" | "cross-source", ...} when classification = CONFLICT.
   conflict            Json?
-  rejectReason        String?           @db.VarChar(300)
+  rejectReason        String?              @db.VarChar(300)
   // §3.1.1(a)(6): a category SUGGESTION from the caller's section map.
   // The importer never invents vocabulary; a person assigns at readiness.
-  suggestedCategory   String?           @db.VarChar(120)
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
+  suggestedCategory   String?              @db.VarChar(120)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
 
   @@index([batchId, classification])
   @@index([normalizedMpn])

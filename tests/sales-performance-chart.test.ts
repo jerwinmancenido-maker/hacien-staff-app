@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { computeSalesPerformance, peso, type MonthRow } from "@/lib/sales-performance/compute";
+import { computeSalesPerformance, peso } from "@/lib/sales-performance/compute";
 import {
   axisTickLabel,
   buildCategoryBarChartModel,
@@ -16,21 +16,6 @@ import { SalesPerformanceView } from "@/components/sales-performance/SalesPerfor
 import type { SalesPerformancePageData } from "@/lib/sales-performance/load";
 
 const TODAY = new Date("2026-12-16T00:00:00.000Z");
-
-function month(over: Partial<MonthRow>): MonthRow {
-  return {
-    key: "2026-01",
-    monthIndex: 0,
-    label: "Jan",
-    fullLabel: "January 2026",
-    amount: "0.00",
-    orders: 0,
-    priorAmount: null,
-    priorOrders: null,
-    hasPrior: false,
-    ...over,
-  };
-}
 
 describe("chart scale math (H2, server-side)", () => {
   it("nice axis rounds up to 1/2/2.5/5/10 steps with five ticks", () => {

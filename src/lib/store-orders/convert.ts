@@ -37,7 +37,7 @@ import { allocateDocNumber, ensureSeries } from "../documents/series";
 import { DocRuleError, DOC_TX, money, withTxRetry, ymd } from "../documents/common";
 import { docTotals, lineAmounts, type LineForDocTotals } from "../quotes/calc";
 import { bookletRangeError, formatBookletNumber } from "../billing/booklet";
-import { netExpected, proRataWithholding } from "../billing/status";
+import { netExpected } from "../billing/status";
 import { claimBookletSerial, lockSiBookletNumber } from "../services/booklet";
 import { recomputeBillingStatus } from "../services/billings";
 import { assertPeriodOpen } from "../services/period-close";

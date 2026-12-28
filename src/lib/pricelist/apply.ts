@@ -116,7 +116,6 @@ import { createHash } from "node:crypto";
 import {
   Prisma,
   type Item,
-  type PricelistImportBatch,
   type PricelistImportRow,
   type StoreCatalogueItem,
   type StorePriceState,
@@ -125,7 +124,7 @@ import { writeAudit } from "../audit";
 import { db, type Tx } from "../db";
 import { findDuplicateNames } from "../duplicates";
 import { can } from "../permissions";
-import { catalogMatchKey, normalizeCatalogText } from "../quotes/catalog-resolution";
+import { catalogMatchKey } from "../quotes/catalog-resolution";
 import { duplicatePairKey, loadReviewedDuplicatePairs } from "../services/item-duplicates";
 import { lockCatalogueEntry, stampCatalogueChange } from "../store-catalogue/stamp";
 import type { PricelistActor } from "./designations";
@@ -1163,7 +1162,6 @@ export class PricelistApplyService {
         );
       }
       const identity = identityOfRow(row);
-      const rowFinalKey = finalKeyOf(identity, foldedCodes);
       // Identity convention (§4.1.1 + the typed-product plan): a
       // defaulted name carries the identity's discriminator, so two
       // variants of one code are distinct products with distinct

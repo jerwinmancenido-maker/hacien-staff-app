@@ -12,11 +12,7 @@ import { sendStatementReminder } from "@/lib/services/statement-reminder";
  * rule, the nothing-due rule and the duplicate guard; this action only
  * maps its result onto form feedback.
  */
-export async function sendStatementReminderAction(
-  customerId: string,
-  _prev: FormState,
-  _form: FormData,
-): Promise<FormState> {
+export async function sendStatementReminderAction(customerId: string): Promise<FormState> {
   return runAction(async () => {
     const user = await requireActionPermission("edit_data");
     const result = await sendStatementReminder(user.id, customerId, { from: null, to: null });

@@ -80,8 +80,8 @@ describe("S-69 quote Terms tab", () => {
     expect(print).toContain("q.deliveryNotes?.trim() ? q.deliveryNotes : letter.print.deliveryNotes");
     expect(print).toContain("q.warrantyNotes?.trim() ? q.warrantyNotes : letter.print.warrantyNotes");
     const schema = read("prisma/schema.prisma");
-    expect(schema).toContain("deliveryNotes     String?     @db.Text");
-    expect(schema).toContain("warrantyNotes     String?     @db.Text");
+    expect(schema).toContain("deliveryNotes       String?     @db.Text");
+    expect(schema).toContain("warrantyNotes       String?     @db.Text");
     const migration = read("prisma/migrations/20261104180000_s69_quote_terms/migration.sql");
     expect(migration).toContain("ADD COLUMN `deliveryNotes`");
     expect(migration).toContain("ADD COLUMN `warrantyNotes`");
