@@ -85,6 +85,27 @@ describe("lead pages — round-1 review follow-up pins", () => {
   });
 });
 
+describe("lead pages — LEAD-2026-000023 pins", () => {
+  const detailSrc = readFileSync(join(process.cwd(), "src/app/(app)/leads/[id]/page.tsx"), "utf8");
+  const listSrc = readFileSync(join(process.cwd(), "src/app/(app)/leads/page.tsx"), "utf8");
+
+  it("excludes requirements from the payload extras (it has its own block)", () => {
+    const block = detailSrc.match(/SHOWN_PAYLOAD_KEYS = new Set\(\[([\s\S]*?)\]\)/)?.[1] ?? "";
+    expect(block).toContain('"requirements"');
+    expect(detailSrc).toContain("payloadRequirementsText(lead.payloadJson)");
+  });
+
+  it("renders the agreement stamp through the PHT formatter", () => {
+    expect(detailSrc).toContain("formatAgreementStamp(lead.agreementAcceptedAt)");
+  });
+
+  it("surfaces the placeholder flag on the detail and the list", () => {
+    expect(detailSrc).toContain("lead.messagePlaceholder");
+    expect(listSrc).toContain("r.messagePlaceholder");
+    expect(listSrc).toContain("Hide test leads");
+  });
+});
+
 describe("lead idempotency exclude paths — unit pin (PR-G)", () => {
   it("pins exactly the four volatile paths, in order", () => {
     // The DB suite exercises this constant end-to-end, but those tests are
@@ -123,7 +144,22 @@ describe("lead idempotency exclude paths — unit pin (PR-G)", () => {
 // lead is still accepted, and the flag (not the sentinel) is what staff see.
 describe("lead placeholder message guard", () => {
   it("matches bare placeholders, bare or bracketed, and nothing else", () => {
-    for (const v of ["<UNKNOWN>", "unknown", "Unknown.", "N/A", "n/a", "<not provided>", "Not specified", "TBD", "<missing>"]) {
+    for (const v of [
+      "<UNKNOWN>",
+      "unknown",
+      "Unknown.",
+      "N/A",
+      "n/a",
+      "<not provided>",
+      "Not specified",
+      "TBD",
+      "<missing>",
+      // Trailing punctuation never rescues a sentinel (Website M1).
+      "<UNKNOWN>.",
+      "<unknown.>",
+      "N/A!",
+      "unknown?",
+    ]) {
       expect(isBarePlaceholderMessage(v), v).toBe(true);
     }
     for (const v of [

@@ -192,6 +192,7 @@ export default async function LeadsPage({
         <form action={bulkChangeLeadStatusAction}>
           <input type="hidden" name="filterStatus" value={status ?? ""} />
           <input type="hidden" name="filterType" value={type ?? ""} />
+          <input type="hidden" name="filterTest" value={hideTest ? "hide" : ""} />
           <div className="toolbar" role="group" aria-label="Bulk status change">
             <label className="small" htmlFor="bulk-lead-status">
               Tick leads, then set them all to

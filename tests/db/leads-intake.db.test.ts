@@ -1029,6 +1029,10 @@ describe("leads intake — Describe-requirements shape (LEAD-2026-000023)", () =
     expect(lead).toBeTruthy();
     expect(lead?.message).toBe("");
     expect(lead?.messagePlaceholder).toBe(true);
+    // Only the message value is blanked: the lead's real substance
+    // elsewhere (requirement blocks/lines) is stored untouched, and the
+    // lead itself is accepted, never rejected or hidden.
+    expect(lead?.requirementCount).toBe(2);
     // The raw submission is preserved exactly as sent — sentinel included.
     expect(lead?.payloadJson).toEqual(payload);
     expect((lead?.payloadJson as { notes?: string }).notes).toBe("<UNKNOWN>");

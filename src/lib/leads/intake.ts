@@ -127,9 +127,14 @@ const PLACEHOLDER_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 export function isBarePlaceholderMessage(value: string): boolean {
-  let v = value.trim().toLowerCase().replace(/\.+$/, "");
+  // Trailing punctuation is normalized on both sides of the bracket
+  // strip: "<UNKNOWN>.", "<unknown.>" and "N/A!" are the same sentinel
+  // as "<UNKNOWN>" / "N/A" — one stray character must not defeat the
+  // match (the Website lane's guard review, M1: the original bug was
+  // itself one unguarded value away from slipping through again).
+  let v = value.trim().toLowerCase().replace(/[.!?]+$/, "");
   if (!v) return false;
-  if (v.startsWith("<") && v.endsWith(">")) v = v.slice(1, -1).trim();
+  if (v.startsWith("<") && v.endsWith(">")) v = v.slice(1, -1).trim().replace(/[.!?]+$/, "");
   return PLACEHOLDER_WORDS.has(v);
 }
 
