@@ -7,6 +7,7 @@
 
 import type { LeadStatus, LeadSubmissionType, Prisma } from "@prisma/client";
 import { db } from "../db";
+import { formatDateTime } from "../format";
 import { maskTin } from "../tin-mask";
 
 export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
@@ -27,6 +28,22 @@ export const LEAD_TYPE_LABELS: Record<LeadSubmissionType, string> = {
 };
 
 export const LEAD_PAGE_SIZE = 25;
+
+/**
+ * agreementAcceptedAt is stored verbatim as the website sent it.
+ * Render it in PHT (formatDateTime) ONLY when it is a full UTC ISO
+ * stamp that survives a round-trip check — a lenient Date parse
+ * normalises "2026-02-30" into March, and a wrong stamp presented as
+ * fact is worse than the raw text. Anything else returns exactly as
+ * stored: shown, never hidden, never invented.
+ */
+export function formatAgreementAcceptedAt(raw: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(raw)) return raw;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  if (d.toISOString().slice(0, 10) !== raw.slice(0, 10)) return raw;
+  return formatDateTime(d);
+}
 
 /**
  * The daily leads monitor's synthetic submissions (audit-srv

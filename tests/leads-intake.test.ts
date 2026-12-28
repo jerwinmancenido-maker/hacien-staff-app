@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { AUDIT_ENTITIES, AUDIT_ENTITY_LABELS } from "@/lib/audit-log";
 import { API_SCOPE_VALUES, hasScope, sanitizeScopes } from "@/lib/api/scopes";
 import { isBarePlaceholderMessage, LEAD_IDEMPOTENCY_EXCLUDE_PATHS, parseLeadIntake } from "@/lib/leads/intake";
+import { formatAgreementAcceptedAt } from "@/lib/leads/views";
 
 describe("leads scopes", () => {
   it("registers leads:write and leads:read", () => {
@@ -89,14 +90,17 @@ describe("lead pages — LEAD-2026-000023 pins", () => {
   const detailSrc = readFileSync(join(process.cwd(), "src/app/(app)/leads/[id]/page.tsx"), "utf8");
   const listSrc = readFileSync(join(process.cwd(), "src/app/(app)/leads/page.tsx"), "utf8");
 
-  it("excludes requirements from the payload extras (it has its own block)", () => {
-    const block = detailSrc.match(/SHOWN_PAYLOAD_KEYS = new Set\(\[([\s\S]*?)\]\)/)?.[1] ?? "";
-    expect(block).toContain('"requirements"');
+  it("renders requirements in its own block and suppresses its extras row only then", () => {
     expect(detailSrc).toContain("payloadRequirementsText(lead.payloadJson)");
+    expect(detailSrc).toContain("alsoShown");
   });
 
-  it("renders the agreement stamp through the PHT formatter", () => {
-    expect(detailSrc).toContain("formatAgreementStamp(lead.agreementAcceptedAt)");
+  it("renders the agreement stamp through the strict PHT formatter", () => {
+    expect(detailSrc).toContain("formatAgreementAcceptedAt(lead.agreementAcceptedAt)");
+  });
+
+  it("shows the exact blanked value in the placeholder row", () => {
+    expect(detailSrc).toContain("rawChainValue(lead.payloadJson)");
   });
 
   it("surfaces the placeholder flag on the detail and the list", () => {
@@ -213,5 +217,35 @@ describe("lead placeholder message guard", () => {
     const parsed = parse(describeShape({ message: "We need 5 units; the exact model is unknown to us." }));
     expect(parsed?.message).toBe("We need 5 units; the exact model is unknown to us.");
     expect(parsed?.messagePlaceholder).toBe(false);
+  });
+
+  it("an over-cap real fallback cannot win either — the next storable field does (S3)", () => {
+    const parsed = parse(
+      describeShape({ message: "<UNKNOWN>", notes: "x".repeat(4001), details: "Short real ask." }),
+    );
+    expect(parsed?.message).toBe("Short real ask.");
+    expect(parsed?.messagePlaceholder).toBe(false);
+  });
+
+  it("a placeholder plus only an over-cap fallback is accepted, blanked and flagged — never refused (S3)", () => {
+    const parsed = parse(describeShape({ notes: "<UNKNOWN>", details: "x".repeat(4001) }));
+    expect(parsed).not.toBeNull();
+    expect(parsed?.message).toBe("");
+    expect(parsed?.messagePlaceholder).toBe(true);
+  });
+});
+
+describe("lead agreement stamp formatting", () => {
+  it("renders a full UTC ISO stamp in PHT", () => {
+    const out = formatAgreementAcceptedAt("2026-12-28T04:04:06.592Z");
+    expect(out).not.toBe("2026-12-28T04:04:06.592Z");
+    expect(out).toContain("2026");
+    expect(out).toContain("12:04");
+  });
+
+  it("returns anything else exactly as stored — no lenient normalisation", () => {
+    for (const raw of ["2026-02-30T00:00:00.000Z", "2026-13-45T00:00:00.000Z", "2026", "2026-12", "Dec 28, 2026", "28/12/2026", "not a date"]) {
+      expect(formatAgreementAcceptedAt(raw), raw).toBe(raw);
+    }
   });
 });

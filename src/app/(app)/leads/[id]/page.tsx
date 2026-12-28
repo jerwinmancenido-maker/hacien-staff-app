@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { requirePagePermission } from "@/lib/auth/current-user";
 import { formatDateTime } from "@/lib/format";
 import { can, canSeeTin } from "@/lib/permissions";
-import { getLeadDetail, LEAD_STATUS_LABELS, LEAD_TYPE_LABELS } from "@/lib/leads/views";
+import { formatAgreementAcceptedAt, getLeadDetail, LEAD_STATUS_LABELS, LEAD_TYPE_LABELS } from "@/lib/leads/views";
 import { Chip, PageHeader } from "@/components/ui";
 import { RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { LeadStatusChanger } from "@/components/leads/LeadStatusChanger";
@@ -25,7 +25,6 @@ const SHOWN_PAYLOAD_KEYS = new Set([
   "buyerReference",
   "message",
   "notes",
-  "requirements",
   "need",
   "details",
   "inquiryType",
@@ -50,22 +49,34 @@ function payloadRequirementsText(payload: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-/**
- * agreementAcceptedAt is stored verbatim as the website sent it (an ISO
- * string). Render it like every other date on this page — PHT via
- * formatDateTime — and fall back to the raw string when it does not
- * parse, so an odd value is shown, never hidden or crashed on.
- */
-function formatAgreementStamp(raw: string): string {
-  const d = new Date(raw);
-  return Number.isNaN(d.getTime()) ? raw : formatDateTime(d);
-}
-
-function extraPayloadRows(payload: unknown): Array<{ key: string; value: string }> {
+function extraPayloadRows(
+  payload: unknown,
+  alsoShown: ReadonlySet<string> = new Set(),
+): Array<{ key: string; value: string }> {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
   return Object.entries(payload as Record<string, unknown>)
-    .filter(([k, v]) => !SHOWN_PAYLOAD_KEYS.has(k) && v !== null && v !== undefined && v !== "")
+    .filter(
+      ([k, v]) =>
+        !SHOWN_PAYLOAD_KEYS.has(k) && !alsoShown.has(k) && v !== null && v !== undefined && v !== "",
+    )
     .map(([k, v]) => ({ key: k, value: typeof v === "string" ? v : JSON.stringify(v) }));
+}
+
+/**
+ * The first non-empty raw value of the message chain (message, notes,
+ * need, details) — what the website actually put in the message slot.
+ * Shown in the Checks card when the placeholder flag is set, so staff
+ * can see the exact value that was blanked (and tell a sentinel from a
+ * terse real answer) without opening the database.
+ */
+function rawChainValue(payload: unknown): string {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
+  const rec = payload as Record<string, unknown>;
+  for (const k of ["message", "notes", "need", "details"]) {
+    const v = rec[k];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return "";
 }
 
 /**
@@ -82,8 +93,11 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   const lead = await getLeadDetail(id, { showTin: canSeeTin(user) });
   if (!lead) notFound();
   const canEdit = can(user, "edit_data");
-  const extras = extraPayloadRows(lead.payloadJson);
   const requirementsText = payloadRequirementsText(lead.payloadJson);
+  // The requirements key leaves the extras only when its block rendered:
+  // a non-string requirements value keeps its raw extras row.
+  const extras = extraPayloadRows(lead.payloadJson, requirementsText ? new Set(["requirements"]) : new Set());
+  const placeholderRaw = lead.messagePlaceholder ? rawChainValue(lead.payloadJson) : "";
 
   return (
     <>
@@ -175,7 +189,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             <>
               <dt>Agreement accepted</dt>
               <dd>
-                {formatAgreementStamp(lead.agreementAcceptedAt)}
+                {formatAgreementAcceptedAt(lead.agreementAcceptedAt)}
                 {lead.agreementPolicyVersions ? ` · ${lead.agreementPolicyVersions}` : ""}
               </dd>
             </>
@@ -213,7 +227,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           <dt>Placeholder message</dt>
           <dd>
             {lead.messagePlaceholder
-              ? "Yes — the website sent a placeholder instead of the customer's requirements text, so no message was stored. Follow up with the customer; the submission itself is kept verbatim in the payload fields above."
+              ? `Yes — the website sent a placeholder${placeholderRaw ? ` (${placeholderRaw})` : ""} instead of the customer's requirements text, so no message was stored. Follow up with the customer.`
               : "No"}
           </dd>
           <dt>Sent from</dt>

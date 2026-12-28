@@ -269,12 +269,15 @@ export function parseLeadIntake(body: unknown, fields: Fields): ParsedLead | nul
   if (messageWin.value && isBarePlaceholderMessage(messageWin.value)) {
     // The winning value is a bare placeholder, not the customer's words:
     // placeholders never win the chain. Fall through to the first real
-    // value; if none exists the message is stored EMPTY and the flag
-    // carries the anomaly (the lead is still accepted — never lose a
-    // lead — and payloadJson keeps the placeholder verbatim as evidence).
+    // value that can actually be stored (an over-cap value cannot win
+    // either — capping it would refuse a lead the placeholder already
+    // proved acceptable); if none exists the message is stored EMPTY
+    // and the flag carries the anomaly (the lead is still accepted —
+    // never lose a lead — and payloadJson keeps the placeholder
+    // verbatim as evidence).
     const realChain = messageChain.filter((e) => {
       const v = optString(e.value);
-      return v !== "" && !isBarePlaceholderMessage(v);
+      return v !== "" && v.length <= LONG_CAP && !isBarePlaceholderMessage(v);
     });
     messagePlaceholder = realChain.length === 0;
     messageWin =
