@@ -7,6 +7,7 @@ import { writeAudit } from "@/lib/audit";
 import { changePasswordSchema, newPasswordSchema, verifyPassword } from "@/lib/auth/password";
 import {
   checkLoginRateLimit,
+  claimPasswordCheck,
   claimResetRequest,
   claimTwoStepAttempt,
   isReservedKey,
@@ -199,17 +200,14 @@ export async function changePasswordAction(_prev: FormState, form: FormData): Pr
 
   const { ip } = await requestMeta();
   const rateKey = passwordChangeAttemptEmail(user.email);
-  if (await checkLoginRateLimit(db, rateKey, ip)) return { message: TOO_MANY_TRIES };
+  // Counted as a failure before the password is checked, so parallel guesses
+  // can't race past the limit; the success row below clears it.
+  if (await claimPasswordCheck(db, rateKey, ip)) return { message: TOO_MANY_TRIES };
 
   try {
     await changePassword(user.id, parsed.data.current, parsed.data.password, await currentTokenHash());
   } catch (e) {
-    if (e instanceof UserRuleError) {
-      if (e.message === "That current password is wrong.") {
-        await db.loginAttempt.create({ data: { email: rateKey, ip, success: false } });
-      }
-      return { message: e.message };
-    }
+    if (e instanceof UserRuleError) return { message: e.message };
     throw e;
   }
   await db.loginAttempt.create({ data: { email: rateKey, ip, success: true } });

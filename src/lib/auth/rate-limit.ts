@@ -130,8 +130,9 @@ export function resetRequestKey(email: string): string {
 // Two limits, both counted since the last success row:
 // - short: 5 wrong codes per IP, 10 per account, in 15 minutes;
 // - long: 30 per account in 30 days. Waiting out the short limit used to
-//   allow up to 960 guesses a day. Past the long one the code step stays
-//   shut until the password is reset, because someone else likely has it.
+//   allow up to 960 guesses a day. Past the long one the code step is
+//   shut until a new password is set (or the 30 days pass), because someone
+//   else likely has the old one.
 export const TWO_STEP_KEY_PREFIX = "tfa:";
 /** Wrong codes per account from any IP, per window (per IP: MAX_FAILED_LOGINS). */
 export const MAX_TWO_STEP_FAILURES_PER_ACCOUNT = 10;

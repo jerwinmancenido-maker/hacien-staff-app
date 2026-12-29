@@ -99,7 +99,8 @@ vi.mock("@/lib/services/users", () => ({
   UserRuleError: class extends Error {},
 }));
 
-import { forgotPassword, signIn, verifyTwoFactor } from "@/app/auth-actions";
+import { changePasswordAction, forgotPassword, signIn, verifyTwoFactor } from "@/app/auth-actions";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { db } from "@/lib/db";
 import { RESET_SENT, WRONG_CREDENTIALS } from "@/lib/auth/messages";
 import {
@@ -124,7 +125,7 @@ import {
 } from "@/lib/auth/rate-limit";
 import { createSession } from "@/lib/auth/session";
 import { encryptTotpSecret, matchTotpStep, totpCode } from "@/lib/auth/totp";
-import { requestPasswordReset } from "@/lib/services/users";
+import { UserRuleError, changePassword, requestPasswordReset } from "@/lib/services/users";
 
 const form = (fields: Record<string, string>) => {
   const f = new FormData();
@@ -332,6 +333,23 @@ describe("N6: a two-step code is accepted once", () => {
     const res = await signInWith(nowCode());
     expect(res.message).toMatch(/already used/);
     expect(createSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("change password: guesses at the current password", () => {
+  const change = () => changePasswordAction({}, form({ current: "guess", password: "a-new-long-password-1", confirm: "a-new-long-password-1" }));
+
+  it(`20 in parallel: at most ${MAX_FAILED_LOGINS} are checked, then even the right one is refused`, async () => {
+    vi.mocked(getCurrentUser).mockResolvedValue({ id: "u1", email: "staff@example.com" } as never);
+    const check = vi.mocked(changePassword).mockReset().mockImplementation(async () => { throw new UserRuleError("That current password is wrong."); });
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await Promise.all(Array.from({ length: 20 }, async (_, i) => { await wait(Math.floor(i / 4) * 20); return change(); }));
+    expect(check.mock.calls.length).toBeGreaterThan(0);
+    expect(check.mock.calls.length).toBeLessThanOrEqual(MAX_FAILED_LOGINS);
+    check.mockReset().mockResolvedValue(undefined);
+    expect((await change()).message).toBe(TOO_MANY_TRIES);
+    expect(check).not.toHaveBeenCalled();
+    vi.mocked(getCurrentUser).mockResolvedValue(null);
   });
 });
 
