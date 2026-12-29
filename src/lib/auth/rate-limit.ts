@@ -5,7 +5,7 @@
 // A successful sign-in clears the count.
 
 import { createHash } from "node:crypto";
-import type { Db } from "../db";
+import type { Db, Tx } from "../db";
 
 export const MAX_FAILED_LOGINS = 5;
 export const MAX_FAILED_LOGINS_PER_EMAIL = 20;
@@ -120,14 +120,30 @@ export function resetRequestKey(email: string): string {
 // counted only with password failures, and a correct password writes a
 // success row that clears that count. So someone who holds the password
 // could sign in again between code guesses and never reach the limit.
-// Code attempts now have their own key, "tfa:<userId>", which only a
-// correct code clears. Each attempt is written BEFORE the code is checked
-// and then counted, so parallel guesses can't all pass a check that ran
-// before any of them was written. A blocked attempt stays a failure (it
-// needs the password to make one at all).
+// Code attempts have their own key, "tfa:<userId>". A correct code clears
+// it, and so does setting a new password (which locks out whoever held the
+// old one). Each attempt is written BEFORE the code is checked and then
+// counted, so parallel guesses can't all pass a check that ran before any of
+// them was written. An attempt that is already over the limit is refused
+// without a write, so a blocked guesser can't keep growing the table.
+//
+// Two limits, both counted since the last success row:
+// - short: 5 wrong codes per IP, 10 per account, in 15 minutes;
+// - long: 30 per account in 30 days. Waiting out the short limit used to
+//   allow up to 960 guesses a day. Past the long one the code step stays
+//   shut until the password is reset, because someone else likely has it.
 export const TWO_STEP_KEY_PREFIX = "tfa:";
 /** Wrong codes per account from any IP, per window (per IP: MAX_FAILED_LOGINS). */
 export const MAX_TWO_STEP_FAILURES_PER_ACCOUNT = 10;
+/** Wrong codes per account from any IP, per long window. */
+export const MAX_TWO_STEP_FAILURES_LONG = 30;
+export const TWO_STEP_LONG_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+export const TWO_STEP_LOCKED =
+  "Too many wrong codes on this account. Someone else may have your password. Use Forgot password to set a new one, then sign in again.";
+/** Stored as the IP of the success row a new password writes. */
+const PASSWORD_SET_MARK = "password-set";
+
+export type TwoStepBlock = "short" | "long" | null;
 
 /** Rate-limit key for two-step code attempts. User ids are cuids, so it always fits the column. */
 export function twoStepAttemptKey(userId: string): string {
@@ -135,34 +151,64 @@ export function twoStepAttemptKey(userId: string): string {
 }
 
 /**
- * Pure rule, for attempts that INCLUDE the one being made: over the limit
- * when failures since the last correct code exceed 5 from this IP or 10
- * from any IP within the window.
+ * Pure rule: which limit, if any, refuses an attempt. `includesCurrent` says
+ * whether the attempt being made is already among the rows.
  */
-export function isTwoStepOverLimit(attempts: readonly IpAttempt[], ip: string, now: Date = new Date()): boolean {
-  return (
-    isRateLimited(
-      attempts.filter((a) => a.ip === ip),
-      now,
-      MAX_FAILED_LOGINS + 1,
-    ) || isRateLimited(attempts, now, MAX_TWO_STEP_FAILURES_PER_ACCOUNT + 1)
-  );
+export function twoStepBlock(attempts: readonly IpAttempt[], ip: string, now: Date, includesCurrent: boolean): TwoStepBlock {
+  const own = includesCurrent ? 1 : 0;
+  const lastSuccess = Math.max(0, ...attempts.filter((a) => a.success).map((a) => a.createdAt.getTime()));
+  const failures = attempts.filter((a) => !a.success && a.createdAt.getTime() > lastSuccess);
+  const within = (ms: number) => failures.filter((a) => a.createdAt.getTime() > now.getTime() - ms);
+  if (within(TWO_STEP_LONG_WINDOW_MS).length >= MAX_TWO_STEP_FAILURES_LONG + own) return "long";
+  const recent = within(LOCKOUT_WINDOW_MS);
+  if (recent.length >= MAX_TWO_STEP_FAILURES_PER_ACCOUNT + own) return "short";
+  return recent.filter((a) => a.ip === ip).length >= MAX_FAILED_LOGINS + own ? "short" : null;
 }
 
-/** Record a code attempt as a failure first, then count. True = over the limit; do not check the code. */
-export async function claimTwoStepAttempt(db: Db, userId: string, ip: string, now = new Date()): Promise<boolean> {
+/** Claim one code attempt. Anything but null = over a limit; do not check the code. */
+export async function claimTwoStepAttempt(db: Db, userId: string, ip: string, now = new Date()): Promise<TwoStepBlock> {
   const email = twoStepAttemptKey(userId);
+  const read = () =>
+    db.loginAttempt.findMany({
+      where: { email, createdAt: { gt: new Date(now.getTime() - TWO_STEP_LONG_WINDOW_MS) } },
+      select: { ip: true, success: true, createdAt: true },
+    });
+  // Saves the write only. The count after the write below is the authority.
+  const already = twoStepBlock(await read(), ip, now, false);
+  if (already) return already;
   await db.loginAttempt.create({ data: { email, ip, success: false } });
+  return twoStepBlock(await read(), ip, now, true);
+}
+
+/** A correct, claimed code clears the two-step count. */
+export async function recordTwoStepSuccess(db: Db | Tx, userId: string, ip: string): Promise<void> {
+  await db.loginAttempt.create({ data: { email: twoStepAttemptKey(userId), ip, success: true } });
+}
+
+/**
+ * A new password clears the two-step count: the old password no longer
+ * reaches the code step (a code step already open lasts at most 10 minutes).
+ */
+export async function clearTwoStepCount(db: Db | Tx, userId: string): Promise<void> {
+  await recordTwoStepSuccess(db, userId, PASSWORD_SET_MARK);
+}
+
+/**
+ * Claim one password check by a signed-in user (key: passwordChangeAttemptEmail).
+ * Written as a failure first, then counted, so parallel guesses can't race
+ * past the limit. True = over the limit; do not check the password.
+ */
+export async function claimPasswordCheck(db: Db, key: string, ip: string, now = new Date()): Promise<boolean> {
+  if (await checkLoginRateLimit(db, key, ip, now)) return true;
+  await db.loginAttempt.create({ data: { email: key, ip, success: false } });
   const attempts = await db.loginAttempt.findMany({
-    where: { email, createdAt: { gt: new Date(now.getTime() - LOCKOUT_WINDOW_MS) } },
+    where: { email: key, createdAt: { gt: new Date(now.getTime() - LOCKOUT_WINDOW_MS) } },
     select: { ip: true, success: true, createdAt: true },
   });
-  return isTwoStepOverLimit(attempts, ip, now);
-}
-
-/** A correct, claimed code: the one thing that clears the two-step count. */
-export async function recordTwoStepSuccess(db: Db, userId: string, ip: string): Promise<void> {
-  await db.loginAttempt.create({ data: { email: twoStepAttemptKey(userId), ip, success: true } });
+  return (
+    isRateLimited(attempts.filter((a) => a.ip === ip), now, MAX_FAILED_LOGINS + 1) ||
+    isRateLimited(attempts, now, MAX_FAILED_LOGINS_PER_EMAIL + 1)
+  );
 }
 
 /** Reset emails one address can trigger per rolling day (the window caps rate, this caps volume). */

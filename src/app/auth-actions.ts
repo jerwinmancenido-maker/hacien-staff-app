@@ -13,6 +13,7 @@ import {
   passwordChangeAttemptEmail,
   recordTwoStepSuccess,
   TOO_MANY_TRIES,
+  TWO_STEP_LOCKED,
 } from "@/lib/auth/rate-limit";
 import { createSession, currentTokenHash, destroyCurrentSession, idleRemainingMs as readIdleRemainingMs } from "@/lib/auth/session";
 import { decryptTotpSecret, matchTotpStep } from "@/lib/auth/totp";
@@ -102,7 +103,8 @@ export async function verifyTwoFactor(_prev: FormState, form: FormData): Promise
   if (await checkLoginRateLimit(db, user.email, ip)) return { message: TOO_MANY_TRIES };
   // N8 (Duet audit 2026-12-27): code guesses have their own count, which a
   // correct password can't clear. Recorded before the code is checked.
-  if (await claimTwoStepAttempt(db, user.id, ip)) return { message: TOO_MANY_TRIES };
+  const blocked = await claimTwoStepAttempt(db, user.id, ip);
+  if (blocked) return { message: blocked === "long" ? TWO_STEP_LOCKED : TOO_MANY_TRIES };
   let secret: string;
   try {
     secret = decryptTotpSecret(user.totpSecret);

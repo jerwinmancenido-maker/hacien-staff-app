@@ -9,6 +9,7 @@ import { getSettingsSnapshot } from "../settings";
 import { DEFAULT_SETTINGS } from "../settings/defaults";
 import { emailIdentity, type EmailIdentity } from "../settings/identity";
 import { hashPassword, verifyPassword } from "../auth/password";
+import { clearTwoStepCount } from "../auth/rate-limit";
 import { hashToken, randomToken } from "../auth/tokens";
 import { lastRoleGuard, roleFlags, ROLES, type Role } from "../permissions";
 
@@ -215,6 +216,7 @@ export async function changePassword(userId: string, currentPassword: string, ne
   const passwordHash = await hashPassword(nextPassword);
   await db.$transaction(async (tx) => {
     await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+    await clearTwoStepCount(tx, userId);
     await tx.session.updateMany({
       where: {
         userId,
@@ -244,6 +246,8 @@ export async function setPasswordWithToken(token: string, password: string): Pro
     const used = await tx.passwordResetToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
     if (used.count !== 1) throw new UserRuleError("This link was already used.");
     await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
+    // Whoever was guessing two-step codes with the old password is locked out.
+    await clearTwoStepCount(tx, row.userId);
     // Changing the password signs out other sessions.
     await tx.session.updateMany({ where: { userId: row.userId, revokedAt: null }, data: { revokedAt: new Date() } });
     await writeAudit(tx, {
