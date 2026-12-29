@@ -316,7 +316,7 @@ export async function resetTwoFactorAction(id: string): Promise<FormState> {
     await requireActionPermission("manage_users");
     const target = await db.user.findUnique({ where: { id }, select: { email: true } });
     if (target?.email === API_BOT_EMAIL) return { message: "The API bot can't be changed — it exists only so API keys have someone to act as." };
-    await db.user.update({ where: { id }, data: { totpSecret: null } });
+    await db.user.update({ where: { id }, data: { totpSecret: null, totpLastStep: null } });
     revalidatePath("/settings");
     revalidatePath(`/settings/users/${id}`);
     return { ok: true, message: "Two-step sign-in reset. The user can enroll again." };
