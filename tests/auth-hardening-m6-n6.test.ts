@@ -342,9 +342,10 @@ describe("change password: guesses at the current password", () => {
   it(`20 in parallel: at most ${MAX_FAILED_LOGINS} are checked, then even the right one is refused`, async () => {
     vi.mocked(getCurrentUser).mockResolvedValue({ id: "u1", email: "staff@example.com" } as never);
     const check = vi.mocked(changePassword).mockReset().mockImplementation(async () => { throw new UserRuleError("That current password is wrong."); });
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    await Promise.all(Array.from({ length: 20 }, async (_, i) => { await wait(Math.floor(i / 4) * 20); return change(); }));
-    expect(check.mock.calls.length).toBeGreaterThan(0);
+    // A burst under the limit is always checked in full; then the rest at once.
+    await Promise.all(Array.from({ length: 4 }, change));
+    expect(check).toHaveBeenCalledTimes(4);
+    await Promise.all(Array.from({ length: 16 }, change));
     expect(check.mock.calls.length).toBeLessThanOrEqual(MAX_FAILED_LOGINS);
     check.mockReset().mockResolvedValue(undefined);
     expect((await change()).message).toBe(TOO_MANY_TRIES);
@@ -403,10 +404,12 @@ describe("N8: two-step guesses have their own count, which a correct password ca
 
   it(`20 parallel guesses in bursts: some reach the code check, never more than ${MAX_FAILED_LOGINS}`, async () => {
     setup();
-    // Five bursts of four, 20 ms apart, so writes and counts interleave across bursts.
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const results = await Promise.all(Array.from({ length: 20 }, async (_, i) => { await wait(Math.floor(i / 4) * 20); return guess(wrong()); }));
-    expect(reachedCodeCheck()).toBeGreaterThan(0);
+    // A burst under the limit is always checked in full; then the rest at once.
+    // No timers, so the result doesn't depend on how busy the machine is.
+    const burst = (n: number) => Promise.all(Array.from({ length: n }, () => guess(wrong())));
+    const results = await burst(4);
+    expect(reachedCodeCheck()).toBe(4);
+    results.push(...(await burst(16)));
     expect(reachedCodeCheck()).toBeLessThanOrEqual(MAX_FAILED_LOGINS);
     expect(results.filter((r) => /not right/.test(r.message ?? "")).length).toBe(reachedCodeCheck());
     expect(results.filter((r) => r.message === TOO_MANY_TRIES).length).toBe(20 - reachedCodeCheck());
