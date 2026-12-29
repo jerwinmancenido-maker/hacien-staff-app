@@ -5,7 +5,15 @@ import { after } from "next/server";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { changePasswordSchema, newPasswordSchema, verifyPassword } from "@/lib/auth/password";
-import { checkLoginRateLimit, claimResetRequest, isReservedKey, passwordChangeAttemptEmail, TOO_MANY_TRIES } from "@/lib/auth/rate-limit";
+import {
+  checkLoginRateLimit,
+  claimResetRequest,
+  claimTwoStepAttempt,
+  isReservedKey,
+  passwordChangeAttemptEmail,
+  recordTwoStepSuccess,
+  TOO_MANY_TRIES,
+} from "@/lib/auth/rate-limit";
 import { createSession, currentTokenHash, destroyCurrentSession, idleRemainingMs as readIdleRemainingMs } from "@/lib/auth/session";
 import { decryptTotpSecret, matchTotpStep } from "@/lib/auth/totp";
 import { claimTotpStep } from "@/lib/auth/totp-claim";
@@ -92,6 +100,9 @@ export async function verifyTwoFactor(_prev: FormState, form: FormData): Promise
   const user = await db.user.findUnique({ where: { id: userId } });
   if (!user || !user.active || !user.totpSecret) return { message: "Your sign-in expired. Sign in again with your password." };
   if (await checkLoginRateLimit(db, user.email, ip)) return { message: TOO_MANY_TRIES };
+  // N8 (Duet audit 2026-12-27): code guesses have their own count, which a
+  // correct password can't clear. Recorded before the code is checked.
+  if (await claimTwoStepAttempt(db, user.id, ip)) return { message: TOO_MANY_TRIES };
   let secret: string;
   try {
     secret = decryptTotpSecret(user.totpSecret);
@@ -116,6 +127,7 @@ export async function verifyTwoFactor(_prev: FormState, form: FormData): Promise
         : "That code is not right. Try the current code from your authenticator app.",
     };
   }
+  await recordTwoStepSuccess(db, user.id, ip);
   await db.$transaction(async (tx) => {
     await writeAudit(tx, { userId: user.id, entityType: "Session", entityId: user.id, action: "login", ip, diff: false });
   });

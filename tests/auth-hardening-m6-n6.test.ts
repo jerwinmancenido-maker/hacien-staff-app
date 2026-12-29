@@ -11,6 +11,9 @@ type UserRow = { id: string; email: string; active: boolean; totpSecret: string 
 const h = vi.hoisted(() => ({
   rows: [] as Row[],
   seq: 0,
+  lastMs: 0,
+  /** Strictly increasing row times, so no test depends on two rows landing in one millisecond. */
+  nextTime: () => new Date((h.lastMs = Math.max(Date.now(), h.lastMs + 1))),
   users: new Map<string, UserRow>(),
   ip: "203.0.113.9",
   afterQueue: [] as (() => Promise<void>)[],
@@ -35,7 +38,7 @@ vi.mock("@/lib/db", () => {
   const loginAttempt = {
     create: async ({ data }: { data: Omit<Row, "id" | "createdAt"> & { createdAt?: Date } }) => {
       await tick();
-      const row = { id: `r${++h.seq}`, createdAt: new Date(), ...data } as Row;
+      const row = { id: `r${++h.seq}`, createdAt: h.nextTime(), ...data } as Row;
       h.rows.push(row);
       return row;
     },
@@ -108,6 +111,11 @@ import {
   MAX_RESET_WRITES_PER_IP,
   RESET_KEY_PREFIX,
   resetRequestKey,
+  isReservedKey,
+  MAX_FAILED_LOGINS,
+  MAX_TWO_STEP_FAILURES_PER_ACCOUNT,
+  TOO_MANY_TRIES,
+  twoStepAttemptKey,
 } from "@/lib/auth/rate-limit";
 import { createSession } from "@/lib/auth/session";
 import { encryptTotpSecret, matchTotpStep, totpCode } from "@/lib/auth/totp";
@@ -259,7 +267,7 @@ describe("M6: forgot-password request limit", () => {
 
   it("sign-in refuses rate-limit keys as emails and records nothing, so a counter can't be poisoned", async () => {
     // Includes variants the database collation would still match to rst:/pwd:.
-    for (const email of ["rst:staff@example.com", "PWD:staff@example.com", "rśt:staff@example.com", "pẃd:staff@example.com", "rst\uFF1Astaff@example.com", "r\u200Bst:staff@example.com"]) {
+    for (const email of ["rst:staff@example.com", "PWD:staff@example.com", "rśt:staff@example.com", "pẃd:staff@example.com", "rst\uFF1Astaff@example.com", "r\u200Bst:staff@example.com", "tfa:u1", "TFA:u1", "tfá:u1"]) {
       const res = await signIn({}, form({ email, password: "whatever-password" }));
       expect(res.message).toBe(WRONG_CREDENTIALS);
     }
@@ -319,5 +327,70 @@ describe("N6: a two-step code is accepted once", () => {
     const res = await signInWith(nowCode());
     expect(res.message).toMatch(/already used/);
     expect(createSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("N8: two-step guesses have their own count, which a correct password can't clear", () => {
+  const secret = "JBSWY3DPEHPK3PXP"; // public sample base32 secret, not a real account
+  const guess = (code: string) => verifyTwoFactor({}, form({ code }));
+  const nowCode = () => totpCode(secret, Math.floor(Date.now() / 1000));
+  const wrong = () => (nowCode() === "000000" ? "111111" : "000000");
+  const setup = () => {
+    h.users.set("u1", { id: "u1", email: "staff@example.com", active: true, totpSecret: encryptTotpSecret(secret), totpLastStep: null });
+    h.pending = { userId: "u1", rememberMe: false };
+  };
+  /** What a correct password does in signIn: a success row for the email. */
+  const passwordSucceeds = () => h.rows.push({ id: `r${++h.seq}`, email: "staff@example.com", ip: h.ip, success: true, createdAt: h.nextTime() });
+  const reachedCodeCheck = () => h.rows.filter((r) => r.email === "staff@example.com" && !r.success).length;
+
+  it(`signing in again with the password between guesses no longer buys more than ${MAX_FAILED_LOGINS}`, async () => {
+    setup();
+    for (let i = 0; i < MAX_FAILED_LOGINS; i++) {
+      expect((await guess(wrong())).message).toMatch(/not right/);
+      passwordSucceeds(); // the old reset point
+    }
+    expect((await guess(wrong())).message).toBe(TOO_MANY_TRIES);
+    // Over the limit even the right code is not checked.
+    expect((await guess(nowCode())).message).toBe(TOO_MANY_TRIES);
+    expect(createSession).not.toHaveBeenCalled();
+    expect(reachedCodeCheck()).toBe(MAX_FAILED_LOGINS);
+  });
+
+  it(`caps guesses per account at ${MAX_TWO_STEP_FAILURES_PER_ACCOUNT} across IPs`, async () => {
+    setup();
+    for (let i = 0; i < MAX_TWO_STEP_FAILURES_PER_ACCOUNT; i++) {
+      h.ip = `198.51.100.${i}`;
+      expect((await guess(wrong())).message).toMatch(/not right/);
+    }
+    h.ip = "198.51.100.200";
+    expect((await guess(wrong())).message).toBe(TOO_MANY_TRIES);
+  });
+
+  it("a correct code clears the count", async () => {
+    setup();
+    // Real flow: each visit to the code step follows a correct password.
+    passwordSucceeds();
+    for (let i = 0; i < MAX_FAILED_LOGINS - 1; i++) expect((await guess(wrong())).message).toMatch(/not right/);
+    await expect(guess(nowCode())).rejects.toThrow("REDIRECT");
+    expect(h.rows.at(-1)).toMatchObject({ email: twoStepAttemptKey("u1"), success: true });
+    passwordSucceeds();
+    for (let i = 0; i < MAX_FAILED_LOGINS; i++) expect((await guess(wrong())).message).toMatch(/not right/);
+    expect((await guess(wrong())).message).toBe(TOO_MANY_TRIES);
+  });
+
+  it(`20 parallel guesses in bursts: some reach the code check, never more than ${MAX_FAILED_LOGINS}`, async () => {
+    setup();
+    // Five bursts of four, 20 ms apart, so writes and counts interleave across bursts.
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const results = await Promise.all(Array.from({ length: 20 }, async (_, i) => { await wait(Math.floor(i / 4) * 20); return guess(wrong()); }));
+    expect(reachedCodeCheck()).toBeGreaterThan(0);
+    expect(reachedCodeCheck()).toBeLessThanOrEqual(MAX_FAILED_LOGINS);
+    expect(results.filter((r) => /not right/.test(r.message ?? "")).length).toBe(reachedCodeCheck());
+    expect(results.filter((r) => r.message === TOO_MANY_TRIES).length).toBe(20 - reachedCodeCheck());
+  });
+
+  it("the tfa: key can't be typed as a sign-in email", () => {
+    expect(isReservedKey(twoStepAttemptKey("u1"))).toBe(true);
+    expect(twoStepAttemptKey("c".repeat(30)).length).toBeLessThanOrEqual(LOGIN_ATTEMPT_EMAIL_MAX);
   });
 });
