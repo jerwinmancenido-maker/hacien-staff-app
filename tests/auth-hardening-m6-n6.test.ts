@@ -99,7 +99,9 @@ vi.mock("@/lib/services/users", () => ({
   UserRuleError: class extends Error {},
 }));
 
-import { forgotPassword, signIn, verifyTwoFactor } from "@/app/auth-actions";
+import { changePasswordAction, forgotPassword, signIn, verifyTwoFactor } from "@/app/auth-actions";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { db } from "@/lib/db";
 import { RESET_SENT, WRONG_CREDENTIALS } from "@/lib/auth/messages";
 import {
   LOCKOUT_WINDOW_MS,
@@ -113,13 +115,17 @@ import {
   resetRequestKey,
   isReservedKey,
   MAX_FAILED_LOGINS,
+  MAX_TWO_STEP_FAILURES_LONG,
   MAX_TWO_STEP_FAILURES_PER_ACCOUNT,
   TOO_MANY_TRIES,
+  TWO_STEP_LOCKED,
+  TWO_STEP_LONG_WINDOW_MS,
+  clearTwoStepCount,
   twoStepAttemptKey,
 } from "@/lib/auth/rate-limit";
 import { createSession } from "@/lib/auth/session";
 import { encryptTotpSecret, matchTotpStep, totpCode } from "@/lib/auth/totp";
-import { requestPasswordReset } from "@/lib/services/users";
+import { UserRuleError, changePassword, requestPasswordReset } from "@/lib/services/users";
 
 const form = (fields: Record<string, string>) => {
   const f = new FormData();
@@ -330,6 +336,24 @@ describe("N6: a two-step code is accepted once", () => {
   });
 });
 
+describe("change password: guesses at the current password", () => {
+  const change = () => changePasswordAction({}, form({ current: "guess", password: "a-new-long-password-1", confirm: "a-new-long-password-1" }));
+
+  it(`20 in parallel: at most ${MAX_FAILED_LOGINS} are checked, then even the right one is refused`, async () => {
+    vi.mocked(getCurrentUser).mockResolvedValue({ id: "u1", email: "staff@example.com" } as never);
+    const check = vi.mocked(changePassword).mockReset().mockImplementation(async () => { throw new UserRuleError("That current password is wrong."); });
+    // A burst under the limit is always checked in full; then the rest at once.
+    await Promise.all(Array.from({ length: 4 }, change));
+    expect(check).toHaveBeenCalledTimes(4);
+    await Promise.all(Array.from({ length: 16 }, change));
+    expect(check.mock.calls.length).toBeLessThanOrEqual(MAX_FAILED_LOGINS);
+    check.mockReset().mockResolvedValue(undefined);
+    expect((await change()).message).toBe(TOO_MANY_TRIES);
+    expect(check).not.toHaveBeenCalled();
+    vi.mocked(getCurrentUser).mockResolvedValue(null);
+  });
+});
+
 describe("N8: two-step guesses have their own count, which a correct password can't clear", () => {
   const secret = "JBSWY3DPEHPK3PXP"; // public sample base32 secret, not a real account
   const guess = (code: string) => verifyTwoFactor({}, form({ code }));
@@ -380,13 +404,62 @@ describe("N8: two-step guesses have their own count, which a correct password ca
 
   it(`20 parallel guesses in bursts: some reach the code check, never more than ${MAX_FAILED_LOGINS}`, async () => {
     setup();
-    // Five bursts of four, 20 ms apart, so writes and counts interleave across bursts.
-    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const results = await Promise.all(Array.from({ length: 20 }, async (_, i) => { await wait(Math.floor(i / 4) * 20); return guess(wrong()); }));
-    expect(reachedCodeCheck()).toBeGreaterThan(0);
+    // A burst under the limit is always checked in full; then the rest at once.
+    // No timers, so the result doesn't depend on how busy the machine is.
+    const burst = (n: number) => Promise.all(Array.from({ length: n }, () => guess(wrong())));
+    const results = await burst(4);
+    expect(reachedCodeCheck()).toBe(4);
+    results.push(...(await burst(16)));
     expect(reachedCodeCheck()).toBeLessThanOrEqual(MAX_FAILED_LOGINS);
     expect(results.filter((r) => /not right/.test(r.message ?? "")).length).toBe(reachedCodeCheck());
     expect(results.filter((r) => r.message === TOO_MANY_TRIES).length).toBe(20 - reachedCodeCheck());
+  });
+
+  /** Wrong codes from `ageMs` ago, one per IP so the short per-IP limit plays no part. */
+  const oldFailures = (n: number, ageMs: number) => {
+    for (let i = 0; i < n; i++) h.rows.push({ id: `old${++h.seq}`, email: twoStepAttemptKey("u1"), ip: `192.0.2.${i}`, success: false, createdAt: new Date(Date.now() - ageMs - i) });
+  };
+  const HOUR = 60 * 60 * 1000;
+
+  it(`waiting out the short limit stops working after ${MAX_TWO_STEP_FAILURES_LONG} wrong codes, even for the right code`, async () => {
+    setup();
+    oldFailures(MAX_TWO_STEP_FAILURES_LONG - 1, HOUR);
+    expect((await guess(wrong())).message).toMatch(/not right/); // number 30 is still checked
+    expect((await guess(nowCode())).message).toBe(TWO_STEP_LOCKED);
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it("a new password opens the code step again", async () => {
+    setup();
+    oldFailures(MAX_TWO_STEP_FAILURES_LONG, HOUR);
+    expect((await guess(nowCode())).message).toBe(TWO_STEP_LOCKED);
+    await clearTwoStepCount(db, "u1");
+    await expect(guess(nowCode())).rejects.toThrow("REDIRECT");
+  });
+
+  it("wrong codes older than the long window, or before a correct code, don't count", async () => {
+    setup();
+    oldFailures(MAX_TWO_STEP_FAILURES_LONG, TWO_STEP_LONG_WINDOW_MS + HOUR);
+    await expect(guess(nowCode())).rejects.toThrow("REDIRECT");
+    h.users.get("u1")!.totpLastStep = null;
+    oldFailures(MAX_TWO_STEP_FAILURES_LONG, HOUR); // all before the success just written
+    await expect(guess(nowCode())).rejects.toThrow("REDIRECT");
+  });
+
+  it("the short limit ends 15 minutes after the last checked code", async () => {
+    setup();
+    oldFailures(MAX_TWO_STEP_FAILURES_PER_ACCOUNT, LOCKOUT_WINDOW_MS - 60_000);
+    expect((await guess(nowCode())).message).toBe(TOO_MANY_TRIES);
+    for (const r of h.rows) r.createdAt = new Date(r.createdAt.getTime() - 2 * 60_000);
+    await expect(guess(nowCode())).rejects.toThrow("REDIRECT");
+  });
+
+  it("a blocked attempt writes no row", async () => {
+    setup();
+    oldFailures(MAX_TWO_STEP_FAILURES_LONG, HOUR);
+    const before = h.rows.length;
+    for (let i = 0; i < 5; i++) await guess(wrong());
+    expect(h.rows).toHaveLength(before);
   });
 
   it("the tfa: key can't be typed as a sign-in email", () => {

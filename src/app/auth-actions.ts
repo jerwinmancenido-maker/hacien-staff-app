@@ -7,12 +7,14 @@ import { writeAudit } from "@/lib/audit";
 import { changePasswordSchema, newPasswordSchema, verifyPassword } from "@/lib/auth/password";
 import {
   checkLoginRateLimit,
+  claimPasswordCheck,
   claimResetRequest,
   claimTwoStepAttempt,
   isReservedKey,
   passwordChangeAttemptEmail,
   recordTwoStepSuccess,
   TOO_MANY_TRIES,
+  TWO_STEP_LOCKED,
 } from "@/lib/auth/rate-limit";
 import { createSession, currentTokenHash, destroyCurrentSession, idleRemainingMs as readIdleRemainingMs } from "@/lib/auth/session";
 import { decryptTotpSecret, matchTotpStep } from "@/lib/auth/totp";
@@ -102,7 +104,8 @@ export async function verifyTwoFactor(_prev: FormState, form: FormData): Promise
   if (await checkLoginRateLimit(db, user.email, ip)) return { message: TOO_MANY_TRIES };
   // N8 (Duet audit 2026-12-27): code guesses have their own count, which a
   // correct password can't clear. Recorded before the code is checked.
-  if (await claimTwoStepAttempt(db, user.id, ip)) return { message: TOO_MANY_TRIES };
+  const blocked = await claimTwoStepAttempt(db, user.id, ip);
+  if (blocked) return { message: blocked === "long" ? TWO_STEP_LOCKED : TOO_MANY_TRIES };
   let secret: string;
   try {
     secret = decryptTotpSecret(user.totpSecret);
@@ -197,17 +200,14 @@ export async function changePasswordAction(_prev: FormState, form: FormData): Pr
 
   const { ip } = await requestMeta();
   const rateKey = passwordChangeAttemptEmail(user.email);
-  if (await checkLoginRateLimit(db, rateKey, ip)) return { message: TOO_MANY_TRIES };
+  // Counted as a failure before the password is checked, so parallel guesses
+  // can't race past the limit; the success row below clears it.
+  if (await claimPasswordCheck(db, rateKey, ip)) return { message: TOO_MANY_TRIES };
 
   try {
     await changePassword(user.id, parsed.data.current, parsed.data.password, await currentTokenHash());
   } catch (e) {
-    if (e instanceof UserRuleError) {
-      if (e.message === "That current password is wrong.") {
-        await db.loginAttempt.create({ data: { email: rateKey, ip, success: false } });
-      }
-      return { message: e.message };
-    }
+    if (e instanceof UserRuleError) return { message: e.message };
     throw e;
   }
   await db.loginAttempt.create({ data: { email: rateKey, ip, success: true } });
