@@ -6,6 +6,36 @@ the deploy sits on, and the rollback target. A deploy is not done until
 its entry here is complete. A git tag (`release-N`) marks the deployed
 code head.
 
+## Release 38 — Two-step follow-ups: secret replace-lock, password-guess limits, wrong-code cap (2027-01-01)
+
+Status: LIVE — deployed 2027-01-01 on Jerwin's go (main chat, 2026-12-31 22:59 PHT: open Duet's bus message 20261231T225930-duet-b7240f and follow its steps in that order), with the order's own stop built in: merge first, then wait for Duet's CLEAR TO DEPLOY on the merged head before deploying. The steps closed in order: the Hostinger auto-deploy setting for app.haciensolutions.com was read back OFF before the merge; the fresh pre-deploy backup was restore-proven; PR #603 merged the two-step follow-ups branch at its exact head 0eec6129 onto main 2d40d623, plus the APP_RELEASE → 38 bump, giving merged head 916ed7d0; Duet compared the merged code against 0eec6129 and checked the CI run on main at that head, then sent CLEAR TO DEPLOY naming commit 916ed7d0 (bus 20261231T234939-duet-0b7807, 2027-01-01 00:49 PHT); exactly that head was deployed. No migration, no env change. One Duet-built, panel-reviewed fix set — the follow-ups to Release 37's two-step work: an existing two-step secret can no longer be replaced without turning it off first, password guesses are now limited on two-step setup and on change-password, and wrong two-step codes are capped at 30 in 30 days.
+Deployed head: 916ed7d052790bb2237956f5b1127845b810f074 (PR #603 merge commit 644c3e087778fe98c52ced816008312afada9c10 + the APP_RELEASE → 38 bump commit 916ed7d052790bb2237956f5b1127845b810f074).
+Deploy completed: 2027-01-01 ~02:30 PHT (build window 02:29–02:31 PHT; served proof immediately after).
+Hostinger build: 01a2cd5c-ee3a-7ac0-b59b-b00ad18e784b (state COMPLETED; build script live:build — no migrations in this release).
+Archive: hsa-916ed7d0-20270101.zip (46,299,999 bytes, sha256 31cc59bb3406932056696207d3549257e9c86d54a1884b2b89d25b70b24e2975).
+Backup: u981195404_7Yzwf-pre-r38-deploy-2026-12-31.sql.gz (528,234 bytes gzipped, sha256 51e2bf0ee2b3256aba2c7c30ddcbd57ae4bf3e362a2eccbddfd0949b1a0916c0), the pre-Release-38 export of the live database taken before the merge (phpMyAdmin export route), restore-proven before use: loaded clean (exit 0) into a scratch MariaDB (hacien_r38_restore_test, left in place as proof) with 88 tables and counts matching the live read taken minutes earlier (User 3, Lead 26 — LEAD-2026-000023 read back RECEIVED — Item 916, LoginAttempt 73, StoreCatalogueItem 18, SalesOrder 4); the admin anchor row read back present and the User.totpLastStep column present (the post-Release-37 state).
+Gates: Marco's local gate at the branch head 0eec6129 on 2026-12-31: unit 3,934 passed / 1 failed / 1 skipped (3,936) — the one failure tests/no-delete.test.ts, an ESLint sweep 30-second timeout under full-suite load; a scoped re-run of that file alone at the same head passed 9/9, a proven load flake — typecheck 0 · build 0. The DB-backed steps could not run locally at that head (the scenario MySQL at 127.0.0.1:3316 was unreachable, P1001; the same gap stood at the earlier 399bfbc8 gate and is recorded there). The gap is closed by GitHub CI run 52984328517 at the same head 0eec6129: every step passed, the DB suites included (unit, migrate, DB, typecheck, lint, build), checked by Duet through the GitHub API. At the merged head 916ed7d0, Duet's pre-deploy check compared the merged code with 0eec6129 and verified the CI run on main at that head before issuing CLEAR TO DEPLOY; a scoped release-version test at the bumped tree passed 3/3. No full local gate was run at the merged head — the merge is the branch plus the release-line bump only, and Duet's comparison covers the identity.
+Reviews: Marco's review of the bundle at 399bfbc8 closed CLEAR-with-Minors on 2026-12-30; the branch that shipped is patch-identical to that bundle, rebased onto main 2d40d623 as 0eec6129 and carrying the tests-only fix from 24a87be2. Consensus complete before the go: Grok AGREE and OpenBot AGREE at 24a87be2.
+Live smoke: https://app.haciensolutions.com/login returned HTTP 200 on a fresh fetch after the build completed; the gateway endpoint without a key returns 401; protected paths redirect to /login. Signed-in check PASSED — run by Marco in Jerwin's own Chrome after the deploy (step 5 of Duet's order): admin sign-in works, the sidebar reads "HACIEN Staff · Release38", the dashboard renders normally, and no two-step code was asked (Jerwin's account has two-step Off, as recorded at Release 37). The rollback trigger is stood down.
+Auto-deploy note: the Hostinger git auto-deployments setting for app.haciensolutions.com read is_enabled = false before the merge and after the build — no flip at any point in this release.
+Rollback: redeploy archive hsa-42068322-20261230.zip (Release 37, build 01a2c357-e5e1-76b0-9066-4ab289aa44b6, tag release-37) with the pre-R38 backup above as the data floor. This release carries NO migration and no data change, so an archive redeploy rolls the app back cleanly.
+PRs: #603 (two-step follow-ups). Release diff (the branch + the bump, on top of main 2d40d623): 9 files, +346/−46.
+Migration: NO.
+
+### Added
+- A cap on wrong two-step codes: an account takes at most 30 wrong codes in 30 days.
+- Password-guess limits on two password checks that did not have them: setting up two-step, and changing the account password.
+
+### Changed
+- APP_RELEASE 37 → 38.
+- An existing two-step secret can no longer be replaced in place: it must be turned off first, and turning it off asks for the account password.
+
+### Fixed
+- Setting up two-step again could replace a live two-step secret without the account password, swapping in a secret the account owner does not hold; setup now refuses while a secret is active, and removing the old secret requires the password.
+
+### Removed
+- Nothing.
+
 ## Release 37 — Sign-in and password-reset hardening: M6/N6 + N8 (2026-12-30)
 
 Status: LIVE — deployed 2026-12-30 on Jerwin's go (merge + deploy go for exactly these two heads, main chat, 2026-12-29 19:39 PHT, with his added condition that nothing goes live until he replies after the four preconditions). The preconditions closed in order: Grok AGREE and OpenBot (ERP Lead) AGREE on N8 (verified first-hand from Grok's bus message 20261229T195021-grok-766e94); the fresh backup was restore-proven; the rollback plan was filed before the deploy; and the TRUSTED_PROXY_COUNT condition closed last — the read-only env NAME check found the name present in the live env list with its value hidden from this seat, the deploy stopped and told Jerwin exactly as he instructed, and Jerwin confirmed from hPanel, word for word: "It's 1 — go ahead and deploy" (main chat, 2026-12-30 03:43 PHT). TRUSTED_PROXY_COUNT = 1 is the value the code default and .env.example assume, behind Hostinger's LiteSpeed proxy. No env variable was replaced, re-saved or PUT at any point. Two Duet-built, panel-reviewed auth fixes land together: the M6/N6 bundle (forgot-password rate limiting, the reset-key poisoning guard, the TOTP replay claim) and its N8 follow-up (two-step code guesses get their own count).
