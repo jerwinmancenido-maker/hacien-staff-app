@@ -1,6 +1,6 @@
 # hacien-staff-app
 
-HACIEN staff app: quotes, sales orders, supplier POs, billing, collections and simple BIR books for a small Philippine IT supplier. AGPL-3.0.
+HACIEN staff app: quotes, sales orders, supplier POs, billing, collections and simple BIR books for a small Philippine IT supplier. Proprietary, all rights reserved (see LICENSE).
 
 **Phase 1, Part 1** covers the app shell, sign-in, users and roles, versioned settings, customers, suppliers, contacts and the audit log. **Part 2** adds quotes, sales orders, document numbering, withholding rates and print-to-PDF. **Brief 03** adds structured Philippine addresses, business document uploads (DTI, SEC, BIR 2303, permits) with expiry tracking, and a Transactions tab on customers and suppliers. **Part 4** adds supplier POs, receiving and supplier bills. **Part 5** adds customer billings and collections. **Part 6** adds hand-recorded supplier payments (payables), behind a feature flag that is **OFF by default**. **Part 7a** adds cash/bank accounts, expenses (EXP-YYYY-####), transfers (TRF-YYYY-####) and an account ledger, also **OFF by default** (`cashEnabled` / `CASH_ENABLED`).
 
