@@ -585,6 +585,12 @@ export default async function SalesOrderPage({
               )}
               <dt>Buyer PO no.</dt>
               <dd>{so.buyerPoNo ?? "—"}</dd>
+              {so.quote?.buyerPoNo?.trim() && so.quote.buyerPoNo.trim() !== so.buyerPoNo && (
+                <>
+                  <dt>RFQ no.</dt>
+                  <dd>{so.quote.buyerPoNo.trim()}</dd>
+                </>
+              )}
               <dt>Buyer PO date</dt>
               <dd>{day(so.buyerPoDate)}</dd>
               <dt>SO date</dt>

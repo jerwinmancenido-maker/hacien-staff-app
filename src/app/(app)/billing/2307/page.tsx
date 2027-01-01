@@ -57,13 +57,14 @@ export default async function Withholding2307Page({
                 <th className="num">Amount</th>
                 <th>Status</th>
                 <th className="col-phone-hide">Received</th>
+                <th className="col-phone-hide col-tab-hide">Period</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="faint">
+                  <td colSpan={10} className="faint">
                     {filtered ? "No matches. Try another status, or clear the filter." : "No 2307 records."}
                   </td>
                 </tr>
@@ -92,6 +93,9 @@ export default async function Withholding2307Page({
                       <Chip tone={r.status === "RECEIVED" ? "green" : "blue"}>{r.status === "RECEIVED" ? "Received" : "Pending"}</Chip>
                     </td>
                     <td data-col="date" className="col-phone-hide">{day(r.receivedAt)}</td>
+                    <td className="col-phone-hide col-tab-hide small">
+                      {r.periodFrom && r.periodTo ? `${r.periodFrom} to ${r.periodTo}` : "—"}
+                    </td>
                     <td data-col="action">
                       {r.status === "PENDING" && canManage && r.markId && <Mark2307Form id={r.markId} />}
                       {r.markId &&

@@ -146,6 +146,7 @@ export default async function BillingsListPage({
                   <th>Booklet no.</th>
                   <th className="col-tab-cap">Customer</th>
                   <th className="col-phone-hide col-tab-hide">SO</th>
+                  <th className="col-phone-hide col-tab-hide">Buyer PO / RFQ</th>
                   <th className="col-phone-hide col-tab-hide">Invoice date</th>
                   <th className="col-phone-hide col-tab-hide">Due</th>
                   <th className="num col-phone-hide">Amount</th>
@@ -166,6 +167,13 @@ export default async function BillingsListPage({
                     </td>
                     <td data-col="number" className="col-phone-hide col-tab-hide" data-label="SO">
                       <Link href={`/sales-orders/${r.salesOrder.id}`}>{r.salesOrder.number}</Link>
+                    </td>
+                    <td className="col-phone-hide col-tab-hide" data-label="Buyer PO / RFQ">
+                      {r.salesOrder.buyerPoNo ? r.salesOrder.buyerPoNo : <span className="faint">—</span>}
+                      {r.salesOrder.quote?.buyerPoNo?.trim() &&
+                        r.salesOrder.quote.buyerPoNo.trim() !== r.salesOrder.buyerPoNo && (
+                          <div className="small faint">RFQ {r.salesOrder.quote.buyerPoNo.trim()}</div>
+                        )}
                     </td>
                     <td data-col="date" className="col-phone-hide col-tab-hide" data-label="Invoice date">{day(r.invoiceDate)}</td>
                     {/* The "Expected by … (estimate)" label is prose and may wrap;

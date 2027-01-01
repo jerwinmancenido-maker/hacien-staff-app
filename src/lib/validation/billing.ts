@@ -18,6 +18,14 @@ const ymd = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.")
   .transform((s) => new Date(`${s}T00:00:00.000Z`));
 
+/** Optional date field: blank/undefined → null, else a YYYY-MM-DD date. */
+const optionalYmdOrNull = z
+  .string()
+  .trim()
+  .optional()
+  .transform((v) => (v ? v : null))
+  .pipe(z.union([ymd, z.null()]));
+
 export const COLLECTION_METHODS = ["CASH", "CHECK", "BANK_TRANSFER", "GCASH"] as const;
 export type CollectionMethodInput = (typeof COLLECTION_METHODS)[number];
 
@@ -149,6 +157,13 @@ export const collectionInputSchema = z
     deductions: z.array(collectionDeductionRowSchema).max(20).optional(),
     // Audit E: deposit / advance — the full amount stays as customer credit.
     isDeposit: z.boolean().default(false),
+    // BIR 2307 in one pass (Dec 21 report): period the certificate(s) cover,
+    // and whether they are already received when the collection is logged.
+    // All optional so direct service callers keep today's PENDING behaviour.
+    w2307PeriodFrom: optionalYmdOrNull,
+    w2307PeriodTo: optionalYmdOrNull,
+    w2307Received: z.boolean().default(false),
+    w2307ReceivedAt: optionalYmdOrNull,
     // Optional cash account (Part 7a). Blank = not assigned.
     cashAccountId: z
       .string()
@@ -170,6 +185,31 @@ export const collectionInputSchema = z
     }
     if ((v.method === "BANK_TRANSFER" || v.method === "GCASH") && !v.reference) {
       ctx.addIssue({ code: "custom", message: "Reference number is required.", path: ["reference"] });
+    }
+    // 2307 period: both ends or neither; end never before start.
+    if ((v.w2307PeriodFrom === null) !== (v.w2307PeriodTo === null)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Set both the 2307 period start and end, or leave both blank.",
+        path: [v.w2307PeriodFrom === null ? "w2307PeriodFrom" : "w2307PeriodTo"],
+      });
+    } else if (
+      v.w2307PeriodFrom &&
+      v.w2307PeriodTo &&
+      v.w2307PeriodTo.getTime() < v.w2307PeriodFrom.getTime()
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The 2307 period end can't be before its start.",
+        path: ["w2307PeriodTo"],
+      });
+    }
+    if (v.w2307Received && !v.w2307ReceivedAt) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Pick the date the 2307 certificate was received.",
+        path: ["w2307ReceivedAt"],
+      });
     }
     // A withheld amount without a rate saves as 0.0000 on the 2307 line — fail closed (mirrors payables).
     v.allocations.forEach((a, i) => {
@@ -326,10 +366,21 @@ export function parseCollectionForm(form: FormData): { ok: true; data: Collectio
     receiptNo: String(form.get("receiptNo") ?? ""),
     amountReceived: String(form.get("amountReceived") ?? ""),
     feeAmount: String(form.get("feeAmount") ?? ""),
+    w2307PeriodFrom: String(form.get("w2307PeriodFrom") ?? ""),
+    w2307PeriodTo: String(form.get("w2307PeriodTo") ?? ""),
+    w2307ReceivedAt: String(form.get("w2307ReceivedAt") ?? ""),
     cashAccountId: String(form.get("cashAccountId") ?? ""),
     notes: String(form.get("notes") ?? ""),
   };
-  const parsed = collectionInputSchema.safeParse({ ...values, allocations, deductions, isDeposit: form.get("isDeposit") === "on" });
+  const w2307ReceivedRaw = form.get("w2307Received");
+  const w2307Received = w2307ReceivedRaw === "on" || w2307ReceivedRaw === "1";
+  const parsed = collectionInputSchema.safeParse({
+    ...values,
+    allocations,
+    deductions,
+    isDeposit: form.get("isDeposit") === "on",
+    w2307Received,
+  });
   if (!parsed.success) {
     const fieldErrors: Record<string, string> = {};
     for (const i of parsed.error.issues) fieldErrors[i.path.join(".") || "_"] ??= i.message;

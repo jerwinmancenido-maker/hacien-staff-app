@@ -380,6 +380,12 @@ async function upsert2307(
     lines: WithholdingCodeLine[];
     /** True when the caller posted a codes[] array (even if all amounts were ≤ 0). */
     codesWereProvided?: boolean;
+    /** BIR 2307 period the certificate covers (optional, both ends together). */
+    periodFrom?: Date | null;
+    periodTo?: Date | null;
+    /** Record the 2307 as received in the same pass as the collection. */
+    received?: boolean;
+    receivedAt?: Date | null;
   },
 ) {
   // Codes posted but every amount ≤ 0 → resolveCodeLines yields []; do not save a parent with no lines.
@@ -419,7 +425,16 @@ async function upsert2307(
     }
     const updated = await tx.withholding2307.update({
       where: { id: existing.id },
-      data: { amount, rate, atcCode },
+      data: {
+        amount,
+        rate,
+        atcCode,
+        periodFrom: args.periodFrom ?? null,
+        periodTo: args.periodTo ?? null,
+        ...(args.received && args.receivedAt
+          ? { status: "RECEIVED", receivedAt: args.receivedAt }
+          : {}),
+      },
     });
     await replace2307Lines(tx, existing.id, args.lines);
     return updated;
@@ -432,7 +447,10 @@ async function upsert2307(
       rate,
       atcCode,
       amount,
-      status: "PENDING",
+      periodFrom: args.periodFrom ?? null,
+      periodTo: args.periodTo ?? null,
+      status: args.received && args.receivedAt ? "RECEIVED" : "PENDING",
+      receivedAt: args.received && args.receivedAt ? args.receivedAt : null,
     },
   });
   await replace2307Lines(tx, created.id, args.lines);
@@ -496,12 +514,27 @@ async function collectionFeeCategory(): Promise<{ id: string; label: string }> {
 }
 
 export async function recordCollection(
-  input: Omit<CollectionInput, "isDeposit"> & { isDeposit?: boolean },
+  input: Omit<
+    CollectionInput,
+    "isDeposit" | "w2307PeriodFrom" | "w2307PeriodTo" | "w2307Received" | "w2307ReceivedAt"
+  > & {
+    isDeposit?: boolean;
+    w2307PeriodFrom?: Date | null;
+    w2307PeriodTo?: Date | null;
+    w2307Received?: boolean;
+    w2307ReceivedAt?: Date | null;
+  },
   actor: CollectionActor,
   files: readonly UploadFile[] = [],
 ) {
   assertCan(actor, "record_billing");
   if (toScaled(input.amountReceived, 2) <= 0n) throw new DocRuleError("Amount received must be greater than 0.", "amountReceived");
+  // BIR 2307 in one pass: period + received flag apply to every 2307 this
+  // collection creates (only meaningful when withholding lines exist).
+  const w2307PeriodFrom = input.w2307PeriodFrom ?? null;
+  const w2307PeriodTo = input.w2307PeriodTo ?? null;
+  const w2307Received = input.w2307Received === true;
+  const w2307ReceivedAt = w2307Received ? (input.w2307ReceivedAt ?? input.date) : null;
 
   // Collection deductions (ERP payment-entry model, 2026-11-28): the
   // PR #354 fee, generalised to a rows list. The legacy feeAmount folds
@@ -727,6 +760,10 @@ export async function recordCollection(
               atcCode: atc,
               lines,
               codesWereProvided: !!(codes && codes.length > 0),
+              periodFrom: w2307PeriodFrom,
+              periodTo: w2307PeriodTo,
+              received: w2307Received,
+              receivedAt: w2307ReceivedAt,
             });
             // Settlement-ledger mirror (finding 1397): one WITHHOLDING
             // deduction row per billing, linked to its 2307 record. The
@@ -745,6 +782,23 @@ export async function recordCollection(
                   withholding2307Id: w2307.id,
                 },
               });
+              if (w2307Received || w2307PeriodFrom || w2307PeriodTo) {
+                await writeAudit(tx, {
+                  userId: actor.id,
+                  entityType: "Withholding2307",
+                  entityId: w2307.id,
+                  action: "update",
+                  before: { status: "PENDING" },
+                  after: {
+                    status: w2307.status,
+                    ...(w2307.receivedAt ? { receivedAt: ymd(w2307.receivedAt) } : {}),
+                    ...(w2307.periodFrom ? { periodFrom: ymd(w2307.periodFrom) } : {}),
+                    ...(w2307.periodTo ? { periodTo: ymd(w2307.periodTo) } : {}),
+                    source: `Collection ${number}`,
+                  },
+                  diff: false,
+                });
+              }
             }
           }
         }
@@ -1273,6 +1327,52 @@ export async function mark2307Received(
         diff: false,
       });
       return after;
+    });
+  } catch (e) {
+    await discardUploads(uploads);
+    throw e;
+  }
+}
+
+/**
+ * Attach supporting files (check scan, BIR 2307, OR) to a POSTED collection
+ * after the fact (Dec 21 report, item 3) — no void/re-record needed.
+ * Same permission as recording a collection; the ledger, allocations,
+ * receipt number and status are never touched. Every file is its own
+ * DocumentAttachment row with its own create audit, plus one Collection
+ * audit entry naming the batch; uploader and time ride the rows.
+ */
+export async function addCollectionAttachments(
+  id: string,
+  files: readonly UploadFile[],
+  actor: CollectionActor,
+) {
+  assertCan(actor, "record_billing");
+  if (files.length === 0) throw new DocRuleError("Pick at least one file to attach.", "files");
+  const uploads = await prepareUploads(files);
+  try {
+    return await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT \`id\` FROM \`Collection\` WHERE \`id\` = ${id} FOR UPDATE`;
+      const c = await tx.collection.findUnique({ where: { id }, select: { id: true, number: true, status: true } });
+      if (!c) throw new DocRuleError("Collection not found.");
+      if (c.status === "VOID") {
+        throw new DocRuleError("A void collection can't take new attachments. Attach to the replacement collection instead.", "files");
+      }
+      await createAttachments(tx, uploads, { collectionId: id }, actor.id);
+      await writeAudit(tx, {
+        userId: actor.id,
+        entityType: "Collection",
+        entityId: id,
+        action: "update",
+        before: {},
+        after: {
+          attachmentsAdded: uploads.map((u) => u.fileName),
+          attachmentsAddedCount: uploads.length,
+          statusUnchanged: c.status,
+        },
+        diff: false,
+      });
+      return { id, number: c.number, attached: uploads.length };
     });
   } catch (e) {
     await discardUploads(uploads);

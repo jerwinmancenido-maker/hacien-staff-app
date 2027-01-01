@@ -14,7 +14,14 @@ import { DeleteButton, VoidButton } from "@/components/purchasing/DocButtons";
 import { PillTabs } from "@/components/PillTabs";
 import { RecordBreadcrumbLabel } from "@/components/Sidebar";
 import { Chip, PageHeader } from "@/components/ui";
-import { deleteCollectionAction, markCollectionCheckedAction, voidCollectionAction } from "../../actions";
+import { CollectionAttachmentForm } from "@/components/billing/CollectionAttachmentForm";
+import { uploadMaxMb } from "@/lib/business-docs/sniff";
+import {
+  addCollectionAttachmentsAction,
+  deleteCollectionAction,
+  markCollectionCheckedAction,
+  voidCollectionAction,
+} from "../../actions";
 
 const day = (ymd: string | null) => (ymd ? formatDate(new Date(`${ymd}T00:00:00.000Z`)) : "—");
 
@@ -32,6 +39,7 @@ export default async function CollectionDetailPage({
   const c = await getCollectionView(id);
   if (!c) notFound();
   const canManage = can(user, "manage_billing");
+  const canAttach = can(user, "record_billing");
   const cashOn = await isCashEnabled();
   const canVoid = canManage && c.status === "POSTED" && !c.withholdings.some((w) => w.status === "RECEIVED");
   // A void collection the server would refuse to delete (official receipt,
@@ -183,6 +191,19 @@ export default async function CollectionDetailPage({
               </table>
             </div>
           )}
+          {c.withholdings.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <h3 className="section-title">BIR 2307</h3>
+              <ul className="plain-list">
+                {c.withholdings.map((w) => (
+                  <li key={w.id} className="small">
+                    {formatPeso(w.amount)} · {w.status === "RECEIVED" ? `Received${w.receivedAt ? ` ${day(w.receivedAt)}` : ""}` : "Pending"}
+                    {w.periodFrom && w.periodTo ? ` · Period ${w.periodFrom} to ${w.periodTo}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 
@@ -198,10 +219,25 @@ export default async function CollectionDetailPage({
             <ul className="plain-list">
               {c.attachments.map((a) => (
                 <li key={a.id}>
-                  <a href={a.href}>{a.fileName}</a>
+                  <a href={a.href} target="_blank" rel="noreferrer">
+                    {a.fileName}
+                  </a>{" "}
+                  <span className="faint small">
+                    {Math.max(1, Math.round(a.sizeBytes / 1024))} KB · {a.uploadedBy} · {formatDate(a.createdAt)}
+                  </span>
                 </li>
               ))}
             </ul>
+          )}
+          {canAttach && c.status !== "VOID" ? (
+            <CollectionAttachmentForm
+              action={addCollectionAttachmentsAction.bind(null, id)}
+              maxMb={uploadMaxMb()}
+            />
+          ) : c.status === "VOID" ? (
+            <p className="faint small">Void collections can&apos;t take new attachments.</p>
+          ) : (
+            <p className="faint small">Your role can view collections but not attach files.</p>
           )}
         </div>
       )}

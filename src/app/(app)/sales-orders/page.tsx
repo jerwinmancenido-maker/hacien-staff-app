@@ -146,7 +146,7 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
           columns={[
             { key: "number", label: "SO no." },
             { key: "customer", label: "Customer" },
-            { key: "po", label: "Buyer PO", className: "col-phone-hide col-tab-hide" },
+            { key: "po", label: "Buyer PO / RFQ", className: "col-phone-hide col-tab-hide" },
             { key: "total", label: "Total", numeric: true },
             { key: "status", label: "Status" },
             { key: "date", label: "Date", className: "col-phone-hide" },
@@ -163,7 +163,14 @@ export default async function SalesOrdersPage({ searchParams }: { searchParams: 
                 </span>
               ),
               customer: <PrimaryCell name={o.customerName} />,
-              po: o.buyerPoNo ?? <span className="faint">—</span>,
+              po: (
+                <>
+                  {o.buyerPoNo ?? (!o.rfqNo ? <span className="faint">—</span> : null)}
+                  {o.rfqNo && o.rfqNo.trim() !== o.buyerPoNo && (
+                    <div className="small faint">RFQ {o.rfqNo}</div>
+                  )}
+                </>
+              ),
               total: <span className="strong">{formatPeso(o.contractPrice)}</span>,
               status: (
                 <>
