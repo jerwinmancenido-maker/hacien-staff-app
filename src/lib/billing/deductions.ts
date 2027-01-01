@@ -140,6 +140,12 @@ export function deductionsError(
       return "Give each 'Other' deduction a label — it is written on the record it posts.";
     }
   }
+  // Fail with a plain message, never a thrown parser error, if a caller hands
+  // in half-typed text (the form now coerces before calling, but this keeps
+  // the helper safe for any caller).
+  if (!/^\d{1,13}(\.\d{1,2})?$/.test(args.amountReceived.trim())) {
+    return "Enter an amount received with up to 2 decimals, like 90364.80 — no peso sign or commas.";
+  }
   const rowsTotal = deductionRowsTotal(rows);
   if (scaled(rowsTotal) > scaled(args.amountReceived)) {
     if (rows.length === 1 && rows[0]!.kind === "FEE") {

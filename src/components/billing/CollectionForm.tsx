@@ -20,6 +20,11 @@ import {
   withholdingWarningText,
 } from "@/lib/billing/deductions";
 import { rederivedCashAfterCodesEdit } from "@/lib/billing/allocations";
+import {
+  isCompleteMoneyInput,
+  moneyInputError,
+  safeMoneyInput,
+} from "@/lib/billing/money-input";
 import { ratePctLabel } from "@/lib/quotes/calc";
 import { CashAccountSelect, type CashAccountOption } from "@/components/cash/CashAccountSelect";
 import { WithholdingWarning } from "@/components/billing/WithholdingWarning";
@@ -186,6 +191,10 @@ export function CollectionForm({
   const e = state.fieldErrors ?? {};
   const [method, setMethod] = useState(defaults.method || "CASH");
   const [amount, setAmount] = useState(defaults.amountReceived);
+  // BIR 2307 in one pass (Dec 21 report): mark the certificates received and
+  // record their period while logging the collection. The date field shows
+  // only when the box is ticked; leave the box unticked to keep them PENDING.
+  const [w2307Received, setW2307Received] = useState(false);
   // Billings whose CASH staff typed by hand — the amount-driven auto-fill
   // must never overwrite a hand-typed cash value.
   const [touched, setTouched] = useState<ReadonlySet<number>>(new Set());
@@ -254,15 +263,28 @@ export function CollectionForm({
 
   if (!canEdit) return <p className="faint">You can view collections but not record them.</p>;
 
+  // Never feed half-typed money text to the strict parser during render:
+  // "90364." (or a pasted peso sign / comma decimal) gets an inline message
+  // and the safe strict-parseable stand-in ("90364" / "0") for live math.
+  const amountInputError = moneyInputError(amount);
+  const amountSafe = safeMoneyInput(amount);
   const cashSum = allocs.reduce((a, x) => a + (Number(x.cash) || 0), 0);
-  const unapplied = Math.max(0, (Number(amount) || 0) - cashSum);
+  const unapplied = Math.max(0, (Number(amountSafe) || 0) - cashSum);
 
   // Settlement proof (live): Applied = cash + deductions. The same
   // helpers run in the service, which refuses what the form flags here.
   const whSum = allocs.reduce((a, x) => a + (Number(x.withholding) || 0), 0);
+  // Deduction rows follow the same rule: only complete 2dp amounts reach
+  // normaliseDeductions; a half-typed row shows an inline message and
+  // blocks submit instead of throwing mid-render.
+  const dedRowErrors = dedRows.map((r) => {
+    if (r.amount.trim() === "") return null;
+    return moneyInputError(r.amount);
+  });
+  const dedRowInputError = dedRowErrors.find((x): x is string => x !== null) ?? null;
   const postedDedRows = normaliseDeductions({
     deductions: dedRows
-      .filter((r) => r.amount.trim() !== "" && Number(r.amount) !== 0)
+      .filter((r) => isCompleteMoneyInput(r.amount) && Number(r.amount) > 0)
       .map((r) => ({ kind: r.kind, label: r.label, amount: r.amount, cashAffecting: r.cashAffecting })),
   });
   // Placed settlement-only: spread the settlement-only total across the
@@ -311,14 +333,25 @@ export function CollectionForm({
         })),
       });
 
-  const dedError = deductionsError(postedDedRows, {
-    amountReceived: amount || "0",
-    // The bounds run on cash + withholding applied, exactly as the
-    // service computes them — the settled-without-cash term belongs to
-    // the displayed proof, not to the cash bounds.
-    applied: isDeposit ? "0.00" : (cashSum + whSum).toFixed(2),
-    withholding: proof.withholding,
-  });
+  // One submit-blocking error surface: the field's inline message comes
+  // first, then the deductions bounds (computed on the safe stand-in).
+  const dedError =
+    amountInputError ??
+    dedRowInputError ??
+    deductionsError(postedDedRows, {
+      amountReceived: amountSafe || "0",
+      // The bounds run on cash + withholding applied, exactly as the
+      // service computes them — the settled-without-cash term belongs to
+      // the displayed proof, not to the cash bounds.
+      applied: isDeposit ? "0.00" : (cashSum + whSum).toFixed(2),
+      withholding: proof.withholding,
+    });
+  // Show the BIR 2307 period / received controls only when this collection
+  // actually carries 2307 withholding lines.
+  const has2307 =
+    !isDeposit &&
+    (whSum > 0 ||
+      allocs.some((row) => row.codes.some((c) => (Number(c.amount) || 0) > 0)));
 
   // A row whose cash + 2307 total passes its billing's balance can never
   // post — the service refuses it. Flag it here, on the same submit-
@@ -462,7 +495,7 @@ export function CollectionForm({
           </select>
           {e.method && <div className="error">{e.method}</div>}
         </div>
-        <div className={`field${e.amountReceived ? " has-error" : ""}`}>
+        <div className={`field${e.amountReceived || amountInputError ? " has-error" : ""}`}>
           <label htmlFor="amountReceived">Amount received</label>
           <input
             id="amountReceived"
@@ -470,8 +503,13 @@ export function CollectionForm({
             value={amount}
             onChange={(ev) => onAmountChange(ev.target.value)}
             inputMode="decimal"
+            autoComplete="off"
+            aria-invalid={e.amountReceived || amountInputError ? true : undefined}
           />
-          {e.amountReceived && <div className="error">{e.amountReceived}</div>}
+          {(e.amountReceived ?? amountInputError) && (
+            <div className="error" role="alert">{e.amountReceived ?? amountInputError}</div>
+          )}
+          <div className="hint">Up to 2 decimals, e.g. 90364.80.</div>
         </div>
         <div className={`field${e.receiptNo ? " has-error" : ""}`}>
           <label htmlFor="receiptNo">OR / acknowledgment receipt no.</label>
@@ -589,16 +627,18 @@ export function CollectionForm({
               </div>
             </>
           )}
-          <div className="field">
+          <div className={`field${dedRowErrors[ri] ? " has-error" : ""}`}>
             <label htmlFor={`ded-amount-${r.key}`}>Amount</label>
             <input
               id={`ded-amount-${r.key}`}
               value={r.amount}
               onChange={(ev) => updateDedRow(r.key, { amount: ev.target.value })}
               inputMode="decimal"
+              autoComplete="off"
               placeholder="0.00"
               style={{ width: 110 }}
             />
+            {dedRowErrors[ri] && <div className="error" role="alert">{dedRowErrors[ri]}</div>}
           </div>
           <button
             type="button"
@@ -791,6 +831,66 @@ export function CollectionForm({
         </div>
       )}
 
+      {has2307 && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <h3 className="section-title" style={{ marginTop: 0 }}>
+            BIR 2307 certificate
+          </h3>
+          <p className="faint small">
+            Optional period the 2307 certificate(s) cover — for example the quarter: Q4 2026 is 2026-10-01 to
+            2026-12-31. Tick &ldquo;Received&rdquo; to mark every 2307 recorded with this collection as received in
+            one pass (otherwise they stay Pending until marked later). The files attached above stay on this
+            collection.
+          </p>
+          <div className="form-grid">
+            <div className={`field${e.w2307PeriodFrom ? " has-error" : ""}`}>
+              <label htmlFor="w2307PeriodFrom">2307 period from</label>
+              <input
+                id="w2307PeriodFrom"
+                name="w2307PeriodFrom"
+                type="date"
+                defaultValue={state.values?.w2307PeriodFrom ?? ""}
+              />
+              {e.w2307PeriodFrom && <div className="error">{e.w2307PeriodFrom}</div>}
+            </div>
+            <div className={`field${e.w2307PeriodTo ? " has-error" : ""}`}>
+              <label htmlFor="w2307PeriodTo">2307 period to</label>
+              <input
+                id="w2307PeriodTo"
+                name="w2307PeriodTo"
+                type="date"
+                defaultValue={state.values?.w2307PeriodTo ?? ""}
+              />
+              {e.w2307PeriodTo && <div className="error">{e.w2307PeriodTo}</div>}
+            </div>
+            <div className="field full">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  name="w2307Received"
+                  value="1"
+                  checked={w2307Received}
+                  onChange={(ev) => setW2307Received(ev.target.checked)}
+                />{" "}
+                Mark the 2307 certificate(s) for this collection as received
+              </label>
+            </div>
+            {w2307Received && (
+              <div className={`field${e.w2307ReceivedAt ? " has-error" : ""}`}>
+                <label htmlFor="w2307ReceivedAt">2307 received date</label>
+                <input
+                  id="w2307ReceivedAt"
+                  name="w2307ReceivedAt"
+                  type="date"
+                  defaultValue={state.values?.w2307ReceivedAt ?? defaults.date}
+                />
+                {e.w2307ReceivedAt && <div className="error">{e.w2307ReceivedAt}</div>}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {!isDeposit && (
         <p className="settlement-proof" role="status" style={{ marginTop: 20 }}>
           <strong>Settlement:</strong> Applied {formatPeso(proof.applied)} = cash {formatPeso(proof.cash)} +
@@ -803,7 +903,7 @@ export function CollectionForm({
           </span>
         </p>
       )}
-      {dedError && (
+      {dedError && dedError !== amountInputError && dedError !== dedRowInputError && (
         <div className="alert error" role="alert">
           {dedError}
         </div>

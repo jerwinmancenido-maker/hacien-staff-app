@@ -359,7 +359,7 @@ export async function getSalesOrderPrintModel(id: string): Promise<{ doc: Profes
       },
       customer: true,
       contact: { select: { name: true, email: true, phone: true } },
-      quote: { select: { number: true, terms: true, leadTimeDays: true, date: true, validUntil: true } },
+      quote: { select: { number: true, terms: true, leadTimeDays: true, date: true, validUntil: true, buyerPoNo: true } },
       createdBy: { select: { name: true } },
     },
   });
@@ -368,8 +368,10 @@ export async function getSalesOrderPrintModel(id: string): Promise<{ doc: Profes
   const total = money(so.contractPrice);
   const withholding = snapshotList(so.withholding);
   const footer = await baseFooter("sales_order", letter, { thankYou: true, includePayment: true, qr: true });
+  const quoteRfqNo = so.quote?.buyerPoNo?.trim() || null;
   const meta = [
     ...(so.buyerPoNo ? [{ label: "Customer PO/ref", value: so.buyerPoNo }] : []),
+    ...(quoteRfqNo && quoteRfqNo !== so.buyerPoNo ? [{ label: "RFQ no.", value: quoteRfqNo }] : []),
     ...(so.buyerPoDate ? [{ label: "Customer PO date", value: day(ymd(so.buyerPoDate)) }] : []),
     ...(so.quote ? [{ label: "Quote no.", value: so.quote.number }] : []),
   ];
@@ -455,7 +457,7 @@ export async function getBillingPrintModel(id: string): Promise<{ doc: Professio
           number: true,
           terms: true,
           buyerPoNo: true,
-          quote: { select: { number: true } },
+          quote: { select: { number: true, buyerPoNo: true } },
           deliveries: {
             where: { voidedAt: null },
             orderBy: [{ deliveryDate: "asc" }, { createdAt: "asc" }],
@@ -511,6 +513,10 @@ export async function getBillingPrintModel(id: string): Promise<{ doc: Professio
         ? [{ label: "DR no.", value: b.salesOrder.deliveries.map((d) => formatSerialDisplay(d.drNumber) ?? d.drNumber).join(", ") }]
         : []),
       ...(b.salesOrder.buyerPoNo ? [{ label: "Customer PO/ref", value: b.salesOrder.buyerPoNo }] : []),
+      ...(b.salesOrder.quote?.buyerPoNo?.trim() &&
+      b.salesOrder.quote.buyerPoNo.trim() !== b.salesOrder.buyerPoNo
+        ? [{ label: "RFQ no.", value: b.salesOrder.quote.buyerPoNo.trim() }]
+        : []),
       ...(termsLabel ? [{ label: "Terms", value: termsLabel }] : []),
     ],
     items: [

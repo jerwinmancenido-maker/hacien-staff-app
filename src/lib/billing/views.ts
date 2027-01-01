@@ -141,7 +141,15 @@ async function billingsList(filters: BillingListFilters, window: { skip: number;
     where,
     include: {
       customer: { select: { id: true, name: true, withholdingType: true } },
-      salesOrder: { select: { id: true, number: true, iarDate: true } },
+      salesOrder: {
+        select: {
+          id: true,
+          number: true,
+          iarDate: true,
+          buyerPoNo: true,
+          quote: { select: { number: true, buyerPoNo: true } },
+        },
+      },
       allocations: { where: { collection: { status: "POSTED" } } },
       // Audit D: return-credit applications reduce the balance too.
       // Audit D: only POSTED returns count — a voided return un-applies its credit.
@@ -227,7 +235,18 @@ export async function getBillingView(id: string) {
     where: { id },
     include: {
       customer: { select: { id: true, name: true, tin: true, withholdingType: true } },
-      salesOrder: { select: { id: true, number: true, terms: true, contractPrice: true, status: true, iarDate: true } },
+      salesOrder: {
+        select: {
+          id: true,
+          number: true,
+          terms: true,
+          contractPrice: true,
+          status: true,
+          iarDate: true,
+          buyerPoNo: true,
+          quote: { select: { number: true, buyerPoNo: true } },
+        },
+      },
       allocations: {
         where: { collection: { status: "POSTED" } },
         include: { collection: { select: { id: true, number: true, date: true, method: true, receiptNo: true, status: true } } },
@@ -333,6 +352,8 @@ export async function getBillingView(id: string) {
       atcCode: w.atcCode,
       status: w.status as Withholding2307Status,
       receivedAt: ymd(w.receivedAt),
+      periodFrom: ymd(w.periodFrom),
+      periodTo: ymd(w.periodTo),
       lines: w.lines.map((l) => ({
         id: l.id,
         amount: money(l.amount),
@@ -460,7 +481,18 @@ export async function getCollectionView(id: string) {
           billing: { select: { id: true, number: true, invoiceNo: true, amount: true, dueDate: true, status: true } },
         },
       },
-      attachments: { where: { archivedAt: null }, orderBy: { createdAt: "desc" } },
+      attachments: {
+        where: { archivedAt: null },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          fileName: true,
+          sizeBytes: true,
+          mimeType: true,
+          createdAt: true,
+          uploadedBy: { select: { name: true } },
+        },
+      },
       withholdings: true,
     },
   });
@@ -502,6 +534,10 @@ export async function getCollectionView(id: string) {
     attachments: c.attachments.map((a) => ({
       id: a.id,
       fileName: a.fileName,
+      sizeBytes: a.sizeBytes,
+      mimeType: a.mimeType,
+      uploadedBy: a.uploadedBy.name,
+      createdAt: a.createdAt,
       href: `/files/attachments/${a.id}`,
     })),
     withholdings: c.withholdings.map((w) => ({
@@ -511,6 +547,9 @@ export async function getCollectionView(id: string) {
       atcCode: w.atcCode,
       status: w.status,
       billingId: w.billingId,
+      periodFrom: ymd(w.periodFrom),
+      periodTo: ymd(w.periodTo),
+      receivedAt: ymd(w.receivedAt),
     })),
   };
 }
@@ -759,6 +798,8 @@ export async function list2307(filters: { status?: Withholding2307Status | "ALL"
       parentId: w.id,
       status: w.status,
       receivedAt: ymd(w.receivedAt),
+      periodFrom: ymd(w.periodFrom),
+      periodTo: ymd(w.periodTo),
       customer: w.customer,
       billing: w.billing,
       collection: w.collection ? { ...w.collection, date: ymd(w.collection.date)! } : null,

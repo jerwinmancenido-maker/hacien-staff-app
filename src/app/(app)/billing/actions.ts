@@ -10,7 +10,7 @@ import { deleteBilling, deleteCollection } from "@/lib/services/document-delete"
 import { markBookletNumberSpoiled } from "@/lib/services/booklet";
 import { releaseBookletSerialClaim } from "@/lib/services/booklet-claim-release";
 import type { BookletType } from "@/lib/billing/booklet";
-import { applyCreditSimple, applyCustomerCredit, mark2307Received, markCollectionChecked, recordCollection, voidCollection } from "@/lib/services/collections";
+import { addCollectionAttachments, applyCreditSimple, applyCustomerCredit, mark2307Received, markCollectionChecked, recordCollection, voidCollection } from "@/lib/services/collections";
 import { toScaled } from "@/lib/quotes/calc";
 import {
   applyCreditInputSchema,
@@ -131,6 +131,10 @@ export async function recordCollectionAction(_prev: FormState, form: FormData): 
     checkDate: parsed.data.checkDate ? parsed.data.checkDate.toISOString().slice(0, 10) : "",
     receiptNo: parsed.data.receiptNo ?? "",
     amountReceived: parsed.data.amountReceived,
+    w2307PeriodFrom: parsed.data.w2307PeriodFrom ? parsed.data.w2307PeriodFrom.toISOString().slice(0, 10) : "",
+    w2307PeriodTo: parsed.data.w2307PeriodTo ? parsed.data.w2307PeriodTo.toISOString().slice(0, 10) : "",
+    w2307Received: parsed.data.w2307Received ? "1" : "",
+    w2307ReceivedAt: parsed.data.w2307ReceivedAt ? parsed.data.w2307ReceivedAt.toISOString().slice(0, 10) : "",
     cashAccountId: parsed.data.cashAccountId ?? "",
     notes: parsed.data.notes ?? "",
   };
@@ -147,6 +151,26 @@ export async function recordCollectionAction(_prev: FormState, form: FormData): 
   }, echo);
   if (goTo) redirect(goTo);
   return result;
+}
+
+/**
+ * Attach supporting files to a posted collection (Dec 21 report, item 3):
+ * same right as recording a collection; never voids or edits the receipt.
+ */
+export async function addCollectionAttachmentsAction(id: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const values = formValues(form);
+  return runAction(async () => {
+    const user = await requireActionPermission("record_billing");
+    const { files, error } = await formFiles(form);
+    if (error) return { values, fieldErrors: { files: error } };
+    if (files.length === 0) return { values, fieldErrors: { files: "Pick at least one file to attach." }, message: "Pick at least one file to attach." };
+    const added = await addCollectionAttachments(id, files, user);
+    revalidatePath(`/billing/collections/${id}`);
+    return {
+      ok: true,
+      message: `Attached ${added.attached} file${added.attached === 1 ? "" : "s"} to ${added.number}.`,
+    };
+  }, values);
 }
 
 export async function voidCollectionAction(id: string, reason: string): Promise<FormState> {

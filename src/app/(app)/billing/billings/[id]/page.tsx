@@ -113,6 +113,15 @@ export default async function BillingDetailPage({
           <dd>
             <Link href={`/sales-orders/${b.salesOrder.id}`}>{b.salesOrder.number}</Link>
           </dd>
+          <dt>Buyer PO no.</dt>
+          <dd>{b.salesOrder.buyerPoNo ?? "—"}</dd>
+          {b.salesOrder.quote?.buyerPoNo?.trim() &&
+            b.salesOrder.quote.buyerPoNo.trim() !== b.salesOrder.buyerPoNo && (
+              <>
+                <dt>RFQ no.</dt>
+                <dd>{b.salesOrder.quote.buyerPoNo.trim()}</dd>
+              </>
+            )}
           <dt>Booklet invoice no.</dt>
           <dd className="strong">{formatBookletNumber(b.invoiceNo)}</dd>
           <dt>Invoice date</dt>
@@ -189,7 +198,11 @@ export default async function BillingDetailPage({
               <ul className="plain-list">
                 {b.withholdings.map((w) => (
                   <li key={w.id}>
-                    <Link href="/billing/2307">{formatPeso(w.amount)}</Link> · {w.status}
+                    <Link href="/billing/2307">{formatPeso(w.amount)}</Link> ·{" "}
+                    {w.status === "RECEIVED" ? `Received${w.receivedAt ? ` ${day(w.receivedAt)}` : ""}` : "Pending"}
+                    {w.periodFrom && w.periodTo && (
+                      <span className="faint small"> · Period {w.periodFrom} to {w.periodTo}</span>
+                    )}
                     {w.lines.length > 0 ? (
                       <ul className="plain-list" style={{ marginTop: 4 }}>
                         {w.lines.map((l) => (

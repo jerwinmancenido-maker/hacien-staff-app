@@ -48,11 +48,46 @@ export function nameEditDistance(a: string, b: string): number {
   return prev[n]!;
 }
 
+/** Words that don't count toward an acronym ("Technical Education And …" → TESDA). */
+const ACRONYM_STOP_WORDS = new Set([
+  "and",
+  "of",
+  "the",
+  "for",
+  "inc",
+  "incorporated",
+  "corp",
+  "corporation",
+  "co",
+  "company",
+  "ltd",
+  "limited",
+  "llc",
+  "ph",
+  "philippines",
+]);
+
+/**
+ * Initials of the significant words in a name, normalised:
+ * "Technical Education And Skills Development Authority" → "tesda".
+ * Empty for single-word names; used by the near-name warning so an
+ * acronym record ("TESDA RTC-NCR") flags the spelled-out duplicate.
+ */
+export function nameAcronym(name: string): string {
+  const words = normalizeName(name)
+    .split(" ")
+    .filter((w) => w && !ACRONYM_STOP_WORDS.has(w));
+  if (words.length < 2) return "";
+  return words.map((w) => w[0]).join("");
+}
+
 /**
  * Near-match: both names are normalised first (normalising an already
- * normalised name is a no-op), then compared — equal, within a small edit
- * distance (1 edit for short names, 2 for names of 10+ chars), or one
- * name's words all contained in the other's with at most two extra words
+ * normalised name is a no-op), then compared — equal, an acronym token
+ * matching the other name's initials (TESDA / Technical Education And
+ * Skills Development Authority), within a small edit distance (1 edit for
+ * short names, 2 for names of 10+ chars), or one name's words all
+ * contained in the other's with at most two extra words
  * ("X Trading" vs "X Trading Inc").
  */
 export function isNearName(aRaw: string, bRaw: string): boolean {
@@ -62,6 +97,13 @@ export function isNearName(aRaw: string, bRaw: string): boolean {
   if (aNorm === bNorm) return true;
   const at = aNorm.split(" ");
   const bt = bNorm.split(" ");
+  // Acronym/expansion pair (Dec 21 report): "TESDA" vs the spelled-out
+  // "Technical Education And Skills Development Authority". Only tokens
+  // of 3+ letters count so short initials can't fire at random.
+  const aAcronym = nameAcronym(aRaw);
+  const bAcronym = nameAcronym(bRaw);
+  if (aAcronym.length >= 3 && bt.includes(aAcronym)) return true;
+  if (bAcronym.length >= 3 && at.includes(bAcronym)) return true;
   const [short, long] = at.length <= bt.length ? [at, bt] : [bt, at];
   if (short.length >= 2 && long.length - short.length <= 2) {
     const longSet = new Set(long);

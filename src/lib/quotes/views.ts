@@ -563,7 +563,7 @@ export async function getSalesOrderView(id: string, viewer: PermissionUser) {
       business: { select: { id: true, name: true, shortLabel: true } },
       customer: { select: { id: true, name: true, address: true, tin: true, active: true, withholdingType: true } },
       contact: { select: contactSelect },
-      quote: { select: { id: true, number: true, status: true, date: true, contractPrice: true } },
+      quote: { select: { id: true, number: true, status: true, date: true, contractPrice: true, buyerPoNo: true } },
       storeOrder: { select: { id: true, number: true } },
       createdBy: { select: { name: true } },
       updatedBy: { select: { name: true } },
@@ -708,7 +708,14 @@ export async function getSalesOrderView(id: string, viewer: PermissionUser) {
     customer: so.customer,
     contact: so.contact,
     quote: so.quote
-      ? { id: so.quote.id, number: so.quote.number, status: so.quote.status, date: ymd(so.quote.date), contractPrice: money(so.quote.contractPrice) }
+      ? {
+          id: so.quote.id,
+          number: so.quote.number,
+          status: so.quote.status,
+          date: ymd(so.quote.date),
+          contractPrice: money(so.quote.contractPrice),
+          buyerPoNo: so.quote.buyerPoNo,
+        }
       : null,
     storeOrder: so.storeOrder ? { id: so.storeOrder.id, number: so.storeOrder.number } : null,
     withholding,
@@ -776,6 +783,8 @@ export type SalesOrderListRow = {
   businessShortLabel: string | null;
   customerName: string;
   buyerPoNo: string | null;
+  /** RFQ / customer ref captured on the source quote ("Customer PO / RFQ no."); null when none. */
+  rfqNo: string | null;
   contractPrice: string;
   status: SalesOrderStatus;
   date: string;
@@ -823,6 +832,7 @@ async function fetchSalesOrderListRows(
     include: {
       customer: { select: { name: true } },
       business: { select: { name: true, shortLabel: true } },
+      quote: { select: { buyerPoNo: true } },
       ...(openUnbilled
         ? { billings: { where: { status: { not: "VOID" } }, select: { amount: true } } }
         : {}),
@@ -865,6 +875,7 @@ function mapSalesOrderListRows(
       businessShortLabel: raw.business?.shortLabel ?? null,
       customerName: raw.customer.name,
       buyerPoNo: raw.buyerPoNo,
+      rfqNo: raw.quote?.buyerPoNo ?? null,
       contractPrice,
       status: raw.status,
       date: ymd(raw.date)!,
@@ -883,6 +894,7 @@ async function fetchNeedsPoRows(
     include: {
       customer: { select: { name: true } },
       business: { select: { name: true, shortLabel: true } },
+      quote: { select: { buyerPoNo: true } },
       items: {
         where: { removedAt: null },
         select: {
@@ -914,6 +926,7 @@ function filterNeedsPoRows(rows: Awaited<ReturnType<typeof fetchNeedsPoRows>>): 
       businessShortLabel: r.business?.shortLabel ?? null,
       customerName: r.customer.name,
       buyerPoNo: r.buyerPoNo,
+      rfqNo: r.quote?.buyerPoNo ?? null,
       contractPrice: money(r.contractPrice),
       status: r.status,
       date: ymd(r.date)!,
