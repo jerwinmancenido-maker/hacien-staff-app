@@ -28,6 +28,7 @@ export default async function LeadsPage({
   searchParams: Promise<{
     status?: string;
     type?: string;
+    test?: string;
     page?: string;
     bulkChanged?: string;
     bulkSkipped?: string;
@@ -39,8 +40,10 @@ export default async function LeadsPage({
   const sp = await searchParams;
   const status = STATUSES.includes(sp.status as LeadStatus) ? (sp.status as LeadStatus) : null;
   const type = TYPES.includes(sp.type as LeadSubmissionType) ? (sp.type as LeadSubmissionType) : null;
+  // Explicit staff toggle only: the default view hides nothing.
+  const hideTest = sp.test === "hide";
   const requestedPage = Math.max(1, Number(sp.page ?? "1") || 1);
-  const { rows, total, totalPages, page } = await listLeads({ status, type, page: requestedPage });
+  const { rows, total, totalPages, page } = await listLeads({ status, type, page: requestedPage, hideTest });
 
   // The bulk action redirects back with its outcome counts; render them
   // once as a notice (the params ride along only on that redirect).
@@ -66,16 +69,19 @@ export default async function LeadsPage({
     const q = new URLSearchParams();
     if (status) q.set("status", status);
     if (type) q.set("type", type);
+    if (hideTest) q.set("test", "hide");
     if (p > 1) q.set("page", String(p));
     const s = q.toString();
     return s ? `/leads?${s}` : "/leads";
   };
-  const chipHref = (patch: { status?: LeadStatus | null; type?: LeadSubmissionType | null }) => {
+  const chipHref = (patch: { status?: LeadStatus | null; type?: LeadSubmissionType | null; test?: boolean }) => {
     const s = patch.status !== undefined ? patch.status : status;
     const t = patch.type !== undefined ? patch.type : type;
+    const h = patch.test !== undefined ? patch.test : hideTest;
     const q = new URLSearchParams();
     if (s) q.set("status", s);
     if (t) q.set("type", t);
+    if (h) q.set("test", "hide");
     const str = q.toString();
     return str ? `/leads?${str}` : "/leads";
   };
@@ -106,6 +112,11 @@ export default async function LeadsPage({
                 {r.possibleDuplicate && (
                   <div>
                     <Chip tone="amber">Possible duplicate</Chip>
+                  </div>
+                )}
+                {r.messagePlaceholder && (
+                  <div>
+                    <Chip tone="amber">Placeholder message</Chip>
                   </div>
                 )}
               </td>
@@ -160,11 +171,19 @@ export default async function LeadsPage({
           </Link>
         ))}
       </div>
+      <div className="toolbar" role="group" aria-label="Filter test leads">
+        <Link className={`filter-chip${!hideTest ? " active" : ""}`} href={chipHref({ test: false })}>
+          All leads
+        </Link>
+        <Link className={`filter-chip${hideTest ? " active" : ""}`} href={chipHref({ test: true })}>
+          Hide test leads
+        </Link>
+      </div>
       {rows.length === 0 ? (
         <EmptyState icon={<ListIcon size={20} />}
           title="No leads"
           line={
-            status || type
+            status || type || hideTest
               ? "No leads match this filter yet."
               : "Website submissions will appear here as the website sends them."
           }
@@ -173,6 +192,7 @@ export default async function LeadsPage({
         <form action={bulkChangeLeadStatusAction}>
           <input type="hidden" name="filterStatus" value={status ?? ""} />
           <input type="hidden" name="filterType" value={type ?? ""} />
+          <input type="hidden" name="filterTest" value={hideTest ? "hide" : ""} />
           <div className="toolbar" role="group" aria-label="Bulk status change">
             <label className="small" htmlFor="bulk-lead-status">
               Tick leads, then set them all to
@@ -200,7 +220,7 @@ export default async function LeadsPage({
         noun="leads"
         hrefFor={hrefFor}
         jumpAction="/leads"
-        jumpParams={{ status: status ?? "", type: type ?? "" }}
+        jumpParams={{ status: status ?? "", type: type ?? "", test: hideTest ? "hide" : "" }}
       />
     </>
   );

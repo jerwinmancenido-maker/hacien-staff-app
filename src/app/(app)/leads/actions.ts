@@ -35,8 +35,10 @@ export async function bulkChangeLeadStatusAction(formData: FormData): Promise<vo
   const params = new URLSearchParams();
   const filterStatus = String(formData.get("filterStatus") ?? "");
   const filterType = String(formData.get("filterType") ?? "");
+  const filterTest = String(formData.get("filterTest") ?? "");
   if (filterStatus) params.set("status", filterStatus);
   if (filterType) params.set("type", filterType);
+  if (filterTest) params.set("test", filterTest);
   if (isLeadStatus(status) && ids.length > 0) {
     // Surface the outcome: staff see how many changed, how many were
     // skipped and whether the batch hit the cap — never a silent apply.

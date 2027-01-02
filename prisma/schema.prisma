@@ -2626,6 +2626,12 @@ model Lead {
   // A NEW key whose email + type matched a lead from the last 24 h: a
   // staff-judged hint (double-click with a fresh key), never a refusal.
   possibleDuplicate       Boolean            @default(false)
+  // The message chain's winning value was a bare placeholder (e.g.
+  // "<UNKNOWN>", LEAD-2026-000023): the message is stored EMPTY and this
+  // flag carries the anomaly to staff, following the possibleDuplicate
+  // pattern — a hint, never a refusal. payloadJson keeps the submission
+  // (placeholder included) verbatim as evidence.
+  messagePlaceholder      Boolean            @default(false)
   // Match PROPOSAL from the intake cascade — staff confirm in the inbox.
   matchedCustomerId       String?
   matchedCustomer         Customer?          @relation("LeadMatchedCustomer", fields: [matchedCustomerId], references: [id])

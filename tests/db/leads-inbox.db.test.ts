@@ -169,3 +169,26 @@ describe("leads inbox — round-1 review follow-up", () => {
     expect(res.rows.length).toBeGreaterThan(0);
   });
 });
+
+// LEAD-2026-000023 follow-up: the monitor's synthetic leads bury real
+// inquiries. The hide-test filter keys on the probe's own markers — its
+// dedicated user agent and mailbox, both stored in their own columns —
+// never on the visitor-controlled display name.
+describe("leads inbox — hide test leads", () => {
+  it("excludes the monitor's leads by user agent and by mailbox, only when asked", async () => {
+    if (!env.hasDb) return;
+    const real = await seedLead(tag());
+    const byAgent = await seedLead(tag(), { userAgent: "hacien-leads-monitor/1.0" });
+    const byMailbox = await seedLead(tag(), { email: "leads-monitor@haciensolutions.com" });
+
+    const all = await listLeads({ page: 1 });
+    expect(all.rows.some((r) => r.id === real.id)).toBe(true);
+    expect(all.rows.some((r) => r.id === byAgent.id)).toBe(true);
+    expect(all.rows.some((r) => r.id === byMailbox.id)).toBe(true);
+
+    const hidden = await listLeads({ page: 1, hideTest: true });
+    expect(hidden.rows.some((r) => r.id === real.id)).toBe(true);
+    expect(hidden.rows.some((r) => r.id === byAgent.id)).toBe(false);
+    expect(hidden.rows.some((r) => r.id === byMailbox.id)).toBe(false);
+  });
+});
